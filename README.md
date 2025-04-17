@@ -50,9 +50,12 @@ python check_env/check_onnx_cuda.py
 然后输入以下命令安装
 ```bash
 
-pip install -r requirements_0.txt
+pip install -r requirements_0.txt 
+# 指定阿里云镜像
+# pip install -r requirements_0.txt-i https://mirrors.aliyun.com/pypi/simple/
 
 ```
+
 安装ffmpeg等软件依赖，输入以下命令安装 ffmpeg版本一定要高于4.0
 ```
 sudo apt update
