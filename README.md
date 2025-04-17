@@ -52,7 +52,7 @@ python check_env/check_onnx_cuda.py
 
 pip install -r requirements_0.txt 
 # 指定阿里云镜像
-# pip install -r requirements_0.txt-i https://mirrors.aliyun.com/pypi/simple/
+# pip install -r requirements_0.tx -i https://mirrors.aliyun.com/pypi/simple/
 
 ```
 
