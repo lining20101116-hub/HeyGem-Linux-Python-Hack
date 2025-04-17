@@ -31,20 +31,39 @@
 ### 安装
 本项目**支持且仅支持 Linux & python3.8 环境**  
 请确保你的 Linux 系统上已经安装了 **Python 3.8**。然后，使用 pip 安装项目依赖项  
-同时也提供一个备用的环境 [requirements_0.txt](requirements_0.txt)，遇到问题的话，你可以参考它来建立一个新的环境。  
-**具体的 onnxruntime-gpu / torch 等需要结合你的机器上的 cuda 版本去尝试一些组合，否则仍旧可能遇到问题。**  
-**请尽量不要询问任何关于 pip 的问题，感谢合作**
-
 ```bash
-# 直接安装整个 requirements.txt 不一定成功，更建议跑代码观察报错信息，然后根据报错信息结合 requirements 去尝试安装，祝你顺利。
-# pip install -r requirements.txt
+conda create -n heygem python=3.8 -y # 创建环境
+conda activate heygem # 进入环境
+python -V #查看是否为3.8版本
+```
+安装cuda相关配置
+```bash
+conda install cudatoolkit=11.8 cudnn=8.9.2 #安装cuda 11.8版本
+pip install onnxruntime-gpu==1.16.0
+pip3 install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu118
+```
+输入以下命令，先验证下cuda环境是否正常，没有报错信息说明没问题
+```bash
+python check_env/check_onnx_cuda.py
 ```
 
+然后输入以下命令安装
+```bash
+
+pip install -r requirements_0.txt
+
+```
+安装ffmpeg等软件依赖，输入以下命令安装 ffmpeg版本一定要高于4.0
+```
+sudo apt update
+sudo apt install ffmpeg -y
+```
 ### 使用
 把项目克隆到本地
 ```bash
-git clone https://github.com/Holasyb918/HeyGem-Linux-Python-Hack
+git clone https://gitee.com/fine2you/HeyGem-Linux-Python-Hack.git
 cd HeyGem-Linux-Python-Hack
+# 下载模型
 bash download.sh
 ```
 #### 开始使用  
@@ -64,6 +83,11 @@ python run.py --audio_path example/audio.wav --video_path example/video.mp4
 ```bash
 python app.py
 # 请等待模型初始化完成后提交任务
+```
+### ssh 网络隧道
+```
+ssh -p 12345 -fN -L 0.0.0.0:16753:localhost:9999 root@219.135.666.245
+
 ```
 
 ## Contributing  
