@@ -4,6 +4,7 @@ import json
 import os
 import time
 import uuid
+import logging
 from concurrent.futures import ThreadPoolExecutor
 from typing import Dict, List, Optional, Union, Any
 
@@ -13,10 +14,15 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
+# Configure logging
+logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
+logger = logging.getLogger("api")
+
 # Import our custom modules
 from task_manager import task_manager
 from video_processor import video_processor
 from oss_utils import oss_manager
+from video_synthesis import video_synthesizer
 
 # Read configuration
 config = configparser.ConfigParser()
@@ -56,8 +62,8 @@ class TrainRequest(BaseModel):
 
 class GenerateRequest(BaseModel):
     task_id: Optional[str] = Field(None, description="Optional task ID, if not provided, a UUID will be generated")
-    source_id: str = Field(..., description="ID of the trained model to use")
-    text: str = Field(..., description="Text to be spoken by the digital human")
+    audio_url: str = Field(..., description="URL of the audio to use")
+    model_id: str = Field(..., description="ID of the model to use")
     callbackUrl: Optional[str] = Field(None, description="Callback URL for when generation is complete")
 
 class StandardResponse(BaseModel):
@@ -66,16 +72,15 @@ class StandardResponse(BaseModel):
     time: str = Field(..., description="Timestamp")
     task_id: str = Field(..., description="ID of the created task")
 
-class TrainStatusResponse(BaseModel):
+class TaskStatusResponse(BaseModel):
     code: int = Field(..., description="Status code")
     title: str = Field(..., description="Status title")
     msg: str = Field(..., description="Status message")
     time: str = Field(..., description="Timestamp")
-    model_id: str = Field(..., description="Model ID")
+    task_id: str = Field(..., description="Task ID")
+    oss_url: Optional[str] = Field(None, description="OSS URL for the video")
+    img_url: Optional[str] = Field(None, description="Image URL for the thumbnail")
     jg: Optional[str] = Field(None, description="Result code")
-    img: Optional[str] = Field(None, description="Image URL")
-    oss_url: Optional[str] = Field(None, description="OSS URL")
-    img_url: Optional[str] = Field(None, description="Image URL (alternative)")
 
 # Authentication dependency
 async def verify_api_key(request: Request):
@@ -129,39 +134,98 @@ async def train(request: TrainRequest):
     }
 
 # Get train status endpoint
-@app.get("/get_train", response_model=TrainStatusResponse, dependencies=[Depends(verify_api_key)])
+@app.get("/get_train", response_model=TaskStatusResponse, dependencies=[Depends(verify_api_key)])
 async def get_train_status(task_id: str):
     # Get task from task manager
     task_data = task_manager.get_task(task_id)
+    current_time = int(time.time())
 
     if not task_data:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Train task with ID {task_id} not found"
-        )
+        # Log the error for debugging
+        logger.warning(f"Task {task_id} not found in get_train_status")
+
+        # Task not found, return error
+        return {
+            "code": 400,
+            "title": "任务不存在",
+            "msg": "no",
+            "time": str(current_time),
+            "task_id": task_id,
+            "oss_url": None,
+            "img_url": None,
+            "jg": None
+        }
 
     # Get status code from task data
     status_code = task_data.get("code", 302)
+    status_msg = task_data.get("msg", "waiting")
+
+    # Determine title based on status code
+    if status_code == 200:
+        title = "训练完成"
+    elif status_code == 302:
+        title = "训练中"
+    else:
+        title = task_data.get("title", "视频预处理失败")
 
     # Return response based on status
     return {
         "code": status_code,
-        "title": task_data.get("title", "训练中"),
-        "msg": task_data.get("msg", "waiting"),
-        "time": task_data.get("time", str(int(time.time()))),
-        "model_id": task_data.get("model_id", task_id),
-        "jg": task_data.get("jg"),
-        "img": task_data.get("img"),
+        "title": title,
+        "msg": status_msg,
+        "time": task_data.get("time", str(current_time)),
+        "task_id": task_id,
         "oss_url": task_data.get("oss_url"),
-        "img_url": task_data.get("img_url")
+        "img_url": task_data.get("img"),  # Use 'img' for backward compatibility
+        "jg": task_data.get("jg")
     }
 
-# Generate endpoint (mock implementation)
+# Generate endpoint
 @app.post("/generated", response_model=StandardResponse, dependencies=[Depends(verify_api_key)])
 async def generate(request: GenerateRequest):
     # Use provided task_id or generate a new one
     task_id = request.task_id if request.task_id else str(uuid.uuid4())
     current_time = int(time.time())
+
+    logger.info(f"Received synthesis request for task_id={task_id}, model_id={request.model_id}")
+
+    # Check if model exists
+    model_dir = os.path.join("models", request.model_id)
+    model_video_path = os.path.join(model_dir, "source.mp4")
+
+    if not os.path.exists(model_video_path):
+        # Return model not found response
+        return {
+            "code": 300,
+            "msg": "模型id不存在",
+            "time": str(current_time),
+            "task_id": task_id
+        }
+
+    # Add task to task manager
+    task_data = task_manager.add_task(
+        task_id=task_id,
+        video_url=request.audio_url,  # Reusing video_url field for audio_url
+        callback_url=request.callbackUrl,
+        model_id=request.model_id
+    )
+
+    # Verify task was added successfully
+    verification_task = task_manager.get_task(task_id)
+    if verification_task:
+        logger.info(f"Task {task_id} successfully added to task manager")
+    else:
+        logger.warning(f"Task {task_id} could not be verified after adding")
+
+    # Start processing task in background
+    asyncio.create_task(
+        video_synthesizer.queue_synthesis_task(
+            task_id=task_id,
+            audio_url=request.audio_url,
+            model_id=request.model_id,
+            callback_url=request.callbackUrl
+        )
+    )
 
     # Return response in the required format
     return {
@@ -171,22 +235,53 @@ async def generate(request: GenerateRequest):
         "task_id": task_id
     }
 
-# Get generation status endpoint (mock implementation)
-@app.get("/get_result", response_model=TrainStatusResponse, dependencies=[Depends(verify_api_key)])
+# Get generation status endpoint
+@app.get("/get_result", response_model=TaskStatusResponse, dependencies=[Depends(verify_api_key)])
 async def get_generation_status(task_id: str):
+    # Get task from task manager
+    task_data = task_manager.get_task(task_id)
     current_time = int(time.time())
 
-    # Return mock response
+    if not task_data:
+        # Log the error for debugging
+        logger.warning(f"Task {task_id} not found in get_generation_status")
+
+        # Task not found, return error
+        return {
+            "code": 400,
+            "title": "任务不存在",
+            "msg": "no",
+            "time": str(current_time),
+            "task_id": task_id,
+            "oss_url": None,
+            "img_url": None,
+            "jg": None
+        }
+
+    # Get status code from task data
+    status_code = task_data.get("code", 302)
+    status_msg = task_data.get("msg", "waiting")
+
+    # Determine title based on status code
+    if status_code == 200:
+        title = "合成完成"
+    elif status_code == 302:
+        title = "等待中"
+    elif status_code == 300:
+        title = "模型id不存在"
+    else:
+        title = task_data.get("title", "音频预处理失败")
+
+    # Return response based on status
     return {
-        "code": 302,
-        "title": "处理中",
-        "msg": "waiting",
-        "time": str(current_time),
-        "model_id": task_id,
-        "jg": None,
-        "img": None,
-        "oss_url": None,
-        "img_url": None
+        "code": status_code,
+        "title": title,
+        "msg": status_msg,
+        "time": task_data.get("time", str(current_time)),
+        "task_id": task_id,
+        "oss_url": task_data.get("oss_url"),
+        "img_url": task_data.get("img_url"),
+        "jg": task_data.get("jg")
     }
 
 # 404 Not Found handler

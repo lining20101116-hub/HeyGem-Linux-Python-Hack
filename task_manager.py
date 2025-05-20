@@ -15,27 +15,27 @@ class TaskManager:
     Task manager for handling digital human training tasks.
     Provides persistent storage and automatic cleanup of old tasks.
     """
-    
+
     def __init__(self, storage_dir: str = "tasks_data"):
         """
         Initialize the task manager.
-        
+
         Args:
             storage_dir: Directory to store task data
         """
         self.storage_dir = storage_dir
         self.tasks: Dict[str, Dict[str, Any]] = {}
         self.lock = threading.RLock()
-        
+
         # Create storage directory if it doesn't exist
         os.makedirs(self.storage_dir, exist_ok=True)
-        
+
         # Load existing tasks
         self._load_tasks()
-        
+
         # Start cleanup thread
         self._start_cleanup_thread()
-    
+
     def _load_tasks(self):
         """Load tasks from disk storage"""
         try:
@@ -63,15 +63,19 @@ class TaskManager:
                     logger.error(f"Error loading task file {task_file}: {str(e)}")
         except Exception as e:
             logger.error(f"Error loading tasks: {str(e)}")
-    
+
     def _save_task(self, task_id: str, task_data: Dict[str, Any]):
         """Save task to disk storage"""
         try:
-            with open(os.path.join(self.storage_dir, f"{task_id}.json"), 'w') as f:
+            file_path = os.path.join(self.storage_dir, f"{task_id}.json")
+            with open(file_path, 'w') as f:
                 json.dump(task_data, f, ensure_ascii=False)
+                f.flush()  # Ensure data is written to disk
+                os.fsync(f.fileno())  # Force write to physical storage
+            logger.debug(f"Task {task_id} saved to disk at {file_path}")
         except Exception as e:
             logger.error(f"Error saving task {task_id}: {str(e)}")
-    
+
     def _start_cleanup_thread(self):
         """Start a thread to clean up old tasks daily"""
         def cleanup_worker():
@@ -89,30 +93,30 @@ class TaskManager:
                     )
                     sleep_seconds = (next_run - now).total_seconds()
                     time.sleep(sleep_seconds)
-                    
+
                     # Perform cleanup
                     self._cleanup_old_tasks()
                 except Exception as e:
                     logger.error(f"Error in cleanup thread: {str(e)}")
                     # Sleep for an hour before retrying
                     time.sleep(3600)
-        
+
         # Start the cleanup thread as daemon
         cleanup_thread = threading.Thread(target=cleanup_worker, daemon=True)
         cleanup_thread.start()
-    
+
     def _cleanup_old_tasks(self):
         """Clean up tasks older than 1 day"""
         with self.lock:
             current_time = time.time()
             task_ids_to_remove = []
-            
+
             # Find tasks to remove
             for task_id, task_data in self.tasks.items():
                 created_at = task_data.get('created_at', 0)
                 if current_time - created_at > 86400:  # 24 hours in seconds
                     task_ids_to_remove.append(task_id)
-            
+
             # Remove tasks
             for task_id in task_ids_to_remove:
                 try:
@@ -123,25 +127,25 @@ class TaskManager:
                         os.remove(task_file)
                 except Exception as e:
                     logger.error(f"Error removing task {task_id}: {str(e)}")
-            
+
             logger.info(f"Cleaned up {len(task_ids_to_remove)} old tasks")
-    
+
     def add_task(self, task_id: str, video_url: str, callback_url: Optional[str] = None, model_id: Optional[str] = None) -> Dict[str, Any]:
         """
         Add a new task to the manager.
-        
+
         Args:
             task_id: Unique ID for the task
             video_url: URL of the video to process
             callback_url: Optional callback URL
             model_id: Optional model ID, will be generated if not provided
-            
+
         Returns:
             Task data dictionary
         """
         with self.lock:
             current_time = int(time.time())
-            
+
             task_data = {
                 'task_id': task_id,
                 'video_url': video_url,
@@ -159,65 +163,118 @@ class TaskManager:
                 'oss_url': None,
                 'img_url': None
             }
-            
+
+            # Save to memory
             self.tasks[task_id] = task_data
+
+            # Save to disk and ensure it's written
             self._save_task(task_id, task_data)
-            
+
+            # Verify the task was saved correctly
+            file_path = os.path.join(self.storage_dir, f"{task_id}.json")
+            if not os.path.exists(file_path):
+                logger.warning(f"Task file {file_path} was not created. Retrying...")
+                self._save_task(task_id, task_data)
+
+                # Double-check
+                if not os.path.exists(file_path):
+                    logger.error(f"Failed to create task file {file_path} after retry")
+
+            logger.info(f"Task {task_id} added successfully")
             return task_data
-    
+
     def get_task(self, task_id: str) -> Optional[Dict[str, Any]]:
         """
         Get task data by ID.
-        
+
         Args:
             task_id: Task ID to retrieve
-            
+
         Returns:
             Task data dictionary or None if not found
         """
         with self.lock:
-            return self.tasks.get(task_id)
-    
+            # First try to get from memory
+            task_data = self.tasks.get(task_id)
+
+            # If not found in memory, try to load from disk
+            if task_data is None:
+                task_file = os.path.join(self.storage_dir, f"{task_id}.json")
+                if os.path.exists(task_file):
+                    try:
+                        with open(task_file, 'r') as f:
+                            task_data = json.load(f)
+                            # Add to in-memory cache
+                            self.tasks[task_id] = task_data
+                            logger.info(f"Loaded task {task_id} from disk")
+                    except Exception as e:
+                        logger.error(f"Error loading task {task_id} from disk: {str(e)}")
+
+            return task_data
+
     def update_task(self, task_id: str, **kwargs) -> Optional[Dict[str, Any]]:
         """
         Update task data.
-        
+
         Args:
             task_id: Task ID to update
             **kwargs: Key-value pairs to update
-            
+
         Returns:
             Updated task data or None if task not found
         """
         with self.lock:
+            # First try to get from memory
             task_data = self.tasks.get(task_id)
+
+            # If not found in memory, try to load from disk
+            if task_data is None:
+                task_file = os.path.join(self.storage_dir, f"{task_id}.json")
+                if os.path.exists(task_file):
+                    try:
+                        with open(task_file, 'r') as f:
+                            task_data = json.load(f)
+                            # Add to in-memory cache
+                            self.tasks[task_id] = task_data
+                            logger.info(f"Loaded task {task_id} from disk for update")
+                    except Exception as e:
+                        logger.error(f"Error loading task {task_id} from disk for update: {str(e)}")
+
             if not task_data:
                 return None
-            
+
             # Update task data
             task_data.update(kwargs)
             task_data['updated_at'] = int(time.time())
-            
-            # Save updated task
+
+            # Save updated task to memory and disk
+            self.tasks[task_id] = task_data
             self._save_task(task_id, task_data)
-            
+
+            # Verify the task was saved correctly
+            file_path = os.path.join(self.storage_dir, f"{task_id}.json")
+            if not os.path.exists(file_path):
+                logger.warning(f"Task file {file_path} was not updated. Retrying...")
+                self._save_task(task_id, task_data)
+
+            logger.debug(f"Task {task_id} updated successfully")
             return task_data
-    
+
     def mark_task_completed(self, task_id: str, model_id: str, img_url: str) -> Optional[Dict[str, Any]]:
         """
         Mark a task as completed.
-        
+
         Args:
             task_id: Task ID to update
             model_id: Model ID for the completed task
             img_url: URL of the generated image
-            
+
         Returns:
             Updated task data or None if task not found
         """
         with self.lock:
             current_time = int(time.time())
-            return self.update_task(
+            result = self.update_task(
                 task_id,
                 status='completed',
                 code=200,
@@ -228,21 +285,23 @@ class TaskManager:
                 img=img_url,
                 jg='200'
             )
-    
+            logger.info(f"Task {task_id} marked as completed")
+            return result
+
     def mark_task_failed(self, task_id: str, error_msg: str = '视频预处理失败') -> Optional[Dict[str, Any]]:
         """
         Mark a task as failed.
-        
+
         Args:
             task_id: Task ID to update
             error_msg: Error message
-            
+
         Returns:
             Updated task data or None if task not found
         """
         with self.lock:
             current_time = int(time.time())
-            return self.update_task(
+            result = self.update_task(
                 task_id,
                 status='failed',
                 code=400,
@@ -250,10 +309,31 @@ class TaskManager:
                 msg='no',
                 time=str(current_time)
             )
-    
+            logger.info(f"Task {task_id} marked as failed: {error_msg}")
+            return result
+
     def get_all_tasks(self) -> List[Dict[str, Any]]:
-        """Get all tasks"""
+        """Get all tasks from memory and disk"""
         with self.lock:
+            # First, load any tasks from disk that aren't in memory
+            try:
+                task_files = [f for f in os.listdir(self.storage_dir) if f.endswith('.json')]
+                for task_file in task_files:
+                    try:
+                        task_id = task_file.replace('.json', '')
+                        if task_id not in self.tasks:
+                            with open(os.path.join(self.storage_dir, task_file), 'r') as f:
+                                task_data = json.load(f)
+                                # Add to in-memory cache if not too old
+                                created_at = task_data.get('created_at', 0)
+                                if time.time() - created_at <= 86400:  # 24 hours in seconds
+                                    self.tasks[task_id] = task_data
+                                    logger.debug(f"Loaded task {task_id} from disk for get_all_tasks")
+                    except Exception as e:
+                        logger.error(f"Error loading task file {task_file} for get_all_tasks: {str(e)}")
+            except Exception as e:
+                logger.error(f"Error loading tasks for get_all_tasks: {str(e)}")
+
             return list(self.tasks.values())
 
 # Create a singleton instance
