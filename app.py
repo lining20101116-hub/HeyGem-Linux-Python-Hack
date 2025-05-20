@@ -457,7 +457,7 @@ class VideoProcessor:
             cap = cv2.VideoCapture(video_path)
             width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
             height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-            fps = cap.get(cv2.CAP_PROP_FPS)
+            fps = 25
             cap.release()
 
             self.task.task_dic[code] = ""
@@ -530,4 +530,4 @@ Please choose one of the following methods to generate digital human video:
         title=title,
         description=description,
     )
-    demo.queue().launch(server_port=9999)
+    demo.queue().launch(server_port=8880)

@@ -1,0 +1,260 @@
+import json
+import os
+import time
+import datetime
+import threading
+import logging
+from typing import Dict, Any, Optional, List
+
+# Configure logging
+logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
+logger = logging.getLogger("task_manager")
+
+class TaskManager:
+    """
+    Task manager for handling digital human training tasks.
+    Provides persistent storage and automatic cleanup of old tasks.
+    """
+    
+    def __init__(self, storage_dir: str = "tasks_data"):
+        """
+        Initialize the task manager.
+        
+        Args:
+            storage_dir: Directory to store task data
+        """
+        self.storage_dir = storage_dir
+        self.tasks: Dict[str, Dict[str, Any]] = {}
+        self.lock = threading.RLock()
+        
+        # Create storage directory if it doesn't exist
+        os.makedirs(self.storage_dir, exist_ok=True)
+        
+        # Load existing tasks
+        self._load_tasks()
+        
+        # Start cleanup thread
+        self._start_cleanup_thread()
+    
+    def _load_tasks(self):
+        """Load tasks from disk storage"""
+        try:
+            task_files = [f for f in os.listdir(self.storage_dir) if f.endswith('.json')]
+            for task_file in task_files:
+                try:
+                    with open(os.path.join(self.storage_dir, task_file), 'r') as f:
+                        task_data = json.load(f)
+                        task_id = task_data.get('task_id')
+                        if task_id:
+                            # Check if task is older than 1 day
+                            created_at = task_data.get('created_at', 0)
+                            if time.time() - created_at <= 86400:  # 24 hours in seconds
+                                self.tasks[task_id] = task_data
+                            else:
+                                # Task is too old, mark it as failed if it's not completed
+                                if task_data.get('status') not in ['completed', 'failed']:
+                                    task_data['status'] = 'failed'
+                                    task_data['title'] = '视频预处理失败'
+                                    task_data['msg'] = 'no'
+                                    task_data['code'] = 400
+                                    self._save_task(task_id, task_data)
+                                self.tasks[task_id] = task_data
+                except Exception as e:
+                    logger.error(f"Error loading task file {task_file}: {str(e)}")
+        except Exception as e:
+            logger.error(f"Error loading tasks: {str(e)}")
+    
+    def _save_task(self, task_id: str, task_data: Dict[str, Any]):
+        """Save task to disk storage"""
+        try:
+            with open(os.path.join(self.storage_dir, f"{task_id}.json"), 'w') as f:
+                json.dump(task_data, f, ensure_ascii=False)
+        except Exception as e:
+            logger.error(f"Error saving task {task_id}: {str(e)}")
+    
+    def _start_cleanup_thread(self):
+        """Start a thread to clean up old tasks daily"""
+        def cleanup_worker():
+            while True:
+                try:
+                    # Sleep until next day at 00:05 AM
+                    now = datetime.datetime.now()
+                    tomorrow = now + datetime.timedelta(days=1)
+                    next_run = datetime.datetime(
+                        year=tomorrow.year,
+                        month=tomorrow.month,
+                        day=tomorrow.day,
+                        hour=0,
+                        minute=5
+                    )
+                    sleep_seconds = (next_run - now).total_seconds()
+                    time.sleep(sleep_seconds)
+                    
+                    # Perform cleanup
+                    self._cleanup_old_tasks()
+                except Exception as e:
+                    logger.error(f"Error in cleanup thread: {str(e)}")
+                    # Sleep for an hour before retrying
+                    time.sleep(3600)
+        
+        # Start the cleanup thread as daemon
+        cleanup_thread = threading.Thread(target=cleanup_worker, daemon=True)
+        cleanup_thread.start()
+    
+    def _cleanup_old_tasks(self):
+        """Clean up tasks older than 1 day"""
+        with self.lock:
+            current_time = time.time()
+            task_ids_to_remove = []
+            
+            # Find tasks to remove
+            for task_id, task_data in self.tasks.items():
+                created_at = task_data.get('created_at', 0)
+                if current_time - created_at > 86400:  # 24 hours in seconds
+                    task_ids_to_remove.append(task_id)
+            
+            # Remove tasks
+            for task_id in task_ids_to_remove:
+                try:
+                    del self.tasks[task_id]
+                    # Remove task file
+                    task_file = os.path.join(self.storage_dir, f"{task_id}.json")
+                    if os.path.exists(task_file):
+                        os.remove(task_file)
+                except Exception as e:
+                    logger.error(f"Error removing task {task_id}: {str(e)}")
+            
+            logger.info(f"Cleaned up {len(task_ids_to_remove)} old tasks")
+    
+    def add_task(self, task_id: str, video_url: str, callback_url: Optional[str] = None, model_id: Optional[str] = None) -> Dict[str, Any]:
+        """
+        Add a new task to the manager.
+        
+        Args:
+            task_id: Unique ID for the task
+            video_url: URL of the video to process
+            callback_url: Optional callback URL
+            model_id: Optional model ID, will be generated if not provided
+            
+        Returns:
+            Task data dictionary
+        """
+        with self.lock:
+            current_time = int(time.time())
+            
+            task_data = {
+                'task_id': task_id,
+                'video_url': video_url,
+                'callback_url': callback_url,
+                'model_id': model_id,
+                'status': 'queued',
+                'created_at': current_time,
+                'updated_at': current_time,
+                'code': 302,
+                'title': '训练中',
+                'msg': 'waiting',
+                'time': str(current_time),
+                'jg': None,
+                'img': None,
+                'oss_url': None,
+                'img_url': None
+            }
+            
+            self.tasks[task_id] = task_data
+            self._save_task(task_id, task_data)
+            
+            return task_data
+    
+    def get_task(self, task_id: str) -> Optional[Dict[str, Any]]:
+        """
+        Get task data by ID.
+        
+        Args:
+            task_id: Task ID to retrieve
+            
+        Returns:
+            Task data dictionary or None if not found
+        """
+        with self.lock:
+            return self.tasks.get(task_id)
+    
+    def update_task(self, task_id: str, **kwargs) -> Optional[Dict[str, Any]]:
+        """
+        Update task data.
+        
+        Args:
+            task_id: Task ID to update
+            **kwargs: Key-value pairs to update
+            
+        Returns:
+            Updated task data or None if task not found
+        """
+        with self.lock:
+            task_data = self.tasks.get(task_id)
+            if not task_data:
+                return None
+            
+            # Update task data
+            task_data.update(kwargs)
+            task_data['updated_at'] = int(time.time())
+            
+            # Save updated task
+            self._save_task(task_id, task_data)
+            
+            return task_data
+    
+    def mark_task_completed(self, task_id: str, model_id: str, img_url: str) -> Optional[Dict[str, Any]]:
+        """
+        Mark a task as completed.
+        
+        Args:
+            task_id: Task ID to update
+            model_id: Model ID for the completed task
+            img_url: URL of the generated image
+            
+        Returns:
+            Updated task data or None if task not found
+        """
+        with self.lock:
+            current_time = int(time.time())
+            return self.update_task(
+                task_id,
+                status='completed',
+                code=200,
+                title='训练完成',
+                msg='ok',
+                time=str(current_time),
+                model_id=model_id,
+                img=img_url,
+                jg='200'
+            )
+    
+    def mark_task_failed(self, task_id: str, error_msg: str = '视频预处理失败') -> Optional[Dict[str, Any]]:
+        """
+        Mark a task as failed.
+        
+        Args:
+            task_id: Task ID to update
+            error_msg: Error message
+            
+        Returns:
+            Updated task data or None if task not found
+        """
+        with self.lock:
+            current_time = int(time.time())
+            return self.update_task(
+                task_id,
+                status='failed',
+                code=400,
+                title=error_msg,
+                msg='no',
+                time=str(current_time)
+            )
+    
+    def get_all_tasks(self) -> List[Dict[str, Any]]:
+        """Get all tasks"""
+        with self.lock:
+            return list(self.tasks.values())
+
+# Create a singleton instance
+task_manager = TaskManager()

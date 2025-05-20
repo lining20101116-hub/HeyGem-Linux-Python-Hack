@@ -1,0 +1,20 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Python: Remote Attach (指定环境)",
+      "type": "python",
+      "request": "attach",
+      "port": 8000,
+      "host": "localhost",
+      "pathMappings": [
+        {
+          "localRoot": "${workspaceFolder}",
+          "remoteRoot": "/data/HeyGem-Linux-Python-Hack"
+        }
+      ],
+      "python": "/miniconda3/envs/heygem/bin/python",
+      "justMyCode": true
+    }
+  ]
+}
