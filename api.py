@@ -19,10 +19,10 @@ logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(level
 logger = logging.getLogger("api")
 
 # Import our custom modules
-from task_manager import task_manager
+from task_manager import audio_task_manager, video_task_manager
 from video_processor import video_processor
 from oss_utils import oss_manager
-from video_synthesis import video_synthesizer
+from video_synthesis import VideoSynthesizer
 
 # Read configuration
 config = configparser.ConfigParser()
@@ -109,8 +109,8 @@ async def train(request: TrainRequest):
     task_id = request.task_id if request.task_id else str(uuid.uuid4())
     current_time = int(time.time())
 
-    # Add task to task manager
-    task_data = task_manager.add_task(
+    # Add task to audio task manager
+    task_data = audio_task_manager.add_task(
         task_id=task_id,
         video_url=request.video_url,
         callback_url=request.callbackUrl
@@ -136,8 +136,8 @@ async def train(request: TrainRequest):
 # Get train status endpoint
 @app.get("/get_train", response_model=TaskStatusResponse, dependencies=[Depends(verify_api_key)])
 async def get_train_status(task_id: str):
-    # Get task from task manager
-    task_data = task_manager.get_task(task_id)
+    # Get task from audio task manager
+    task_data = audio_task_manager.get_task(task_id)
     current_time = int(time.time())
 
     if not task_data:
@@ -202,16 +202,16 @@ async def generate(request: GenerateRequest):
             "task_id": task_id
         }
 
-    # Add task to task manager
-    task_data = task_manager.add_task(
+    # Add task to video task manager
+    task_data = video_task_manager.add_task(
         task_id=task_id,
-        video_url=request.audio_url,  # Reusing video_url field for audio_url
+        audio_url=request.audio_url,  # Using audio_url field directly
         callback_url=request.callbackUrl,
         model_id=request.model_id
     )
 
     # Verify task was added successfully
-    verification_task = task_manager.get_task(task_id)
+    verification_task = video_task_manager.get_task(task_id)
     if verification_task:
         logger.info(f"Task {task_id} successfully added to task manager")
     else:
@@ -238,8 +238,8 @@ async def generate(request: GenerateRequest):
 # Get generation status endpoint
 @app.get("/get_result", response_model=TaskStatusResponse, dependencies=[Depends(verify_api_key)])
 async def get_generation_status(task_id: str):
-    # Get task from task manager
-    task_data = task_manager.get_task(task_id)
+    # Get task from video task manager
+    task_data = video_task_manager.get_task(task_id)
     current_time = int(time.time())
 
     if not task_data:
@@ -309,10 +309,17 @@ async def global_exception_handler(request: Request, exc: Exception):
             "time": str(current_time)
         },
     )
+video_synthesizer = None
+
+@app.on_event("startup")
+def startup_event():
+    global video_synthesizer
+    video_synthesizer = VideoSynthesizer()
 
 if __name__ == "__main__":
     # Create necessary directories
-    os.makedirs("tasks_data", exist_ok=True)
+    os.makedirs("audio_tasks_data", exist_ok=True)
+    os.makedirs("video_tasks_data", exist_ok=True)
     os.makedirs("models", exist_ok=True)
 
     # Start the API server

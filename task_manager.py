@@ -10,13 +10,13 @@ from typing import Dict, Any, Optional, List
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
 logger = logging.getLogger("task_manager")
 
-class TaskManager:
+class BaseTaskManager:
     """
-    Task manager for handling digital human training tasks.
+    Base task manager for handling digital human tasks.
     Provides persistent storage and automatic cleanup of old tasks.
     """
 
-    def __init__(self, storage_dir: str = "tasks_data"):
+    def __init__(self, storage_dir: str):
         """
         Initialize the task manager.
 
@@ -54,7 +54,7 @@ class TaskManager:
                                 # Task is too old, mark it as failed if it's not completed
                                 if task_data.get('status') not in ['completed', 'failed']:
                                     task_data['status'] = 'failed'
-                                    task_data['title'] = '视频预处理失败'
+                                    task_data['title'] = self._get_failed_title()
                                     task_data['msg'] = 'no'
                                     task_data['code'] = 400
                                     self._save_task(task_id, task_data)
@@ -63,6 +63,10 @@ class TaskManager:
                     logger.error(f"Error loading task file {task_file}: {str(e)}")
         except Exception as e:
             logger.error(f"Error loading tasks: {str(e)}")
+
+    def _get_failed_title(self) -> str:
+        """Get the title for failed tasks. To be overridden by subclasses."""
+        return "处理失败"
 
     def _save_task(self, task_id: str, task_data: Dict[str, Any]):
         """Save task to disk storage"""
@@ -129,59 +133,6 @@ class TaskManager:
                     logger.error(f"Error removing task {task_id}: {str(e)}")
 
             logger.info(f"Cleaned up {len(task_ids_to_remove)} old tasks")
-
-    def add_task(self, task_id: str, video_url: str, callback_url: Optional[str] = None, model_id: Optional[str] = None) -> Dict[str, Any]:
-        """
-        Add a new task to the manager.
-
-        Args:
-            task_id: Unique ID for the task
-            video_url: URL of the video to process
-            callback_url: Optional callback URL
-            model_id: Optional model ID, will be generated if not provided
-
-        Returns:
-            Task data dictionary
-        """
-        with self.lock:
-            current_time = int(time.time())
-
-            task_data = {
-                'task_id': task_id,
-                'video_url': video_url,
-                'callback_url': callback_url,
-                'model_id': model_id,
-                'status': 'queued',
-                'created_at': current_time,
-                'updated_at': current_time,
-                'code': 302,
-                'title': '训练中',
-                'msg': 'waiting',
-                'time': str(current_time),
-                'jg': None,
-                'img': None,
-                'oss_url': None,
-                'img_url': None
-            }
-
-            # Save to memory
-            self.tasks[task_id] = task_data
-
-            # Save to disk and ensure it's written
-            self._save_task(task_id, task_data)
-
-            # Verify the task was saved correctly
-            file_path = os.path.join(self.storage_dir, f"{task_id}.json")
-            if not os.path.exists(file_path):
-                logger.warning(f"Task file {file_path} was not created. Retrying...")
-                self._save_task(task_id, task_data)
-
-                # Double-check
-                if not os.path.exists(file_path):
-                    logger.error(f"Failed to create task file {file_path} after retry")
-
-            logger.info(f"Task {task_id} added successfully")
-            return task_data
 
     def get_task(self, task_id: str) -> Optional[Dict[str, Any]]:
         """
@@ -260,35 +211,7 @@ class TaskManager:
             logger.debug(f"Task {task_id} updated successfully")
             return task_data
 
-    def mark_task_completed(self, task_id: str, model_id: str, img_url: str) -> Optional[Dict[str, Any]]:
-        """
-        Mark a task as completed.
-
-        Args:
-            task_id: Task ID to update
-            model_id: Model ID for the completed task
-            img_url: URL of the generated image
-
-        Returns:
-            Updated task data or None if task not found
-        """
-        with self.lock:
-            current_time = int(time.time())
-            result = self.update_task(
-                task_id,
-                status='completed',
-                code=200,
-                title='训练完成',
-                msg='ok',
-                time=str(current_time),
-                model_id=model_id,
-                img=img_url,
-                jg='200'
-            )
-            logger.info(f"Task {task_id} marked as completed")
-            return result
-
-    def mark_task_failed(self, task_id: str, error_msg: str = '视频预处理失败') -> Optional[Dict[str, Any]]:
+    def mark_task_failed(self, task_id: str, error_msg: str) -> Optional[Dict[str, Any]]:
         """
         Mark a task as failed.
 
@@ -336,5 +259,199 @@ class TaskManager:
 
             return list(self.tasks.values())
 
-# Create a singleton instance
-task_manager = TaskManager()
+
+class AudioTaskManager(BaseTaskManager):
+    """
+    Task manager for handling audio training tasks.
+    """
+
+    def __init__(self, storage_dir: str = "audio_tasks_data"):
+        """Initialize the audio task manager."""
+        super().__init__(storage_dir)
+        logger.info("Audio task manager initialized")
+
+    def _get_failed_title(self) -> str:
+        """Get the title for failed tasks."""
+        return "视频预处理失败"
+
+    def add_task(self, task_id: str, video_url: str, callback_url: Optional[str] = None, model_id: Optional[str] = None) -> Dict[str, Any]:
+        """
+        Add a new audio training task.
+
+        Args:
+            task_id: Unique ID for the task
+            video_url: URL of the video to process
+            callback_url: Optional callback URL
+            model_id: Optional model ID, will be generated if not provided
+
+        Returns:
+            Task data dictionary
+        """
+        with self.lock:
+            current_time = int(time.time())
+
+            task_data = {
+                'task_id': task_id,
+                'video_url': video_url,
+                'callback_url': callback_url,
+                'model_id': model_id,
+                'status': 'queued',
+                'created_at': current_time,
+                'updated_at': current_time,
+                'code': 302,
+                'title': '训练中',
+                'msg': 'waiting',
+                'time': str(current_time),
+                'jg': None,
+                'img': None,
+                'oss_url': None,
+                'img_url': None
+            }
+
+            # Save to memory
+            self.tasks[task_id] = task_data
+
+            # Save to disk and ensure it's written
+            self._save_task(task_id, task_data)
+
+            # Verify the task was saved correctly
+            file_path = os.path.join(self.storage_dir, f"{task_id}.json")
+            if not os.path.exists(file_path):
+                logger.warning(f"Task file {file_path} was not created. Retrying...")
+                self._save_task(task_id, task_data)
+
+                # Double-check
+                if not os.path.exists(file_path):
+                    logger.error(f"Failed to create task file {file_path} after retry")
+
+            logger.info(f"Audio task {task_id} added successfully")
+            return task_data
+
+    def mark_task_completed(self, task_id: str, model_id: str, img_url: str) -> Optional[Dict[str, Any]]:
+        """
+        Mark an audio task as completed.
+
+        Args:
+            task_id: Task ID to update
+            model_id: Model ID for the completed task
+            img_url: URL of the generated image
+
+        Returns:
+            Updated task data or None if task not found
+        """
+        with self.lock:
+            current_time = int(time.time())
+            result = self.update_task(
+                task_id,
+                status='completed',
+                code=200,
+                title='训练完成',
+                msg='ok',
+                time=str(current_time),
+                model_id=model_id,
+                img=img_url,
+                jg='200'
+            )
+            logger.info(f"Audio task {task_id} marked as completed")
+            return result
+
+
+class VideoTaskManager(BaseTaskManager):
+    """
+    Task manager for handling video generation tasks.
+    """
+
+    def __init__(self, storage_dir: str = "video_tasks_data"):
+        """Initialize the video task manager."""
+        super().__init__(storage_dir)
+        logger.info("Video task manager initialized")
+
+    def _get_failed_title(self) -> str:
+        """Get the title for failed tasks."""
+        return "音频预处理失败"
+
+    def add_task(self, task_id: str, audio_url: str, callback_url: Optional[str] = None, model_id: Optional[str] = None) -> Dict[str, Any]:
+        """
+        Add a new video generation task.
+
+        Args:
+            task_id: Unique ID for the task
+            audio_url: URL of the audio to process
+            callback_url: Optional callback URL
+            model_id: Model ID to use for generation
+
+        Returns:
+            Task data dictionary
+        """
+        with self.lock:
+            current_time = int(time.time())
+
+            task_data = {
+                'task_id': task_id,
+                'audio_url': audio_url,  # Note: using audio_url instead of video_url
+                'callback_url': callback_url,
+                'model_id': model_id,
+                'status': 'queued',
+                'created_at': current_time,
+                'updated_at': current_time,
+                'code': 302,
+                'title': '等待中',
+                'msg': 'waiting',
+                'time': str(current_time),
+                'jg': None,
+                'img_url': None,
+                'oss_url': None
+            }
+
+            # Save to memory
+            self.tasks[task_id] = task_data
+
+            # Save to disk and ensure it's written
+            self._save_task(task_id, task_data)
+
+            # Verify the task was saved correctly
+            file_path = os.path.join(self.storage_dir, f"{task_id}.json")
+            if not os.path.exists(file_path):
+                logger.warning(f"Task file {file_path} was not created. Retrying...")
+                self._save_task(task_id, task_data)
+
+                # Double-check
+                if not os.path.exists(file_path):
+                    logger.error(f"Failed to create task file {file_path} after retry")
+
+            logger.info(f"Video task {task_id} added successfully")
+            return task_data
+
+    def mark_task_completed(self, task_id: str, video_url: str, img_url: Optional[str] = None) -> Optional[Dict[str, Any]]:
+        """
+        Mark a video task as completed.
+
+        Args:
+            task_id: Task ID to update
+            video_url: URL of the generated video
+            img_url: Optional URL of the thumbnail image
+
+        Returns:
+            Updated task data or None if task not found
+        """
+        with self.lock:
+            current_time = int(time.time())
+            result = self.update_task(
+                task_id,
+                status='completed',
+                code=200,
+                title='合成完成',
+                msg='ok',
+                time=str(current_time),
+                oss_url=video_url,
+                img_url=img_url,
+                jg='yes'
+            )
+            logger.info(f"Video task {task_id} marked as completed")
+            return result
+
+
+# Create singleton instances
+audio_task_manager = AudioTaskManager()
+video_task_manager = VideoTaskManager()
+task_manager = audio_task_manager  # For backward compatibility

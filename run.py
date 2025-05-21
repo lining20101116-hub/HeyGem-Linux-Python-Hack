@@ -180,7 +180,7 @@ def main():
     task = service.trans_dh_service.TransDhTask()
     time.sleep(10) # somehow, this works...
 
-    code = "1004"
+    code = "result/1004"
     task.work(audio_url, video_url, code, 0, 0, 0, 0)
 
 
