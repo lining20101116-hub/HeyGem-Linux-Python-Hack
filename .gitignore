@@ -46,3 +46,8 @@ Thumbs.db
 .vscode/
 *.swp
 *.swo
+
+*.pth
+tasks_data/
+*.pt
+log/

@@ -22,7 +22,7 @@ logger = logging.getLogger("api")
 from task_manager import task_manager
 from video_processor import video_processor
 from oss_utils import oss_manager
-from video_synthesis import video_synthesizer
+from video_synthesis import VideoSynthesizer
 
 # Read configuration
 config = configparser.ConfigParser()
@@ -309,6 +309,12 @@ async def global_exception_handler(request: Request, exc: Exception):
             "time": str(current_time)
         },
     )
+video_synthesizer = None
+
+@app.on_event("startup")
+def startup_event():
+    global video_synthesizer
+    video_synthesizer = VideoSynthesizer()
 
 if __name__ == "__main__":
     # Create necessary directories

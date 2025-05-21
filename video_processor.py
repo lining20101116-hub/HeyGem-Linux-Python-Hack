@@ -148,7 +148,7 @@ class VideoProcessor:
         """
         # Generate model ID if not provided
         if not model_id:
-            model_id = str(uuid.uuid4())
+            model_id = task_id
         
         # Create model directory
         model_dir = os.path.join(MODELS_BASE_DIR, model_id)
