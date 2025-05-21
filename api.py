@@ -33,7 +33,7 @@ API_KEY = config.get('API', 'suan_key_token')
 
 # Server settings
 HOST = "0.0.0.0"
-PORT = 8000
+PORT = 8880
 WORKERS = 4
 
 # Processing settings
