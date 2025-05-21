@@ -1,5 +1,6 @@
 import os
 import re
+import re
 import uuid
 import time
 import logging
@@ -177,6 +178,150 @@ class VideoSynthesizer:
         self.worker_threads = []
         self.max_workers = 3  # Maximum number of concurrent synthesis tasks
         self.start_worker_threads()
+    
+    def process_video(
+        self, audio_file, video_file, watermark=False, digital_auth=False
+    ):
+        
+        work_id = str(uuid.uuid1())
+        code = work_id
+        temp_dir = os.path.join(GlobalConfig.instance().temp_dir, work_id)
+        result_dir = GlobalConfig.instance().result_dir
+        os.makedirs(temp_dir, exist_ok=True)
+
+        try:
+            # 标准化音频文件名
+            audio_filename = sanitize_filename(os.path.basename(audio_file))
+            audio_path = os.path.join(temp_dir, audio_filename)
+            shutil.copy(audio_file.name, audio_path)
+            logger.info(f"音频文件已标准化为: {audio_path}")
+
+            # 标准化视频文件名
+            video_filename = sanitize_filename(os.path.basename(video_file))
+            video_path = os.path.join(temp_dir, video_filename)
+            shutil.copy(video_file.name, video_path)
+            logger.info(f"视频文件已标准化为: {video_path}")
+
+            cap = cv2.VideoCapture(video_path)
+            width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+            height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+            fps = 25
+            cap.release()
+
+            self.task.task_dic[code] = ""
+            self.task.work(audio_path, video_path, code, 0, 0, 0, 0)
+            result_path = self.task.task_dic[code][2]
+
+            # 确保目标目录存在
+            final_result_dir = os.path.join("result", code)
+            os.makedirs(final_result_dir, exist_ok=True)
+
+            # 如果目标文件已存在，则先删除
+            target_path = os.path.join(final_result_dir, os.path.basename(result_path))
+            if os.path.exists(target_path):
+                os.remove(target_path)
+
+            # 移动文件
+            try:
+                shutil.move(result_path, final_result_dir)
+            except Exception as move_err:
+                logger.error(f"移动文件 {result_path} 到 {final_result_dir} 失败: {move_err}")
+                
+
+            # 清理临时文件
+            base_path = os.path.dirname(result_path)
+            pattern = os.path.join(base_path, code + "*.*")
+            import glob
+
+            files_to_remove = glob.glob(pattern)
+            for file_path in files_to_remove:
+                try:
+                    if os.path.isfile(file_path):
+                        os.remove(file_path)
+                    elif os.path.isdir(file_path):
+                        shutil.rmtree(file_path)
+                except Exception as remove_err:
+                    logger.warning(f"删除文件或目录 {file_path} 失败: {remove_err}")
+
+            # 返回最终结果路径
+            result_path = os.path.realpath(target_path)
+            return result_path
+        except Exception as e:
+            logger.error(f"处理视频时发生错误: {e}")
+            
+
+
+    def process_video(
+        self, audio_file, video_file, watermark=False, digital_auth=False
+    ):
+
+        work_id = str(uuid.uuid1())
+        code = work_id
+        temp_dir = os.path.join(GlobalConfig.instance().temp_dir, work_id)
+        result_dir = GlobalConfig.instance().result_dir
+        os.makedirs(temp_dir, exist_ok=True)
+
+        try:
+            # 标准化音频文件名
+            audio_filename = sanitize_filename(os.path.basename(audio_file))
+            audio_path = os.path.join(temp_dir, audio_filename)
+            shutil.copy(audio_file, audio_path)
+            logger.info(f"音频文件已标准化为: {audio_path}")
+
+            # 标准化视频文件名
+            video_filename = sanitize_filename(os.path.basename(video_file))
+            video_path = os.path.join(temp_dir, video_filename)
+            shutil.copy(video_file, video_path)
+            logger.info(f"视频文件已标准化为: {video_path}")
+
+            cap = cv2.VideoCapture(video_path)
+            width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+            height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+            fps = 25
+            cap.release()
+
+            self.task.task_dic[code] = f"result/{code}"
+            self.task.work(audio_path, video_path, code, 0, 0, 0, 0)
+            result_path = self.task.task_dic[code][2]
+
+            # # 确保目标目录存在
+            # final_result_dir = os.path.join("result", code)
+            # os.makedirs(final_result_dir, exist_ok=True)
+
+            # # 如果目标文件已存在，则先删除
+            # target_path = os.path.join(final_result_dir, os.path.basename(result_path))
+            # if os.path.exists(target_path):
+            #     os.remove(target_path)
+
+            # # 移动文件
+            # try:
+            #     shutil.move(result_path, final_result_dir)
+            # except Exception as move_err:
+            #     logger.error(f"移动文件 {result_path} 到 {final_result_dir} 失败: {move_err}")
+
+
+            # 清理临时文件
+            # base_path = os.path.dirname(result_path)
+            # pattern = os.path.join(base_path, code + "*")
+            # import glob
+
+            # files_to_remove = glob.glob(pattern)
+            # for file_path in files_to_remove:
+            #     try:
+            #         if os.path.isfile(file_path):
+            #             os.remove(file_path)
+            #         elif os.path.isdir(file_path):
+            #             shutil.rmtree(file_path)
+            #     except Exception as remove_err:
+            #         logger.warning(f"删除文件或目录 {file_path} 失败: {remove_err}")
+
+            # 返回最终结果路径
+            # result_path = os.path.realpath(target_path)
+            return f"result/{code}.mp4"
+        except Exception as e:
+            logger.error(f"处理视频时发生错误: {e}")
+
+
 
     def process_video(
         self, audio_file, video_file, watermark=False, digital_auth=False
