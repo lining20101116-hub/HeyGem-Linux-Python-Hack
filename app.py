@@ -11,6 +11,10 @@ import threading
 import time
 import traceback
 import subprocess
+
+# Set PyTorch CUDA memory allocation configuration
+os.environ['PYTORCH_CUDA_ALLOC_CONF'] = 'expandable_segments:True,garbage_collection_threshold:0.8,max_split_size_mb:100'
+
 import cv2
 import gradio as gr
 from flask import Flask, request
@@ -210,23 +214,23 @@ class VideoProcessor:
                 "media_type": "wav"
             }
             logger.info(f"API 请求参数: {json.dumps(params, ensure_ascii=False, indent=2)}")
-            
+
             logger.info("发送 API 请求...")
             response = requests.get(url, params=params)
             logger.info(f"API 响应状态码: {response.status_code}")
-            
+
             if response.status_code == 200:
                 # 保存生成的音频文件（使用绝对路径）
                 temp_dir = os.path.join(GlobalConfig.instance().temp_dir, str(uuid.uuid1()))
                 os.makedirs(temp_dir, exist_ok=True)
                 audio_path = os.path.abspath(os.path.join(temp_dir, "generated_audio.wav"))
-                
+
                 logger.info(f"创建临时目录: {temp_dir}")
                 logger.info(f"保存生成的音频到: {audio_path}")
-                
+
                 with open(audio_path, "wb") as f:
                     f.write(response.content)
-                
+
                 logger.info("音频文件保存成功")
                 return audio_path
             else:
@@ -248,7 +252,7 @@ class VideoProcessor:
         """从视频中提取音频，并确保音频长度在3-10秒范围内"""
         try:
             logger.info(f"开始从视频提取音频: {video_path}")
-            
+
             # 首先获取视频时长
             probe_cmd = f'ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 "{video_path}"'
             duration = float(subprocess.check_output(probe_cmd, shell=True).decode().strip())
@@ -256,7 +260,7 @@ class VideoProcessor:
 
             # 生成输出音频文件路径（使用绝对路径）
             audio_path = os.path.abspath(os.path.join(temp_dir, "extracted_audio.wav"))
-            
+
             # 如果视频时长超过10秒，只提取前10秒
             if duration > 10:
                 logger.info("视频时长超过10秒，将只提取前10秒音频")
@@ -268,7 +272,7 @@ class VideoProcessor:
                 # 先提取原始音频
                 command = f'ffmpeg -i "{video_path}" -vn -acodec pcm_s16le -ar 44100 -ac 1 "{temp_audio}"'
                 subprocess.run(command, shell=True, check=True, capture_output=True, text=True)
-                
+
                 # 计算需要重复的次数
                 repeat_times = math.ceil(3 / duration)
                 # 使用 ffmpeg 的 concat 功能重复音频
@@ -276,31 +280,31 @@ class VideoProcessor:
                 with open(concat_file, "w") as f:
                     for _ in range(repeat_times):
                         f.write(f"file '{temp_audio}'\n")
-                
+
                 command = f'ffmpeg -f concat -safe 0 -i "{concat_file}" -c copy -t 5 "{audio_path}"'
             else:
                 logger.info("视频时长在3-10秒范围内，直接提取音频")
                 command = f'ffmpeg -i "{video_path}" -vn -acodec pcm_s16le -ar 44100 -ac 1 "{audio_path}"'
-            
+
             logger.info(f"执行命令: {command}")
             result = subprocess.run(command, shell=True, capture_output=True, text=True)
-            
+
             if result.returncode != 0:
                 error_msg = f"音频提取失败: {result.stderr}"
                 logger.error(error_msg)
                 raise Exception(error_msg)
-            
+
             # 验证生成的音频时长
             probe_cmd = f'ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 "{audio_path}"'
             audio_duration = float(subprocess.check_output(probe_cmd, shell=True).decode().strip())
             logger.info(f"提取的音频时长: {audio_duration}秒")
-            
+
             if not (3 <= audio_duration <= 10):
                 raise Exception(f"处理后的音频时长 ({audio_duration}秒) 仍然不在3-10秒范围内")
-            
+
             logger.info(f"音频提取成功，保存至: {audio_path}")
             return audio_path
-            
+
         except Exception as e:
             error_msg = f"从视频提取音频时发生错误: {str(e)}"
             logger.error(error_msg)
@@ -330,23 +334,23 @@ class VideoProcessor:
         """处理带有文本输入的视频生成"""
         try:
             logger.info("开始处理视频生成请求...")
-            
+
             # 参数验证
             if not text and audio_file is None:
                 error_msg = "请至少提供文本内容或上传音频文件其中之一"
                 logger.error(error_msg)
                 raise gr.Error(error_msg)
-            
+
             if video_file is None:
                 error_msg = "请上传视频文件"
                 logger.error(error_msg)
                 raise gr.Error(error_msg)
-            
+
             # 创建临时目录（使用绝对路径）
             temp_dir = os.path.abspath(os.path.join(GlobalConfig.instance().temp_dir, str(uuid.uuid1())))
             os.makedirs(temp_dir, exist_ok=True)
             logger.info(f"创建临时目录: {temp_dir}")
-            
+
             # 记录输入参数
             logger.info(f"输入参数:")
             logger.info(f"- 文本内容: {text if text else '无'}")
@@ -367,29 +371,29 @@ class VideoProcessor:
                         logger.info("未上传音频文件，将从视频中提取音频作为参考")
                         ref_audio_path = self.extract_audio_from_video(video_file.name, temp_dir)
                         logger.info(f"成功从视频中提取音频: {ref_audio_path}")
-                    
+
                     # 生成新的音频
                     new_audio_path = self.generate_audio_from_text(text, ref_audio_path)
                     logger.info(f"成功生成新的音频文件: {new_audio_path}")
-                    
+
                     # 验证生成的音频文件是否存在
                     if not os.path.exists(new_audio_path):
                         raise gr.Error(f"生成的音频文件未找到: {new_audio_path}")
-                    
+
                     # 使用生成的音频继续处理视频
                     logger.info("使用生成的音频开始处理视频...")
                     # 创建临时文件对象
                     temp_audio_file = self.create_temp_file_obj(new_audio_path)
                     result = self.process_video(temp_audio_file, video_file, watermark, digital_auth)
                     logger.info("视频处理完成")
-                    
+
                     # 清理临时文件
                     try:
                         shutil.rmtree(temp_dir)
                         logger.info(f"清理临时目录: {temp_dir}")
                     except Exception as e:
                         logger.warning(f"清理临时目录失败: {str(e)}")
-                    
+
                     return result
                 except Exception as e:
                     error_msg = f"音频生成或处理过程中发生错误: {str(e)}"
@@ -401,7 +405,7 @@ class VideoProcessor:
                     error_msg = "未提供音频文件"
                     logger.error(error_msg)
                     raise gr.Error(error_msg)
-                    
+
                 logger.info("使用上传的音频文件处理视频")
                 try:
                     result = self.process_video(audio_file, video_file, watermark, digital_auth)

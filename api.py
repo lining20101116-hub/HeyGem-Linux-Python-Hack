@@ -8,6 +8,9 @@ import logging
 from concurrent.futures import ThreadPoolExecutor
 from typing import Dict, List, Optional, Union, Any
 
+# Set PyTorch CUDA memory allocation configuration
+os.environ['PYTORCH_CUDA_ALLOC_CONF'] = 'expandable_segments:True,garbage_collection_threshold:0.8,max_split_size_mb:100'
+
 import uvicorn
 from fastapi import Depends, FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
@@ -34,14 +37,10 @@ API_KEY = config.get('API', 'suan_key_token')
 # Server settings
 HOST = "0.0.0.0"
 PORT = 8880
-WORKERS = 4
+WORKERS = 2
 
-# Processing settings
-MAX_CONCURRENT_TASKS = 3
-TIMEOUT = 300
 
-# Create semaphore for limiting concurrent tasks
-task_semaphore = asyncio.Semaphore(MAX_CONCURRENT_TASKS)
+
 
 app = FastAPI(title="Digital Human API", version="1.0.0")
 

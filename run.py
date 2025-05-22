@@ -10,6 +10,9 @@ import traceback
 import uuid
 from enum import Enum
 
+# Set PyTorch CUDA memory allocation configuration
+os.environ['PYTORCH_CUDA_ALLOC_CONF'] = 'expandable_segments:True,garbage_collection_threshold:0.8,max_split_size_mb:100'
+
 import queue
 import cv2
 from flask import Flask, request
