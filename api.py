@@ -71,6 +71,7 @@ class StandardResponse(BaseModel):
     msg: str = Field(..., description="Status message")
     time: str = Field(..., description="Timestamp")
     task_id: str = Field(..., description="ID of the created task")
+    model_id: str = Field(..., description="ID of the created model")
 
 class TaskStatusResponse(BaseModel):
     code: int = Field(..., description="Status code")
@@ -78,6 +79,7 @@ class TaskStatusResponse(BaseModel):
     msg: str = Field(..., description="Status message")
     time: str = Field(..., description="Timestamp")
     task_id: str = Field(..., description="Task ID")
+    model_id: Optional[str] = Field(default=None, description="Model ID")
     oss_url: Optional[str] = Field(None, description="OSS URL for the video")
     img_url: Optional[str] = Field(None, description="Image URL for the thumbnail")
     jg: Optional[str] = Field(None, description="Result code")
@@ -130,6 +132,7 @@ async def train(request: TrainRequest):
         "code": 200,
         "msg": "ok",
         "time": str(current_time),
+        "model_id": task_id,
         "task_id": task_id
     }
 
@@ -150,6 +153,7 @@ async def get_train_status(task_id: str):
             "title": "任务不存在",
             "msg": "no",
             "time": str(current_time),
+            "model_id": task_id,
             "task_id": task_id,
             "oss_url": None,
             "img_url": None,
@@ -174,6 +178,7 @@ async def get_train_status(task_id: str):
         "title": title,
         "msg": status_msg,
         "time": task_data.get("time", str(current_time)),
+        "model_id": task_id,
         "task_id": task_id,
         "oss_url": task_data.get("oss_url"),
         "img_url": task_data.get("img"),  # Use 'img' for backward compatibility
@@ -199,7 +204,8 @@ async def generate(request: GenerateRequest):
             "code": 300,
             "msg": "模型id不存在",
             "time": str(current_time),
-            "task_id": task_id
+            "task_id": task_id,
+            "model_id": request.model_id
         }
 
     # Add task to video task manager
@@ -232,7 +238,8 @@ async def generate(request: GenerateRequest):
         "code": 200,
         "msg": "ok",
         "time": str(current_time),
-        "task_id": task_id
+        "task_id": task_id,
+        "model_id": request.model_id
     }
 
 # Get generation status endpoint
@@ -253,6 +260,7 @@ async def get_generation_status(task_id: str):
             "msg": "no",
             "time": str(current_time),
             "task_id": task_id,
+            "model_id": None,
             "oss_url": None,
             "img_url": None,
             "jg": None
@@ -279,6 +287,7 @@ async def get_generation_status(task_id: str):
         "msg": status_msg,
         "time": task_data.get("time", str(current_time)),
         "task_id": task_id,
+        "model_id": task_data.get("model_id"),
         "oss_url": task_data.get("oss_url"),
         "img_url": task_data.get("img_url"),
         "jg": task_data.get("jg")

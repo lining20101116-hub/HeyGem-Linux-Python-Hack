@@ -226,6 +226,7 @@ class VideoProcessor:
                 "msg": task_data.get("msg", "ok"),
                 "time": task_data.get("time", str(int(time.time()))),
                 "model_id": task_data.get("model_id", ""),
+                "task_id": task_data.get("model_id", ""),
                 "jg": task_data.get("jg", "200"),
                 "img": task_data.get("img", "")
             }
