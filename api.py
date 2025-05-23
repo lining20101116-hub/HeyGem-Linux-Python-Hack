@@ -200,7 +200,7 @@ async def generate(request: GenerateRequest):
     task_id = request.task_id if request.task_id else str(uuid.uuid4())
     current_time = int(time.time())
 
-    logger.info(f"Received synthesis request for task_id={task_id}, model_id={request.model_id}")
+    logger.info(f"Received synthesis request for task_id={task_id}, model_id={request.model_id}， audio={request.audio_url}")
 
     # Check if model exists
     model_dir = os.path.join("models", request.model_id)

@@ -183,36 +183,34 @@ class VideoSynthesizer:
     
 
     def process_video(
-        self, audio_file, video_file, watermark=False, digital_auth=False
-    ):
-
-        work_id = str(uuid.uuid1())
-        code = work_id
-        temp_dir = os.path.join(GlobalConfig.instance().temp_dir, work_id)
+        self, audio_file, video_file, watermark=False, digital_auth=False, task_id=None
+    ): 
+        code = task_id
+        temp_dir = os.path.join(GlobalConfig.instance().temp_dir, code)
         result_dir = GlobalConfig.instance().result_dir
         os.makedirs(temp_dir, exist_ok=True)
 
         try:
             # 标准化音频文件名
-            audio_filename = sanitize_filename(os.path.basename(audio_file))
-            audio_path = os.path.join(temp_dir, audio_filename)
-            shutil.copy(audio_file, audio_path)
-            logger.info(f"音频文件已标准化为: {audio_path}")
+            # audio_filename = sanitize_filename(os.path.basename(audio_file))
+            # audio_path = os.path.join(temp_dir, audio_filename)
+            # shutil.copy(audio_file, audio_path)
+            # logger.info(f"音频文件已标准化为: {audio_path}")
 
             # 标准化视频文件名
-            video_filename = sanitize_filename(os.path.basename(video_file))
-            video_path = os.path.join(temp_dir, video_filename)
-            shutil.copy(video_file, video_path)
-            logger.info(f"视频文件已标准化为: {video_path}")
+            # video_filename = sanitize_filename(os.path.basename(video_file))
+            # video_path = os.path.join(temp_dir, video_filename)
+            # shutil.copy(video_file, video_path)
+            # logger.info(f"视频文件已标准化为: {video_path}")
 
-            cap = cv2.VideoCapture(video_path)
+            cap = cv2.VideoCapture(video_file)
             width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
             height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
             fps = 25
             cap.release()
 
-            self.task.task_dic[code] = f"result/{code}"
-            self.task.work(audio_path, video_path, code, 0, 0, 0, 0)
+            self.task.task_dic[code] = f"{result_dir}/{code}"
+            self.task.work(audio_file, video_file, code, 0, 0, 0, 0)
             result_path = self.task.task_dic[code][2]
 
             # # 确保目标目录存在
@@ -497,7 +495,8 @@ class VideoSynthesizer:
                 audio_file=audio_path,
                 video_file=model_video_path,
                 watermark=False,      # 是否加水印
-                digital_auth=False    # 是否加数字人认证标识
+                digital_auth=False,    # 是否加数字人认证标识
+                task_id =task_id
             )
 
             # Extract a random frame for thumbnail
