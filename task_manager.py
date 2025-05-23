@@ -398,6 +398,8 @@ class VideoTaskManager(BaseTaskManager):
                 'title': '等待中',
                 'msg': 'waiting',
                 'time': str(current_time),
+                'md5': None,
+                'seconds': None,
                 'jg': None,
                 'img_url': None,
                 'oss_url': None
@@ -422,7 +424,7 @@ class VideoTaskManager(BaseTaskManager):
             logger.info(f"Video task {task_id} added successfully")
             return task_data
 
-    def mark_task_completed(self, task_id: str, video_url: str, img_url: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    def mark_task_completed(self, task_id: str, video_url: str, img_url: Optional[str] = None ,md5: Optional[str] = None, seconds: Optional[int] = None) -> Optional[Dict[str, Any]]:
         """
         Mark a video task as completed.
 
@@ -445,7 +447,9 @@ class VideoTaskManager(BaseTaskManager):
                 time=str(current_time),
                 oss_url=video_url,
                 img_url=img_url,
-                jg='yes'
+                jg='yes',
+                md5=md5,
+                seconds=seconds
             )
             logger.info(f"Video task {task_id} marked as completed")
             return result

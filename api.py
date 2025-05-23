@@ -82,6 +82,8 @@ class TaskStatusResponse(BaseModel):
     oss_url: Optional[str] = Field(None, description="OSS URL for the video")
     img_url: Optional[str] = Field(None, description="Image URL for the thumbnail")
     jg: Optional[str] = Field(None, description="Result code")
+    seconds: Optional[int] = Field(None, description="cost seconds")
+    md5: Optional[str] = Field(None, description="file md5")
 
 # Authentication dependency
 async def verify_api_key(request: Request):
@@ -97,9 +99,16 @@ async def verify_api_key(request: Request):
 @app.get("/health", dependencies=[Depends(verify_api_key)])
 async def health_check():
     current_time = int(time.time())
-    return {
+    if start_time and current_time - start_time > 30:
+      return {
         "code": 200,
         "msg": "ok",
+        "time": str(current_time)
+    }  
+        
+    return {
+        "code": 302,
+        "msg": "uping",
         "time": str(current_time)
     }
 
@@ -289,7 +298,9 @@ async def get_generation_status(task_id: str):
         "model_id": task_data.get("model_id"),
         "oss_url": task_data.get("oss_url"),
         "img_url": task_data.get("img_url"),
-        "jg": task_data.get("jg")
+        "jg": task_data.get("jg"),
+        "seconds": int(task_data.get("seconds")),
+        "md5": task_data.get("md5")
     }
 
 # 404 Not Found handler
@@ -318,11 +329,13 @@ async def global_exception_handler(request: Request, exc: Exception):
         },
     )
 video_synthesizer = None
-
+start_time =None
 @app.on_event("startup")
 def startup_event():
     global video_synthesizer
+    global start_time
     video_synthesizer = VideoSynthesizer()
+    start_time = int(time.time())
 
 if __name__ == "__main__":
     # Create necessary directories

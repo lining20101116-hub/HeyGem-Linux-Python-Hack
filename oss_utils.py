@@ -3,6 +3,7 @@ import time
 import datetime
 import logging
 from typing import Optional, Tuple
+import uuid
 
 import oss2
 
@@ -53,6 +54,7 @@ class OSSManager:
         Returns:
             Tuple of (success, url)
         """
+        model_id =f"{model_id}{uuid.uuid4()}"
         try:
             # Create year-month directory format (YYYYMM)
             now = datetime.datetime.now()
@@ -90,6 +92,7 @@ class OSSManager:
         Returns:
             Tuple of (success, url)
         """
+        model_id =f"{model_id}{uuid.uuid4()}"
         try:
             # Create year-month directory format (YYYYMM)
             now = datetime.datetime.now()
@@ -125,6 +128,7 @@ class OSSManager:
         Returns:
             Tuple of (success, url)
         """
+        task_id =f"{task_id}{uuid.uuid4()}"
         try:
             # Initialize video bucket if not already done
             video_auth = oss2.Auth(OSS_ACCESS_KEY_ID, OSS_ACCESS_KEY_SECRET)
@@ -139,7 +143,7 @@ class OSSManager:
             oss_key = f"{year_month_day}/{task_id}{file_extension}"
 
             # Upload file
-            result = video_bucket.put_object_from_file(oss_key, local_file_path)
+            result = video_bucket.put_object_from_file(oss_key, local_file_path,headers={'Disposition': 'attachment'})
 
             # Check if upload was successful
             if result.status == 200:

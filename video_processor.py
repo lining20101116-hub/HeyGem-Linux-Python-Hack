@@ -191,6 +191,11 @@ class VideoProcessor:
             # Mark task as completed
             audio_task_manager.mark_task_completed(task_id, model_id, img_url)
 
+            # 保存图片到本地txt文件 方便后续使用
+            with open(os.path.join(model_dir, "thumbnail.txt"), "w") as f:
+                f.write(img_url)
+
+
             # Call callback URL if provided
             if callback_url and is_valid_http_url(callback_url):
                 await self.call_callback(task_id, callback_url)
