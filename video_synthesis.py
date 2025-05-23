@@ -543,6 +543,18 @@ class VideoSynthesizer:
             # Call callback URL if provided
             if callback_url:
                 self.call_callback(task_id, callback_url)
+            # 清理文件 清理根目录以 task_id开头的目录和文件
+            try:
+                for root, dirs, files in os.walk("."):
+                    for file in files:
+                        if file.startswith(task_id):
+                            os.remove(os.path.join(root, file))
+                    for dir in dirs:
+                        if dir.startswith(task_id):
+                            shutil.rmtree(os.path.join(root, dir))
+            except Exception as e:
+                logger.error(f"Failed to clean up task {task_id}: {str(e)}")
+            
 
             logger.info(f"Successfully processed synthesis task {task_id}")
         except Exception as e:
