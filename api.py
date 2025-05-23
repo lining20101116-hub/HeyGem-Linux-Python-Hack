@@ -289,6 +289,9 @@ async def get_generation_status(task_id: str):
         title = task_data.get("title", "音频预处理失败")
 
     # Return response based on status
+    if task_data.get("time") and int(task_data.get("time"))- int(time.time()) > 60*30:
+        status_code =589
+        title = "合成失败"
     return {
         "code": status_code,
         "title": title,
