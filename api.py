@@ -299,7 +299,7 @@ async def get_generation_status(task_id: str):
         "oss_url": task_data.get("oss_url"),
         "img_url": task_data.get("img_url"),
         "jg": task_data.get("jg"),
-        "seconds": int(task_data.get("seconds")),
+        "seconds": int(task_data["seconds"]) if task_data.get("seconds") else None,
         "md5": task_data.get("md5")
     }
 
