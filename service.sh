@@ -3,8 +3,8 @@
 # 服务管理脚本
 # 用法: ./service.sh start|stop
 
-SERVICE="/miniconda3/envs/heygem/bin/python api.py"
-LOGFILE="log/dh.log"
+SERVICE="/miniconda3/envs/heygem/bin/python /data/HeyGem-Linux-Python-Hack/api.py"
+LOGFILE="/data/HeyGem-Linux-Python-Hack/log/dh.log"
 
 start_service() {
   nohup $SERVICE >> $LOGFILE 2>&1 &
