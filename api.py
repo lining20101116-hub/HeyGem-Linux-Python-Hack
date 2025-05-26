@@ -16,6 +16,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
+import redis
 
 # Configure logging
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
@@ -210,8 +211,8 @@ async def generate(request: GenerateRequest):
         # Return model not found response
         return {
             "code": 300,
-            "msg": "no",
-            "title":"模型id不存在",
+            "msg": "模型id不存在",
+            "title":"no",
             "time": str(current_time),
             "task_id": task_id,
             "model_id": request.model_id
@@ -338,8 +339,25 @@ start_time =None
 def startup_event():
     global video_synthesizer
     global start_time
-    video_synthesizer = VideoSynthesizer()
-    start_time = int(time.time())
+    redis_client = redis.Redis(host='localhost', port=6379, db=0, decode_responses=True)
+    lock_key = "video_synthesizer_start_lock"
+    lock_timeout = 10  # 秒
+    while True:
+        # 尝试获取锁，10秒自动过期
+        got_lock = redis_client.set(lock_key, "1", nx=True, ex=lock_timeout)
+        if got_lock:
+            try:
+                video_synthesizer = VideoSynthesizer()
+                start_time = int(time.time())
+            finally:
+                # 启动完毕后主动释放锁（防止异常导致锁遗留）
+                redis_client.delete(lock_key)
+            break
+        else:
+            # 没拿到锁，等待一会再试
+            wait_time = 2 + int(time.time()) % 4  # 2~5秒
+            print(f"等待GPU资源，{wait_time}秒后重试")
+            time.sleep(wait_time)
 
 if __name__ == "__main__":
     # Create necessary directories
