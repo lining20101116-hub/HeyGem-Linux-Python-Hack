@@ -143,7 +143,10 @@ class OSSManager:
             oss_key = f"{year_month_day}/{task_id}{file_extension}"
 
             # Upload file
-            result = video_bucket.put_object_from_file(oss_key, local_file_path,headers={'Disposition': 'attachment'})
+            headers = {
+                'Content-Disposition': f'attachment; filename="{os.path.basename(local_file_path)}"'
+            }
+            result = video_bucket.put_object_from_file(oss_key, local_file_path, headers=headers)
 
             # Check if upload was successful
             if result.status == 200:
