@@ -13,10 +13,11 @@ import numpy as np
 
 from task_manager import audio_task_manager
 from oss_utils import oss_manager
+from y_utils.logger import logger
 
 # Configure logging
-logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
-logger = logging.getLogger("video_processor")
+# logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
+# logger = logging.getLogger("video_processor")
 
 # Base directory for storing model files
 MODELS_BASE_DIR = "models"

@@ -7,10 +7,11 @@ import redis
 import os
 import re
 from typing import Dict, Any, Optional, List
+from y_utils.logger import logger
 
 # Configure logging
-logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
-logger = logging.getLogger("task_manager")
+# logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
+# logger = logging.getLogger("task_manager")
 
 class BaseTaskManager:
     """

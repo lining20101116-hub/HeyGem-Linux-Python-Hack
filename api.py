@@ -19,8 +19,8 @@ from pydantic import BaseModel, Field
 import redis
 
 # Configure logging
-logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
-logger = logging.getLogger("api")
+from y_utils.logger import logger
+
 
 # Import our custom modules
 from task_manager import audio_task_manager, video_task_manager
