@@ -522,6 +522,8 @@ class VideoTaskManager(BaseTaskManager):
             task_id: Task ID to update
             video_url: URL of the generated video
             img_url: Optional URL of the thumbnail image
+            md5: Optional MD5 hash of the generated video file
+            seconds: Optional duration of the input audio in seconds
 
         Returns:
             Updated task data or None if task not found

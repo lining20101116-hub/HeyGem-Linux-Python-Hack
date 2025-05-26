@@ -1,20 +1,14 @@
 import hashlib
 import os
-from pathlib import Path
 import re
-import re
-import uuid
 import time
-import logging
-import asyncio
 import tempfile
 import shutil
 import requests
 import random
 import cv2
 import subprocess
-from typing import Optional, Tuple, Dict, Any, List
-import datetime
+from typing import Optional, Tuple
 import threading
 import queue
 
@@ -180,11 +174,11 @@ class VideoSynthesizer:
         self.worker_threads = []
         self.max_workers = 3  # Maximum number of concurrent synthesis tasks
         self.start_worker_threads()
-    
+
 
     def process_video(
         self, audio_file, video_file, watermark=False, digital_auth=False, task_id=None
-    ): 
+    ):
         code = task_id
         temp_dir = os.path.join(GlobalConfig.instance().temp_dir, code)
         result_dir = GlobalConfig.instance().result_dir
@@ -528,16 +522,15 @@ class VideoSynthesizer:
             with open(os.path.join(model_dir, "thumbnail.txt"), "r") as f:
                 img_url = f.read()
 
-            start_time_str = video_task_manager.get_task(task_id)['time']
-            start_time = int(start_time_str)
-            seconds =int(time.time()) - start_time
+            # Get audio duration instead of processing time
+            audio_duration = self.get_audio_duration(audio_path)
             # Mark task as completed
             video_task_manager.mark_task_completed(
                 task_id,
                 video_url,
                 img_url,
                 md5=self.calculate_md5(output_video_path),
-                seconds=seconds
+                seconds=audio_duration
             )
             # Call callback URL if provided
             if callback_url:
@@ -553,12 +546,37 @@ class VideoSynthesizer:
                             shutil.rmtree(os.path.join(root, dir))
             except Exception as e:
                 logger.error(f"Failed to clean up task {task_id}: {str(e)}")
-            
+
 
             logger.info(f"Successfully processed synthesis task {task_id}")
         except Exception as e:
             logger.error(f"Error processing synthesis task {task_id}: {str(e)}")
             video_task_manager.mark_task_failed(task_id, f"处理失败: {str(e)}")
+
+    def get_audio_duration(self, audio_path: str) -> int:
+        """
+        Get the duration of an audio file in seconds.
+
+        Args:
+            audio_path: Path to the audio file
+
+        Returns:
+            Duration in seconds (rounded to integer)
+        """
+        try:
+            # Use ffprobe to get audio duration
+            command = f'ffprobe -v quiet -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 "{audio_path}"'
+            result = subprocess.run(command, shell=True, capture_output=True, text=True)
+
+            if result.returncode == 0:
+                duration = float(result.stdout.strip())
+                return int(round(duration))
+            else:
+                logger.error(f"Failed to get audio duration using ffprobe: {result.stderr}")
+                return 0
+        except Exception as e:
+            logger.error(f"Error getting audio duration: {str(e)}")
+            return 0
 
     def calculate_md5( self,file_path: str, chunk_size=8192):
         with open(file_path, "rb") as f:
@@ -594,7 +612,9 @@ class VideoSynthesizer:
                 "task_id": task_id,
                 "oss_url": task_data.get("oss_url", ""),
                 "img_url": task_data.get("img_url", ""),
-                "jg": task_data.get("jg", "yes")
+                "jg": task_data.get("jg", "yes"),
+                "seconds": task_data.get("seconds"),
+                "md5": task_data.get("md5")
             }
 
             # Send POST request to callback URL
