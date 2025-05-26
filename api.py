@@ -35,9 +35,9 @@ config.read('config/config.ini')
 API_KEY = config.get('API', 'suan_key_token')
 
 # Server settings
-HOST = "0.0.0.0"
-PORT = 8880
-WORKERS = 2
+HOST = config.get('SERVER', 'host')
+PORT = config.getint('SERVER', 'port')
+WORKERS = config.getint('SERVER', 'workers')
 
 
 
@@ -68,6 +68,7 @@ class GenerateRequest(BaseModel):
 class StandardResponse(BaseModel):
     code: int = Field(..., description="Status code")
     msg: str = Field(..., description="Status message")
+    title: Optional[str] = Field(None, description="title")
     time: str = Field(..., description="Timestamp")
     task_id: str = Field(..., description="ID of the created task")
     model_id: str = Field(..., description="ID of the created model")
