@@ -211,6 +211,7 @@ async def generate(request: GenerateRequest):
         return {
             "code": 300,
             "msg": "模型id不存在",
+            "title":"no",
             "time": str(current_time),
             "task_id": task_id,
             "model_id": request.model_id
