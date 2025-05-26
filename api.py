@@ -68,7 +68,6 @@ class GenerateRequest(BaseModel):
 class StandardResponse(BaseModel):
     code: int = Field(..., description="Status code")
     msg: str = Field(..., description="Status message")
-    title: Optional[str] = Field(None, description="title")
     time: str = Field(..., description="Timestamp")
     task_id: str = Field(..., description="ID of the created task")
     model_id: str = Field(..., description="ID of the created model")

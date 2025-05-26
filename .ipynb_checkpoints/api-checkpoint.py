@@ -35,9 +35,9 @@ config.read('config/config.ini')
 API_KEY = config.get('API', 'suan_key_token')
 
 # Server settings
-HOST = "0.0.0.0"
-PORT = 8880
-WORKERS = 2
+HOST = config.get('SERVER', 'host')
+PORT = config.getint('SERVER', 'port')
+WORKERS = config.getint('SERVER', 'workers')
 
 
 
@@ -210,7 +210,8 @@ async def generate(request: GenerateRequest):
         # Return model not found response
         return {
             "code": 300,
-            "msg": "模型id不存在",
+            "msg": "no",
+            "title":"模型id不存在",
             "time": str(current_time),
             "task_id": task_id,
             "model_id": request.model_id
