@@ -257,21 +257,19 @@ class BaseTaskManager:
             Task data dictionary or None if not found
         """
         with self.lock:
-            # First try to get from memory
-            task_data = self.tasks.get(task_id)
-
+            task_data = None
             # If not found in memory, try to load from Redis
-            if task_data is None:
-                try:
-                    redis_key = self._get_redis_key(task_id)
-                    task_data_str = self.redis_client.get(redis_key)
-                    if task_data_str:
-                        task_data = json.loads(task_data_str)
-                        # Add to in-memory cache
-                        self.tasks[task_id] = task_data
-                        logger.info(f"Loaded task {task_id} from Redis")
-                except Exception as e:
-                    logger.error(f"Error loading task {task_id} from Redis: {str(e)}")
+            
+            try:
+                redis_key = self._get_redis_key(task_id)
+                task_data_str = self.redis_client.get(redis_key)
+                if task_data_str:
+                    task_data = json.loads(task_data_str)
+                    # Add to in-memory cache
+                    self.tasks[task_id] = task_data
+                    logger.info(f"Loaded task {task_id} from Redis")
+            except Exception as e:
+                logger.error(f"Error loading task {task_id} from Redis: {str(e)}")
 
             return task_data
 
