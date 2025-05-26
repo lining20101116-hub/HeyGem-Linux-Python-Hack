@@ -210,8 +210,8 @@ async def generate(request: GenerateRequest):
         # Return model not found response
         return {
             "code": 300,
-            "msg": "模型id不存在",
-            "title":"no",
+            "msg": "no",
+            "title":"模型id不存在",
             "time": str(current_time),
             "task_id": task_id,
             "model_id": request.model_id
