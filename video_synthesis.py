@@ -51,42 +51,121 @@ def write_video(
     digital_auth=0,
 ):
     output_mp4 = os.path.join("./temp", "{}.mp4".format(work_id))
-    fourcc = cv2.VideoWriter_fourcc(*"mp4v")
     result_path = os.path.join("./result", "{}.mp4".format(work_id))
-    video_write = cv2.VideoWriter(output_mp4, fourcc, fps, (width, height))
-    print("Custom VideoWriter init done")
+
+    # Ensure output directories exist
+    os.makedirs(os.path.dirname(output_mp4), exist_ok=True)
+    os.makedirs(os.path.dirname(result_path), exist_ok=True)
+
+    # Try different codecs in order of preference for compatibility
+    codecs_to_try = [
+        cv2.VideoWriter_fourcc(*"mp4v"),  # MPEG-4 Part 2 (most compatible)
+        cv2.VideoWriter_fourcc(*"XVID"),  # Xvid MPEG-4
+        cv2.VideoWriter_fourcc(*"MJPG"),  # Motion JPEG (fallback)
+        cv2.VideoWriter_fourcc(*"X264"),  # H.264 alternative
+    ]
+
+    video_write = None
+    for fourcc in codecs_to_try:
+        video_write = cv2.VideoWriter(output_mp4, fourcc, fps, (width, height))
+        if video_write.isOpened():
+            logger.info(f"Successfully initialized VideoWriter with fourcc: {fourcc}")
+            break
+        else:
+            video_write.release()
+
     try:
-        while True:
-            state, reason, value_ = output_imgs_queue.get()
-            if type(state) == bool and state == True:
-                logger.info(
-                    "Custom VideoWriter [{}]视频帧队列处理已结束".format(work_id)
-                )
-                logger.info(
-                    "Custom VideoWriter Silence Video saved in {}".format(
-                        os.path.realpath(output_mp4)
-                    )
-                )
-                video_write.release()
-                break
+        if video_write is None or not video_write.isOpened():
+            logger.warning(f"OpenCV VideoWriter failed for {work_id}, falling back to FFmpeg-based approach")
+            # Fallback: save frames as images and use FFmpeg to create video
+            frames_dir = os.path.join("./temp", f"{work_id}_frames")
+            os.makedirs(frames_dir, exist_ok=True)
+
+            frame_count = 0
+            while True:
+                state, reason, value_ = output_imgs_queue.get()
+                if type(state) == bool and state == True:
+                    logger.info(f"Custom VideoWriter [{work_id}]视频帧队列处理已结束")
+                    break
+                else:
+                    if type(state) == bool and state == False:
+                        logger.error(f"Custom VideoWriter [{work_id}]任务视频帧队列 -> 异常原因:[{reason}]")
+                        raise CustomError(reason)
+
+                    # Save frames as images
+                    for result_img in value_:
+                        frame_path = os.path.join(frames_dir, f"frame_{frame_count:06d}.jpg")
+                        cv2.imwrite(frame_path, result_img)
+                        frame_count += 1
+
+            # Create video from frames using FFmpeg
+            if frame_count > 0:
+                ffmpeg_cmd = f"ffmpeg -loglevel warning -y -r {fps} -i {frames_dir}/frame_%06d.jpg -c:v libx264 -preset fast -crf 18 -pix_fmt yuv420p {output_mp4}"
+                logger.info(f"Creating video from frames: {ffmpeg_cmd}")
+                result = subprocess.run(ffmpeg_cmd, shell=True, check=True, capture_output=True, text=True)
+                logger.info("Successfully created video from frames")
+
+                # Clean up frame files
+                import shutil
+                shutil.rmtree(frames_dir, ignore_errors=True)
             else:
-                if type(state) == bool and state == False:
-                    logger.error(
-                        "Custom VideoWriter [{}]任务视频帧队列 -> 异常原因:[{}]".format(
-                            work_id, reason
+                logger.error(f"No frames to process for {work_id}")
+                result_queue.put([False, f"没有帧数据可处理"])
+                return
+        else:
+            print("Custom VideoWriter init done")
+            frame_buffer = []
+            buffer_size = 30  # Buffer frames for batch writing
+
+            while True:
+                state, reason, value_ = output_imgs_queue.get()
+                if type(state) == bool and state == True:
+                    logger.info(
+                        "Custom VideoWriter [{}]视频帧队列处理已结束".format(work_id)
+                    )
+
+                    # Write any remaining frames in buffer
+                    if frame_buffer:
+                        for buffered_frame in frame_buffer:
+                            video_write.write(buffered_frame)
+                        frame_buffer.clear()
+
+                    logger.info(
+                        "Custom VideoWriter Silence Video saved in {}".format(
+                            os.path.realpath(output_mp4)
                         )
                     )
-                    raise CustomError(reason)
-                for result_img in value_:
-                    video_write.write(result_img)
-        if video_write is not None:
-            video_write.release()
+                    break
+                else:
+                    if type(state) == bool and state == False:
+                        logger.error(
+                            "Custom VideoWriter [{}]任务视频帧队列 -> 异常原因:[{}]".format(
+                                work_id, reason
+                            )
+                        )
+                        raise CustomError(reason)
+
+                    # Add frames to buffer for batch processing
+                    for result_img in value_:
+                        frame_buffer.append(result_img)
+
+                        # Write buffer when it reaches the buffer size
+                        if len(frame_buffer) >= buffer_size:
+                            for buffered_frame in frame_buffer:
+                                video_write.write(buffered_frame)
+                            frame_buffer.clear()
+
+            # Ensure video writer is properly released
+            if video_write is not None and video_write.isOpened():
+                video_write.release()
+
+        # Optimize FFmpeg commands for better performance
         if watermark_switch == 1 and digital_auth == 1:
             logger.info(
                 "Custom VideoWriter [{}]任务需要水印和数字人标识".format(work_id)
             )
             if width > height:
-                command = 'ffmpeg -y -i {} -i {} -i {} -i {} -filter_complex "overlay=(main_w-overlay_w)-10:(main_h-overlay_h)-10,overlay=(main_w-overlay_w)-10:10" -c:a aac -crf 15 -strict -2 {}'.format(
+                command = 'ffmpeg -loglevel warning -y -threads 0 -i {} -i {} -i {} -i {} -filter_complex "overlay=(main_w-overlay_w)-10:(main_h-overlay_h)-10,overlay=(main_w-overlay_w)-10:10" -c:a aac -c:v libx264 -preset fast -crf 18 -movflags +faststart {}'.format(
                     audio_path,
                     output_mp4,
                     GlobalConfig.instance().watermark_path,
@@ -95,7 +174,7 @@ def write_video(
                 )
                 logger.info("command:{}".format(command))
             else:
-                command = 'ffmpeg -y -i {} -i {} -i {} -i {} -filter_complex "overlay=(main_w-overlay_w)-10:(main_h-overlay_h)-10,overlay=(main_w-overlay_w)-10:10" -c:a aac -crf 15 -strict -2 {}'.format(
+                command = 'ffmpeg -loglevel warning -y -threads 0 -i {} -i {} -i {} -i {} -filter_complex "overlay=(main_w-overlay_w)-10:(main_h-overlay_h)-10,overlay=(main_w-overlay_w)-10:10" -c:a aac -c:v libx264 -preset fast -crf 18 -movflags +faststart {}'.format(
                     audio_path,
                     output_mp4,
                     GlobalConfig.instance().watermark_path,
@@ -105,7 +184,7 @@ def write_video(
                 logger.info("command:{}".format(command))
         elif watermark_switch == 1 and digital_auth == 0:
             logger.info("Custom VideoWriter [{}]任务需要水印".format(work_id))
-            command = 'ffmpeg -y -i {} -i {} -i {} -filter_complex "overlay=(main_w-overlay_w)-10:(main_h-overlay_h)-10" -c:a aac -crf 15 -strict -2 {}'.format(
+            command = 'ffmpeg -loglevel warning -y -threads 0 -i {} -i {} -i {} -filter_complex "overlay=(main_w-overlay_w)-10:(main_h-overlay_h)-10" -c:a aac -c:v libx264 -preset fast -crf 18 -movflags +faststart {}'.format(
                 audio_path,
                 output_mp4,
                 GlobalConfig.instance().watermark_path,
@@ -115,7 +194,7 @@ def write_video(
         elif watermark_switch == 0 and digital_auth == 1:
             logger.info("Custom VideoWriter [{}]任务需要数字人标识".format(work_id))
             if width > height:
-                command = 'ffmpeg -loglevel warning -y -i {} -i {} -i {} -filter_complex "overlay=(main_w-overlay_w)-10:10" -c:a aac -crf 15 -strict -2 {}'.format(
+                command = 'ffmpeg -loglevel warning -y -threads 0 -i {} -i {} -i {} -filter_complex "overlay=(main_w-overlay_w)-10:10" -c:a aac -c:v libx264 -preset fast -crf 18 -movflags +faststart {}'.format(
                     audio_path,
                     output_mp4,
                     GlobalConfig.instance().digital_auth_path,
@@ -123,7 +202,7 @@ def write_video(
                 )
                 logger.info("command:{}".format(command))
             else:
-                command = 'ffmpeg -loglevel warning -y -i {} -i {} -i {} -filter_complex "overlay=(main_w-overlay_w)-10:10" -c:a aac -crf 15 -strict -2 {}'.format(
+                command = 'ffmpeg -loglevel warning -y -threads 0 -i {} -i {} -i {} -filter_complex "overlay=(main_w-overlay_w)-10:10" -c:a aac -c:v libx264 -preset fast -crf 18 -movflags +faststart {}'.format(
                     audio_path,
                     output_mp4,
                     GlobalConfig.instance().digital_auth_path,
@@ -131,15 +210,22 @@ def write_video(
                 )
                 logger.info("command:{}".format(command))
         else:
-            command = "ffmpeg -loglevel warning -y -i {} -i {} -c:a aac -c:v libx264 -crf 15 -strict -2 {}".format(
+            command = "ffmpeg -loglevel warning -y -threads 0 -i {} -i {} -c:a aac -c:v libx264 -preset fast -crf 18 -movflags +faststart {}".format(
                 audio_path, output_mp4, result_path
             )
             logger.info("Custom command:{}".format(command))
-        subprocess.call(command, shell=True)
+
+        # Use subprocess.run for better error handling and performance
+        result = subprocess.run(command, shell=True, check=True, capture_output=True, text=True)
+        logger.info(f"FFmpeg completed successfully: {result.stdout}")
+
         print("###### Custom Video Writer write over")
         print(f"###### Video result saved in {os.path.realpath(result_path)}")
-        exit(0)
         result_queue.put([True, result_path])
+
+    except subprocess.CalledProcessError as e:
+        logger.error(f"FFmpeg failed: {e.stderr}")
+        result_queue.put([False, f"FFmpeg处理失败: {e.stderr}"])
     except Exception as e:
         logger.error(
             "Custom VideoWriter [{}]视频帧队列处理异常结束，异常原因:[{}]".format(
@@ -154,7 +240,8 @@ def write_video(
                 ),
             ]
         )
-    logger.info("Custom VideoWriter 后处理进程结束")
+    finally:
+        logger.info("Custom VideoWriter 后处理进程结束")
 
 service.trans_dh_service.write_video = write_video
 class VideoSynthesizer:
