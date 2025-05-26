@@ -4,6 +4,8 @@ import datetime
 import threading
 import logging
 import redis
+import os
+import re
 from typing import Dict, Any, Optional, List
 
 # Configure logging
@@ -130,6 +132,7 @@ class BaseTaskManager:
 
                     # Perform cleanup
                     self._cleanup_old_tasks()
+                    self._cleanup_uuid_files_and_dirs()
                 except Exception as e:
                     logger.error(f"Error in cleanup thread: {str(e)}")
                     # Sleep for an hour before retrying
@@ -181,6 +184,67 @@ class BaseTaskManager:
             except Exception as e:
                 logger.error(f"Error during Redis cleanup: {str(e)}")
                 logger.info(f"Cleaned up {len(task_ids_to_remove)} old tasks from memory")
+
+    def _cleanup_uuid_files_and_dirs(self):
+        """Clean up UUID format directories and media files older than 1 day"""
+        try:
+            # Get current time and yesterday's timestamp
+            current_time = time.time()
+            yesterday_timestamp = current_time - 86400  # 24 hours ago
+
+            # UUID pattern (8-4-4-4-12 format)
+            uuid_pattern = re.compile(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$', re.IGNORECASE)
+
+            # Media file pattern (UUID_format.ext)
+            media_pattern = re.compile(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}_format\.(mp4|wav|avi|mov|mp3|flac|aac)$', re.IGNORECASE)
+
+            project_root = os.getcwd()  # Get current working directory (project root)
+
+            cleaned_dirs = 0
+            cleaned_files = 0
+
+            # Clean up UUID format directories
+            for item in os.listdir(project_root):
+                item_path = os.path.join(project_root, item)
+
+                # Check if it's a directory with UUID format name
+                if os.path.isdir(item_path) and uuid_pattern.match(item):
+                    try:
+                        # Get directory modification time
+                        dir_stat = os.stat(item_path)
+                        dir_modified_time = dir_stat.st_mtime
+
+                        # Only clean directories modified yesterday or earlier
+                        if dir_modified_time < yesterday_timestamp:
+                            # Check if directory is empty
+                            if not os.listdir(item_path):
+                                os.rmdir(item_path)
+                                logger.info(f"Removed empty UUID directory: {item}")
+                                cleaned_dirs += 1
+                            else:
+                                logger.debug(f"UUID directory {item} is not empty, skipping")
+                    except Exception as e:
+                        logger.error(f"Error processing UUID directory {item}: {str(e)}")
+
+                # Check if it's a media file with UUID_format pattern
+                elif os.path.isfile(item_path) and media_pattern.match(item):
+                    try:
+                        # Get file modification time
+                        file_stat = os.stat(item_path)
+                        file_modified_time = file_stat.st_mtime
+
+                        # Only clean files modified yesterday or earlier
+                        if file_modified_time < yesterday_timestamp:
+                            os.remove(item_path)
+                            logger.info(f"Removed old UUID media file: {item}")
+                            cleaned_files += 1
+                    except Exception as e:
+                        logger.error(f"Error removing UUID media file {item}: {str(e)}")
+
+            logger.info(f"UUID cleanup completed: {cleaned_dirs} directories and {cleaned_files} media files removed")
+
+        except Exception as e:
+            logger.error(f"Error during UUID files and directories cleanup: {str(e)}")
 
     def get_task(self, task_id: str) -> Optional[Dict[str, Any]]:
         """
