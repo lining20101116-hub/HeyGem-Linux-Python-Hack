@@ -28,7 +28,7 @@ case "$1" in
     start_service
     ;;
   *)
-    echo "用法: $0 {start|stop}"
+    echo "用法: $0 {start|stop|restart}"
     exit 1
     ;;
 esac 
