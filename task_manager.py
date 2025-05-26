@@ -1,9 +1,9 @@
 import json
-import os
 import time
 import datetime
 import threading
 import logging
+import redis
 from typing import Dict, Any, Optional, List
 
 # Configure logging
@@ -16,19 +16,41 @@ class BaseTaskManager:
     Provides persistent storage and automatic cleanup of old tasks.
     """
 
-    def __init__(self, storage_dir: str):
+    def __init__(self, redis_host: str = 'localhost', redis_port: int = 6379, redis_db: int = 0, redis_password: Optional[str] = None, key_prefix: str = 'task'):
         """
         Initialize the task manager.
 
         Args:
-            storage_dir: Directory to store task data
+            redis_host: Redis server host
+            redis_port: Redis server port
+            redis_db: Redis database number
+            redis_password: Redis password (if required)
+            key_prefix: Prefix for Redis keys
         """
-        self.storage_dir = storage_dir
+        self.redis_host = redis_host
+        self.redis_port = redis_port
+        self.redis_db = redis_db
+        self.redis_password = redis_password
+        self.key_prefix = key_prefix
         self.tasks: Dict[str, Dict[str, Any]] = {}
         self.lock = threading.RLock()
 
-        # Create storage directory if it doesn't exist
-        os.makedirs(self.storage_dir, exist_ok=True)
+        # Initialize Redis connection
+        self.redis_client = redis.Redis(
+            host=redis_host,
+            port=redis_port,
+            db=redis_db,
+            password=redis_password,
+            decode_responses=True
+        )
+
+        # Test Redis connection
+        try:
+            self.redis_client.ping()
+            logger.info(f"Connected to Redis at {redis_host}:{redis_port}")
+        except redis.ConnectionError as e:
+            logger.error(f"Failed to connect to Redis: {str(e)}")
+            raise
 
         # Load existing tasks
         self._load_tasks()
@@ -36,14 +58,22 @@ class BaseTaskManager:
         # Start cleanup thread
         self._start_cleanup_thread()
 
+    def _get_redis_key(self, task_id: str) -> str:
+        """Get Redis key for a task"""
+        return f"{self.key_prefix}:{task_id}"
+
     def _load_tasks(self):
-        """Load tasks from disk storage"""
+        """Load tasks from Redis storage"""
         try:
-            task_files = [f for f in os.listdir(self.storage_dir) if f.endswith('.json')]
-            for task_file in task_files:
+            # Get all task keys
+            pattern = f"{self.key_prefix}:*"
+            task_keys = self.redis_client.keys(pattern)
+
+            for task_key in task_keys:
                 try:
-                    with open(os.path.join(self.storage_dir, task_file), 'r') as f:
-                        task_data = json.load(f)
+                    task_data_str = self.redis_client.get(task_key)
+                    if task_data_str:
+                        task_data = json.loads(task_data_str)
                         task_id = task_data.get('task_id')
                         if task_id:
                             # Check if task is older than 1 day
@@ -60,25 +90,25 @@ class BaseTaskManager:
                                     self._save_task(task_id, task_data)
                                 self.tasks[task_id] = task_data
                 except Exception as e:
-                    logger.error(f"Error loading task file {task_file}: {str(e)}")
+                    logger.error(f"Error loading task from Redis key {task_key}: {str(e)}")
         except Exception as e:
-            logger.error(f"Error loading tasks: {str(e)}")
+            logger.error(f"Error loading tasks from Redis: {str(e)}")
 
     def _get_failed_title(self) -> str:
         """Get the title for failed tasks. To be overridden by subclasses."""
         return "处理失败"
 
     def _save_task(self, task_id: str, task_data: Dict[str, Any]):
-        """Save task to disk storage"""
+        """Save task to Redis storage"""
         try:
-            file_path = os.path.join(self.storage_dir, f"{task_id}.json")
-            with open(file_path, 'w') as f:
-                json.dump(task_data, f, ensure_ascii=False)
-                f.flush()  # Ensure data is written to disk
-                os.fsync(f.fileno())  # Force write to physical storage
-            logger.debug(f"Task {task_id} saved to disk at {file_path}")
+            redis_key = self._get_redis_key(task_id)
+            task_data_str = json.dumps(task_data, ensure_ascii=False)
+
+            # Save to Redis with 24 hour expiration (86400 seconds)
+            self.redis_client.setex(redis_key, 86400, task_data_str)
+            logger.debug(f"Task {task_id} saved to Redis with key {redis_key}")
         except Exception as e:
-            logger.error(f"Error saving task {task_id}: {str(e)}")
+            logger.error(f"Error saving task {task_id} to Redis: {str(e)}")
 
     def _start_cleanup_thread(self):
         """Start a thread to clean up old tasks daily"""
@@ -115,24 +145,42 @@ class BaseTaskManager:
             current_time = time.time()
             task_ids_to_remove = []
 
-            # Find tasks to remove
+            # Find tasks to remove from memory
             for task_id, task_data in self.tasks.items():
                 created_at = task_data.get('created_at', 0)
                 if current_time - created_at > 86400:  # 24 hours in seconds
                     task_ids_to_remove.append(task_id)
 
-            # Remove tasks
+            # Remove tasks from memory (Redis keys will expire automatically)
             for task_id in task_ids_to_remove:
                 try:
                     del self.tasks[task_id]
-                    # Remove task file
-                    task_file = os.path.join(self.storage_dir, f"{task_id}.json")
-                    if os.path.exists(task_file):
-                        os.remove(task_file)
+                    logger.debug(f"Removed expired task {task_id} from memory")
                 except Exception as e:
-                    logger.error(f"Error removing task {task_id}: {str(e)}")
+                    logger.error(f"Error removing task {task_id} from memory: {str(e)}")
 
-            logger.info(f"Cleaned up {len(task_ids_to_remove)} old tasks")
+            # Also clean up any expired keys from Redis (though they should auto-expire)
+            try:
+                pattern = f"{self.key_prefix}:*"
+                task_keys = self.redis_client.keys(pattern)
+                redis_cleanup_count = 0
+
+                for task_key in task_keys:
+                    try:
+                        task_data_str = self.redis_client.get(task_key)
+                        if task_data_str:
+                            task_data = json.loads(task_data_str)
+                            created_at = task_data.get('created_at', 0)
+                            if current_time - created_at > 86400:  # 24 hours in seconds
+                                self.redis_client.delete(task_key)
+                                redis_cleanup_count += 1
+                    except Exception as e:
+                        logger.error(f"Error checking Redis key {task_key} for cleanup: {str(e)}")
+
+                logger.info(f"Cleaned up {len(task_ids_to_remove)} old tasks from memory and {redis_cleanup_count} from Redis")
+            except Exception as e:
+                logger.error(f"Error during Redis cleanup: {str(e)}")
+                logger.info(f"Cleaned up {len(task_ids_to_remove)} old tasks from memory")
 
     def get_task(self, task_id: str) -> Optional[Dict[str, Any]]:
         """
@@ -148,18 +196,18 @@ class BaseTaskManager:
             # First try to get from memory
             task_data = self.tasks.get(task_id)
 
-            # If not found in memory, try to load from disk
+            # If not found in memory, try to load from Redis
             if task_data is None:
-                task_file = os.path.join(self.storage_dir, f"{task_id}.json")
-                if os.path.exists(task_file):
-                    try:
-                        with open(task_file, 'r') as f:
-                            task_data = json.load(f)
-                            # Add to in-memory cache
-                            self.tasks[task_id] = task_data
-                            logger.info(f"Loaded task {task_id} from disk")
-                    except Exception as e:
-                        logger.error(f"Error loading task {task_id} from disk: {str(e)}")
+                try:
+                    redis_key = self._get_redis_key(task_id)
+                    task_data_str = self.redis_client.get(redis_key)
+                    if task_data_str:
+                        task_data = json.loads(task_data_str)
+                        # Add to in-memory cache
+                        self.tasks[task_id] = task_data
+                        logger.info(f"Loaded task {task_id} from Redis")
+                except Exception as e:
+                    logger.error(f"Error loading task {task_id} from Redis: {str(e)}")
 
             return task_data
 
@@ -178,18 +226,18 @@ class BaseTaskManager:
             # First try to get from memory
             task_data = self.tasks.get(task_id)
 
-            # If not found in memory, try to load from disk
+            # If not found in memory, try to load from Redis
             if task_data is None:
-                task_file = os.path.join(self.storage_dir, f"{task_id}.json")
-                if os.path.exists(task_file):
-                    try:
-                        with open(task_file, 'r') as f:
-                            task_data = json.load(f)
-                            # Add to in-memory cache
-                            self.tasks[task_id] = task_data
-                            logger.info(f"Loaded task {task_id} from disk for update")
-                    except Exception as e:
-                        logger.error(f"Error loading task {task_id} from disk for update: {str(e)}")
+                try:
+                    redis_key = self._get_redis_key(task_id)
+                    task_data_str = self.redis_client.get(redis_key)
+                    if task_data_str:
+                        task_data = json.loads(task_data_str)
+                        # Add to in-memory cache
+                        self.tasks[task_id] = task_data
+                        logger.info(f"Loaded task {task_id} from Redis for update")
+                except Exception as e:
+                    logger.error(f"Error loading task {task_id} from Redis for update: {str(e)}")
 
             if not task_data:
                 return None
@@ -198,15 +246,9 @@ class BaseTaskManager:
             task_data.update(kwargs)
             task_data['updated_at'] = int(time.time())
 
-            # Save updated task to memory and disk
+            # Save updated task to memory and Redis
             self.tasks[task_id] = task_data
             self._save_task(task_id, task_data)
-
-            # Verify the task was saved correctly
-            file_path = os.path.join(self.storage_dir, f"{task_id}.json")
-            if not os.path.exists(file_path):
-                logger.warning(f"Task file {file_path} was not updated. Retrying...")
-                self._save_task(task_id, task_data)
 
             logger.debug(f"Task {task_id} updated successfully")
             return task_data
@@ -236,26 +278,30 @@ class BaseTaskManager:
             return result
 
     def get_all_tasks(self) -> List[Dict[str, Any]]:
-        """Get all tasks from memory and disk"""
+        """Get all tasks from memory and Redis"""
         with self.lock:
-            # First, load any tasks from disk that aren't in memory
+            # First, load any tasks from Redis that aren't in memory
             try:
-                task_files = [f for f in os.listdir(self.storage_dir) if f.endswith('.json')]
-                for task_file in task_files:
+                pattern = f"{self.key_prefix}:*"
+                task_keys = self.redis_client.keys(pattern)
+
+                for task_key in task_keys:
                     try:
-                        task_id = task_file.replace('.json', '')
+                        # Extract task_id from Redis key
+                        task_id = task_key.replace(f"{self.key_prefix}:", "")
                         if task_id not in self.tasks:
-                            with open(os.path.join(self.storage_dir, task_file), 'r') as f:
-                                task_data = json.load(f)
+                            task_data_str = self.redis_client.get(task_key)
+                            if task_data_str:
+                                task_data = json.loads(task_data_str)
                                 # Add to in-memory cache if not too old
                                 created_at = task_data.get('created_at', 0)
                                 if time.time() - created_at <= 86400:  # 24 hours in seconds
                                     self.tasks[task_id] = task_data
-                                    logger.debug(f"Loaded task {task_id} from disk for get_all_tasks")
+                                    logger.debug(f"Loaded task {task_id} from Redis for get_all_tasks")
                     except Exception as e:
-                        logger.error(f"Error loading task file {task_file} for get_all_tasks: {str(e)}")
+                        logger.error(f"Error loading task from Redis key {task_key} for get_all_tasks: {str(e)}")
             except Exception as e:
-                logger.error(f"Error loading tasks for get_all_tasks: {str(e)}")
+                logger.error(f"Error loading tasks from Redis for get_all_tasks: {str(e)}")
 
             return list(self.tasks.values())
 
@@ -265,9 +311,9 @@ class AudioTaskManager(BaseTaskManager):
     Task manager for handling audio training tasks.
     """
 
-    def __init__(self, storage_dir: str = "audio_tasks_data"):
+    def __init__(self, redis_host: str = 'localhost', redis_port: int = 6379, redis_db: int = 0, redis_password: Optional[str] = None):
         """Initialize the audio task manager."""
-        super().__init__(storage_dir)
+        super().__init__(redis_host=redis_host, redis_port=redis_port, redis_db=redis_db, redis_password=redis_password, key_prefix='audio_task')
         logger.info("Audio task manager initialized")
 
     def _get_failed_title(self) -> str:
@@ -311,18 +357,8 @@ class AudioTaskManager(BaseTaskManager):
             # Save to memory
             self.tasks[task_id] = task_data
 
-            # Save to disk and ensure it's written
+            # Save to Redis
             self._save_task(task_id, task_data)
-
-            # Verify the task was saved correctly
-            file_path = os.path.join(self.storage_dir, f"{task_id}.json")
-            if not os.path.exists(file_path):
-                logger.warning(f"Task file {file_path} was not created. Retrying...")
-                self._save_task(task_id, task_data)
-
-                # Double-check
-                if not os.path.exists(file_path):
-                    logger.error(f"Failed to create task file {file_path} after retry")
 
             logger.info(f"Audio task {task_id} added successfully")
             return task_data
@@ -361,9 +397,9 @@ class VideoTaskManager(BaseTaskManager):
     Task manager for handling video generation tasks.
     """
 
-    def __init__(self, storage_dir: str = "video_tasks_data"):
+    def __init__(self, redis_host: str = 'localhost', redis_port: int = 6379, redis_db: int = 0, redis_password: Optional[str] = None):
         """Initialize the video task manager."""
-        super().__init__(storage_dir)
+        super().__init__(redis_host=redis_host, redis_port=redis_port, redis_db=redis_db, redis_password=redis_password, key_prefix='video_task')
         logger.info("Video task manager initialized")
 
     def _get_failed_title(self) -> str:
@@ -408,18 +444,8 @@ class VideoTaskManager(BaseTaskManager):
             # Save to memory
             self.tasks[task_id] = task_data
 
-            # Save to disk and ensure it's written
+            # Save to Redis
             self._save_task(task_id, task_data)
-
-            # Verify the task was saved correctly
-            file_path = os.path.join(self.storage_dir, f"{task_id}.json")
-            if not os.path.exists(file_path):
-                logger.warning(f"Task file {file_path} was not created. Retrying...")
-                self._save_task(task_id, task_data)
-
-                # Double-check
-                if not os.path.exists(file_path):
-                    logger.error(f"Failed to create task file {file_path} after retry")
 
             logger.info(f"Video task {task_id} added successfully")
             return task_data
