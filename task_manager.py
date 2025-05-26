@@ -113,6 +113,39 @@ class BaseTaskManager:
         except Exception as e:
             logger.error(f"Error saving task {task_id} to Redis: {str(e)}")
 
+    def _result_dir_cleanup(self):
+        """清理项目根目录下 result 子目录中昨日及更早的文件"""
+        try:
+            current_time = time.time()
+            yesterday_timestamp = current_time - 86400  # 24小时之前
+            result_dir = os.path.join(os.getcwd(), 'result')
+            if not os.path.exists(result_dir) or not os.path.isdir(result_dir):
+                logger.info("result 目录不存在，无需清理")
+                return
+            cleaned_files = 0
+            cleaned_dirs = 0
+            for item in os.listdir(result_dir):
+                item_path = os.path.join(result_dir, item)
+                try:
+                    stat = os.stat(item_path)
+                    modified_time = stat.st_mtime
+                    if modified_time < yesterday_timestamp:
+                        if os.path.isfile(item_path):
+                            os.remove(item_path)
+                            logger.info(f"Removed old result file: {item}")
+                            cleaned_files += 1
+                        elif os.path.isdir(item_path):
+                            # 递归删除整个子目录
+                            import shutil
+                            shutil.rmtree(item_path)
+                            logger.info(f"Removed old result directory: {item}")
+                            cleaned_dirs += 1
+                except Exception as e:
+                    logger.error(f"Error cleaning result item {item}: {str(e)}")
+            logger.info(f"Result dir cleanup completed: {cleaned_files} files, {cleaned_dirs} directories removed")
+        except Exception as e:
+            logger.error(f"Error during result dir cleanup: {str(e)}")
+
     def _start_cleanup_thread(self):
         """Start a thread to clean up old tasks daily"""
         def cleanup_worker():
@@ -134,6 +167,7 @@ class BaseTaskManager:
                     # Perform cleanup
                     self._cleanup_old_tasks()
                     self._cleanup_uuid_files_and_dirs()
+                    self._result_dir_cleanup()
                 except Exception as e:
                     logger.error(f"Error in cleanup thread: {str(e)}")
                     # Sleep for an hour before retrying
@@ -316,7 +350,7 @@ class BaseTaskManager:
             logger.debug(f"Task {task_id} updated successfully")
             return task_data
 
-    def mark_task_failed(self, task_id: str, error_msg: str) -> Optional[Dict[str, Any]]:
+    def mark_task_failed(self, task_id: str, error_msg: str, code: int = 400) -> Optional[Dict[str, Any]]:
         """
         Mark a task as failed.
 
@@ -332,7 +366,7 @@ class BaseTaskManager:
             result = self.update_task(
                 task_id,
                 status='failed',
-                code=400,
+                code=code,
                 title=error_msg,
                 msg='no',
                 time=str(current_time)

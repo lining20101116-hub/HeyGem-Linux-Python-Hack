@@ -593,7 +593,7 @@ class VideoSynthesizer:
 
             if not video_upload_success or not video_url:
                 logger.error(f"Failed to upload video to OSS for task {task_id}")
-                video_task_manager.mark_task_failed(task_id, "视频上传失败")
+                video_task_manager.mark_task_failed(task_id, "视频上传失败",code = 403)
                 return
 
             # Upload thumbnail to OSS
