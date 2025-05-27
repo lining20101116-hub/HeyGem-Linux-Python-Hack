@@ -50,7 +50,7 @@ def write_video(
     watermark_switch=0,
     digital_auth=0,
 ):
-    fps=25
+    #fps=25
     output_mp4 = os.path.join("./temp", "{}.mp4".format(work_id))
     result_path = os.path.join("./result", "{}.mp4".format(work_id))
 
