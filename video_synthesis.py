@@ -50,6 +50,7 @@ def write_video(
     watermark_switch=0,
     digital_auth=0,
 ):
+    fps=25
     output_mp4 = os.path.join("./temp", "{}.mp4".format(work_id))
     result_path = os.path.join("./result", "{}.mp4".format(work_id))
 
@@ -115,7 +116,7 @@ def write_video(
         else:
             print("Custom VideoWriter init done")
             frame_buffer = []
-            buffer_size = 30  # Buffer frames for batch writing
+            buffer_size = 10  # Buffer frames for batch writing
 
             while True:
                 state, reason, value_ = output_imgs_queue.get()
