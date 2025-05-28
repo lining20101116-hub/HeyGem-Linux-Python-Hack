@@ -7,7 +7,7 @@ SERVICE="/data/heygem/bin/python /data/HeyGem-Linux-Python-Hack/api.py"
 LOGFILE="/data/HeyGem-Linux-Python-Hack/log/dh.log"
 
 start_service() {
-  nohup $SERVICE >> $LOGFILE 2>&1 &
+  cd /data/HeyGem-Linux-Python-Hack && nohup $SERVICE >> $LOGFILE 2>&1 &
   echo "服务已启动，日志输出到 $LOGFILE"
 }
 
