@@ -362,6 +362,10 @@ class BaseTaskManager:
             Updated task data or None if task not found
         """
         with self.lock:
+            task_data = self.tasks.get(task_id)
+            if task_data is not None:  # 确保 task_data 存在
+                if task_data.get("code") == 200:
+                    return task_data
             current_time = int(time.time())
             result = self.update_task(
                 task_id,
