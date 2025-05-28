@@ -543,6 +543,9 @@ class VideoSynthesizer:
             # 判断是否处理成功
             if output_video_path is None or msg != '任务完成':
                 video_task_manager.mark_task_failed(task_id, msg, code=403)
+                # Call callback URL if provided
+                if callback_url:
+                    self.call_callback(task_id, callback_url)
                 return
             
             video_upload_success, video_url = self.upload_to_oss(output_video_path, task_id, is_video=True)
@@ -550,6 +553,9 @@ class VideoSynthesizer:
             if not video_upload_success or not video_url:
                 logger.error(f"Failed to upload video to OSS for task {task_id}")
                 video_task_manager.mark_task_failed(task_id, "视频上传失败",code = 403)
+                # Call callback URL if provided
+                if callback_url:
+                    self.call_callback(task_id, callback_url)
                 return
 
             # Upload thumbnail to OSS
@@ -578,7 +584,15 @@ class VideoSynthesizer:
             # Call callback URL if provided
             if callback_url:
                 self.call_callback(task_id, callback_url)
-            # 清理文件 清理根目录以 task_id开头的目录和文件
+            
+
+
+            logger.info(f"Successfully processed synthesis task {task_id}")
+        except Exception as e:
+            logger.error(f"Error processing synthesis task {task_id}: {str(e)}")
+            video_task_manager.mark_task_failed(task_id, f"处理失败: {str(e)}")
+        finally:
+        # 清理文件 清理根目录以 task_id开头的目录和文件
             try:
                 for root, dirs, files in os.walk("."):
                     for file in files:
@@ -589,12 +603,6 @@ class VideoSynthesizer:
                             shutil.rmtree(os.path.join(root, dir))
             except Exception as e:
                 logger.error(f"Failed to clean up task {task_id}: {str(e)}")
-
-
-            logger.info(f"Successfully processed synthesis task {task_id}")
-        except Exception as e:
-            logger.error(f"Error processing synthesis task {task_id}: {str(e)}")
-            video_task_manager.mark_task_failed(task_id, f"处理失败: {str(e)}")
 
     def get_audio_duration(self, audio_path: str) -> int:
         """

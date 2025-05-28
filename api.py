@@ -61,7 +61,7 @@ class TrainRequest(BaseModel):
     callbackUrl: Optional[str] = Field(None, description="Callback URL for when training is complete")
 
 class GenerateRequest(BaseModel):
-    task_id: Optional[str] = Field(None, description="Optional task ID, if not provided, a UUID will be generated")
+    task_id: str = Field(..., description="task ID")
     audio_url: str = Field(..., description="URL of the audio to use")
     model_id: str = Field(..., description="ID of the model to use")
     callbackUrl: Optional[str] = Field(None, description="Callback URL for when generation is complete")
@@ -198,7 +198,31 @@ async def get_train_status(task_id: str):
 @app.post("/generated", response_model=StandardResponse, dependencies=[Depends(verify_api_key)])
 async def generate(request: GenerateRequest):
     # Use provided task_id or generate a new one
-    task_id = request.task_id if request.task_id else str(uuid.uuid4())
+    task_id = request.task_id 
+    task_data = video_task_manager.get_task(task_id)
+    current_time = int(time.time())
+
+    if task_data :
+        logger.warning(f"Task {task_id} 重复生成 当前状态是{task_data.get('code')}")
+        if task_data.get("code") == 200:
+            # Log the error for debugging
+            logger.warning(f"Task {task_id} 重复生成 直接读取缓存结果")
+
+            # Task not found, return error
+            return {
+                        "code": task_data.get("code"),
+                        "title": "合成完成",
+                        "msg": task_data.get("msg"),
+                        "time": task_data.get("time", str(current_time)),
+                        "task_id": task_id,
+                        "model_id": task_data.get("model_id"),
+                        "oss_url": task_data.get("oss_url"),
+                        "img_url": task_data.get("img_url"),
+                        "jg": task_data.get("jg"),
+                        "seconds": int(task_data["seconds"]) if task_data.get("seconds") else None,
+                        "md5": task_data.get("md5")
+                    }
+
     current_time = int(time.time())
 
     logger.info(f"Received synthesis request for task_id={task_id}, model_id={request.model_id}， audio={request.audio_url}")
@@ -361,8 +385,6 @@ def startup_event():
 
 if __name__ == "__main__":
     # Create necessary directories
-    os.makedirs("audio_tasks_data", exist_ok=True)
-    os.makedirs("video_tasks_data", exist_ok=True)
     os.makedirs("models", exist_ok=True)
 
     # Start the API server

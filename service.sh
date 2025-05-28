@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # 服务管理脚本
-# 用法: ./service.sh start|stop
+# 用法: ./service.sh start|stop|restart
 
 SERVICE="/data/heygem/bin/python /data/HeyGem-Linux-Python-Hack/api.py"
 LOGFILE="/data/HeyGem-Linux-Python-Hack/log/dh.log"
