@@ -189,25 +189,25 @@ async def generate(request: GenerateRequest):
     current_time = int(time.time())
     if task_data :
         logger.warning(f"Task {task_id} 重复生成 当前状态是{task_data.get('code')}")
-        if task_data.get("code") == 200:
+        #if task_data.get("code") == 200:
             # Log the error for debugging
-            logger.warning(f"Task {task_id} 重复生成 直接读取缓存结果")
-            # Task not found, return error
-            response = {
-                "code": task_data.get("code"),
-                "title": "合成完成",
-                "msg": task_data.get("msg"),
-                "time": task_data.get("time", str(current_time)),
-                "task_id": task_id,
-                "model_id": task_data.get("model_id"),
-                "oss_url": task_data.get("oss_url"),
-                "img_url": task_data.get("img_url"),
-                "jg": task_data.get("jg"),
-                "seconds": int(task_data["seconds"]) if task_data.get("seconds") else None,
-                "md5": task_data.get("md5")
-            }
-            logger.info(f"Generate endpoint response (duplicate task with completed status): {response}")
-            return response
+        logger.warning(f"Task {task_id} 重复生成 直接读取缓存结果")
+        # Task not found, return error
+        response = {
+            "code": task_data.get("code"),
+            "title": "合成完成",
+            "msg": task_data.get("msg"),
+            "time": task_data.get("time", str(current_time)),
+            "task_id": task_id,
+            "model_id": task_data.get("model_id"),
+            "oss_url": task_data.get("oss_url"),
+            "img_url": task_data.get("img_url"),
+            "jg": task_data.get("jg"),
+            "seconds": int(task_data["seconds"]) if task_data.get("seconds") else None,
+            "md5": task_data.get("md5")
+        }
+        logger.info(f"Generate endpoint response (duplicate task with completed status): {response}")
+        return response
     current_time = int(time.time())
     logger.info(f"Received synthesis request for task_id={task_id}, model_id={request.model_id}， audio={request.audio_url}")
     # Check if model exists
@@ -294,7 +294,7 @@ async def get_generation_status(task_id: str):
     else:
         title = task_data.get("title", "音频预处理失败")
     # Return response based on status
-    if task_data.get("time") and int(task_data.get("time"))- int(time.time()) > 60*60:
+    if task_data.get("time") and int(task_data.get("time"))- int(time.time()) > 5*60:
         status_code =589
         title = "合成失败"
     

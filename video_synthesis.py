@@ -98,6 +98,15 @@ def write_video(
                         frame_path = os.path.join(frames_dir, f"frame_{frame_count:06d}.jpg")
                         cv2.imwrite(frame_path, result_img)
                         frame_count += 1
+                    logger.info(f"更新任务状态 任务id:{work_id}")
+                    video_task_manager.update_task(
+                        work_id,
+                        status='processing',
+                        code=302,
+                        title='合成中',
+                        msg='合成中',
+                        time=str(int(time.time()))
+                    )
 
             # Create video from frames using FFmpeg
             if frame_count > 0:
@@ -155,7 +164,15 @@ def write_video(
                             for buffered_frame in frame_buffer:
                                 video_write.write(buffered_frame)
                             frame_buffer.clear()
-
+                    logger.info(f"更新任务状态 任务id:{work_id}")
+                    video_task_manager.update_task(
+                        work_id,
+                        status='processing',
+                        code=302,
+                        title='合成中',
+                        msg='合成中',
+                        time=str(int(time.time()))
+                    )
             # Ensure video writer is properly released
             if video_write is not None and video_write.isOpened():
                 video_write.release()
