@@ -1,0 +1,372 @@
+{% extends "base.html" %}
+
+{% block title %}我的任务 - HeyGem 管理系统{% endblock %}
+
+{% block page_title %}我的任务{% endblock %}
+
+{% block page_actions %}
+<button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#createTaskModal">
+    <i class="bi bi-plus"></i> 新建任务
+</button>
+{% endblock %}
+
+{% block content %}
+<div class="card">
+    <div class="card-body">
+        <div class="table-responsive">
+            <table class="table table-hover">
+                <thead>
+                    <tr>
+                        <th>任务名称</th>
+                        <th>任务ID</th>
+                        <th>文案内容</th>
+                        <th>任务状态</th>
+                        <th>创建时间</th>
+                        <th>更新时间</th>
+                        <th>操作</th>
+                    </tr>
+                </thead>
+                <tbody id="tasksTable">
+                    <tr>
+                        <td colspan="7" class="text-center">加载中...</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- Create Task Modal -->
+<div class="modal fade" id="createTaskModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">新建任务</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form id="createTaskForm">
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label for="taskName" class="form-label">任务名称</label>
+                        <input type="text" class="form-control" id="taskName" name="task_name" required>
+                    </div>
+                    <div class="mb-3">
+                        <label for="taskModelSelect" class="form-label">选择模型</label>
+                        <select class="form-select" id="taskModelSelect" name="model_uuid" required>
+                            <option value="">请选择已训练完成的模型</option>
+                        </select>
+                        <div class="form-text">只能选择训练完成的模型</div>
+                    </div>
+                    <div class="mb-3">
+                        <label for="taskContent" class="form-label">文案内容</label>
+                        <textarea class="form-control" id="taskContent" name="content" rows="3"></textarea>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                    <button type="submit" class="btn btn-primary">创建</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Edit Task Modal -->
+<div class="modal fade" id="editTaskModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">编辑任务</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form id="editTaskForm">
+                <div class="modal-body">
+                    <input type="hidden" id="editTaskId" name="task_id">
+                    <div class="mb-3">
+                        <label for="editTaskName" class="form-label">任务名称</label>
+                        <input type="text" class="form-control" id="editTaskName" name="task_name" required>
+                    </div>
+                    <div class="mb-3">
+                        <label for="editTaskContent" class="form-label">文案内容</label>
+                        <textarea class="form-control" id="editTaskContent" name="content" rows="3"></textarea>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                    <button type="submit" class="btn btn-primary">保存</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Generate Video Modal -->
+<div class="modal fade" id="generateVideoModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">视频合成</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form id="generateVideoForm" enctype="multipart/form-data">
+                <div class="modal-body">
+                    <input type="hidden" id="generateTaskUuid" name="task_uuid">
+                    <div class="mb-3">
+                        <label for="modelSelect" class="form-label">选择模型</label>
+                        <select class="form-select" id="modelSelect" name="model_uuid" required>
+                            <option value="">请选择模型</option>
+                        </select>
+                    </div>
+                    <div class="mb-3">
+                        <label for="videoFile" class="form-label">选择视频文件</label>
+                        <input type="file" class="form-control" id="videoFile" name="video_file" accept="video/*" required>
+                        <div class="form-text">支持 MP4, AVI, MOV 格式</div>
+                    </div>
+                    <div class="mb-3">
+                        <label for="generateContent" class="form-label">文案内容</label>
+                        <textarea class="form-control" id="generateContent" name="content" rows="3" required></textarea>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                    <button type="submit" class="btn btn-success">开始合成</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+let tasks = [];
+let models = [];
+
+document.addEventListener('DOMContentLoaded', function() {
+    loadTasks();
+    loadCompletedModels();
+
+    // Create task form
+    document.getElementById('createTaskForm').addEventListener('submit', handleCreateTask);
+
+    // Edit task form
+    document.getElementById('editTaskForm').addEventListener('submit', handleEditTask);
+
+    // Generate video form
+    document.getElementById('generateVideoForm').addEventListener('submit', handleGenerateVideo);
+
+    // Refresh data every 30 seconds
+    setInterval(loadTasks, 30000);
+    setInterval(loadCompletedModels, 60000);
+});
+
+async function loadTasks() {
+    try {
+        const response = await axios.get('/api/tasks');
+        if (response.data.code === 200) {
+            tasks = response.data.data;
+            renderTasksTable();
+        }
+    } catch (error) {
+        console.error('Error loading tasks:', error);
+        showAlert('加载任务列表失败', 'danger');
+    }
+}
+
+async function loadCompletedModels() {
+    try {
+        const response = await axios.get('/api/models/completed');
+        if (response.data.code === 200) {
+            models = response.data.data;
+            updateTaskModelSelect();
+            updateGenerateModelSelect();
+        }
+    } catch (error) {
+        console.error('Error loading completed models:', error);
+    }
+}
+
+function updateTaskModelSelect() {
+    const select = document.getElementById('taskModelSelect');
+    select.innerHTML = '<option value="">请选择已训练完成的模型</option>';
+
+    models.forEach(model => {
+        const option = document.createElement('option');
+        option.value = model.model_uuid;
+        option.textContent = model.model_name + (model.owner ? ` (${model.owner})` : '');
+        select.appendChild(option);
+    });
+}
+
+function updateGenerateModelSelect() {
+    const select = document.getElementById('modelSelect');
+    if (select) {
+        select.innerHTML = '<option value="">请选择模型</option>';
+
+        models.forEach(model => {
+            const option = document.createElement('option');
+            option.value = model.model_uuid;
+            option.textContent = model.model_name + (model.owner ? ` (${model.owner})` : '');
+            select.appendChild(option);
+        });
+    }
+}
+
+function renderTasksTable() {
+    const tbody = document.getElementById('tasksTable');
+    
+    if (tasks.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="7" class="text-center text-muted">暂无数据</td></tr>';
+        return;
+    }
+    
+    tbody.innerHTML = tasks.map(task => `
+        <tr>
+            <td>${task.task_name}</td>
+            <td><code>${task.task_uuid}</code></td>
+            <td>${task.content ? (task.content.length > 50 ? task.content.substring(0, 50) + '...' : task.content) : '-'}</td>
+            <td>
+                <span class="badge ${getStatusBadgeClass(task.task_status)} status-badge">
+                    ${getStatusText(task.task_status)}
+                </span>
+                ${task.error_reason ? `<br><small class="text-danger">${task.error_reason}</small>` : ''}
+            </td>
+            <td>${formatDate(task.created_time)}</td>
+            <td>${formatDate(task.updated_time)}</td>
+            <td>
+                <div class="btn-group btn-group-sm">
+                    <button class="btn btn-outline-primary" onclick="editTask(${task.id})">
+                        <i class="bi bi-pencil"></i>
+                    </button>
+                    ${task.task_status === 'new' ? `
+                        <button class="btn btn-outline-success" onclick="generateVideo('${task.task_uuid}', '${task.content || ''}')">
+                            <i class="bi bi-play"></i>
+                        </button>
+                    ` : ''}
+                    ${task.task_status === 'completed' && task.download_url ? `
+                        <a href="${task.download_url}" class="btn btn-outline-info" download>
+                            <i class="bi bi-download"></i>
+                        </a>
+                    ` : ''}
+                    <button class="btn btn-outline-danger" onclick="deleteTask(${task.id})">
+                        <i class="bi bi-trash"></i>
+                    </button>
+                </div>
+            </td>
+        </tr>
+    `).join('');
+}
+
+async function handleCreateTask(e) {
+    e.preventDefault();
+
+    const formData = new FormData(e.target);
+    const data = {
+        task_name: formData.get('task_name'),
+        content: formData.get('content'),
+        model_uuid: formData.get('model_uuid')
+    };
+
+    try {
+        const response = await axios.post('/api/tasks', data);
+        if (response.data.code === 200) {
+            showAlert('任务创建成功');
+            bootstrap.Modal.getInstance(document.getElementById('createTaskModal')).hide();
+            e.target.reset();
+            loadTasks();
+        } else {
+            showAlert(response.data.msg || '创建失败', 'danger');
+        }
+    } catch (error) {
+        let message = '创建失败';
+        if (error.response && error.response.data && error.response.data.detail) {
+            message = error.response.data.detail;
+        }
+        showAlert(message, 'danger');
+    }
+}
+
+function editTask(taskId) {
+    const task = tasks.find(t => t.id === taskId);
+    if (task) {
+        document.getElementById('editTaskId').value = task.id;
+        document.getElementById('editTaskName').value = task.task_name;
+        document.getElementById('editTaskContent').value = task.content || '';
+        new bootstrap.Modal(document.getElementById('editTaskModal')).show();
+    }
+}
+
+async function handleEditTask(e) {
+    e.preventDefault();
+    
+    const formData = new FormData(e.target);
+    const taskId = formData.get('task_id');
+    const data = {
+        task_name: formData.get('task_name'),
+        content: formData.get('content')
+    };
+    
+    try {
+        const response = await axios.put(`/api/tasks/${taskId}`, data);
+        if (response.data.code === 200) {
+            showAlert('任务更新成功');
+            bootstrap.Modal.getInstance(document.getElementById('editTaskModal')).hide();
+            loadTasks();
+        } else {
+            showAlert(response.data.msg || '更新失败', 'danger');
+        }
+    } catch (error) {
+        showAlert('更新失败', 'danger');
+    }
+}
+
+function generateVideo(taskUuid, content) {
+    document.getElementById('generateTaskUuid').value = taskUuid;
+    document.getElementById('generateContent').value = content;
+    new bootstrap.Modal(document.getElementById('generateVideoModal')).show();
+}
+
+async function handleGenerateVideo(e) {
+    e.preventDefault();
+    
+    const formData = new FormData(e.target);
+    
+    try {
+        const response = await axios.post('/video_gene', formData, {
+            headers: {
+                'Content-Type': 'multipart/form-data'
+            }
+        });
+        
+        if (response.data.code === 200) {
+            showAlert('合成任务已提交');
+            bootstrap.Modal.getInstance(document.getElementById('generateVideoModal')).hide();
+            e.target.reset();
+            loadTasks();
+        } else {
+            showAlert(response.data.msg || '合成提交失败', 'danger');
+        }
+    } catch (error) {
+        showAlert('合成提交失败', 'danger');
+    }
+}
+
+async function deleteTask(taskId) {
+    if (!confirm('确定要删除这个任务吗？')) {
+        return;
+    }
+    
+    try {
+        const response = await axios.delete(`/api/tasks/${taskId}`);
+        if (response.data.code === 200) {
+            showAlert('任务删除成功');
+            loadTasks();
+        } else {
+            showAlert(response.data.msg || '删除失败', 'danger');
+        }
+    } catch (error) {
+        showAlert('删除失败', 'danger');
+    }
+}
+</script>
+{% endblock %}

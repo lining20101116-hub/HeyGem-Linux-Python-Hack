@@ -102,3 +102,12 @@ websockets==12.0
 Werkzeug==3.0.6
 xdis==6.1.3
 zipp==3.20.2
+sqlalchemy 
+pymysql 
+python-jose[cryptography] 
+passlib[bcrypt] 
+fastapi 
+uvicorn 
+python-multipart 
+jinja2 
+aiofiles

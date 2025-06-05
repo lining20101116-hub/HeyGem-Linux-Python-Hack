@@ -1,0 +1,117 @@
+{% extends "base.html" %}
+
+{% block title %}管理员登录 - HeyGem 管理系统{% endblock %}
+
+{% block login_content %}
+<div class="container-fluid vh-100">
+    <div class="row h-100">
+        <div class="col-md-6 d-flex align-items-center justify-content-center bg-primary text-white">
+            <div class="text-center">
+                <h1 class="display-4 mb-4">HeyGem</h1>
+                <p class="lead">管理员控制台</p>
+                <p>系统管理与监控平台</p>
+            </div>
+        </div>
+        <div class="col-md-6 d-flex align-items-center justify-content-center">
+            <div class="card shadow" style="width: 400px;">
+                <div class="card-body p-5">
+                    <div class="text-center mb-4">
+                        <i class="bi bi-shield-lock text-primary" style="font-size: 3rem;"></i>
+                        <h3 class="card-title mt-3">管理员登录</h3>
+                    </div>
+                    
+                    <div id="alert-container"></div>
+                    
+                    <form id="adminLoginForm">
+                        <div class="mb-3">
+                            <label for="username" class="form-label">管理员账号</label>
+                            <input type="text" class="form-control" id="username" name="username" required>
+                        </div>
+                        <div class="mb-3">
+                            <label for="password" class="form-label">密码</label>
+                            <input type="password" class="form-control" id="password" name="password" required>
+                        </div>
+                        <div class="d-grid">
+                            <button type="submit" class="btn btn-primary" id="loginBtn">
+                                <span class="spinner-border spinner-border-sm d-none" id="loginSpinner"></span>
+                                登录
+                            </button>
+                        </div>
+                    </form>
+                    
+                    <hr class="my-4">
+                    
+                    <div class="text-center">
+                        <a href="/login" class="text-decoration-none">普通用户登录</a>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+document.getElementById('adminLoginForm').addEventListener('submit', async function(e) {
+    e.preventDefault();
+    
+    const loginBtn = document.getElementById('loginBtn');
+    const loginSpinner = document.getElementById('loginSpinner');
+    const alertContainer = document.getElementById('alert-container');
+    
+    // Show loading state
+    loginBtn.disabled = true;
+    loginSpinner.classList.remove('d-none');
+    
+    // Clear previous alerts
+    alertContainer.innerHTML = '';
+    
+    const formData = new FormData(this);
+    const data = {
+        username: formData.get('username'),
+        password: formData.get('password')
+    };
+    
+    try {
+        const response = await axios.post('/api/login', data);
+        
+        if (response.data.code === 200) {
+            if (response.data.user_type === 'admin') {
+                window.location.href = '/admin/dashboard';
+            } else {
+                showAlert('您不是管理员用户', 'danger');
+            }
+        } else {
+            showAlert(response.data.msg || '登录失败', 'danger');
+        }
+    } catch (error) {
+        let message = '登录失败';
+        if (error.response && error.response.data && error.response.data.detail) {
+            message = error.response.data.detail;
+        }
+        showAlert(message, 'danger');
+    } finally {
+        // Hide loading state
+        loginBtn.disabled = false;
+        loginSpinner.classList.add('d-none');
+    }
+});
+
+function showAlert(message, type = 'success') {
+    const alertContainer = document.getElementById('alert-container');
+    const alertDiv = document.createElement('div');
+    alertDiv.className = `alert alert-${type} alert-dismissible fade show`;
+    alertDiv.innerHTML = `
+        ${message}
+        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+    `;
+    alertContainer.appendChild(alertDiv);
+    
+    // Auto dismiss after 5 seconds
+    setTimeout(() => {
+        if (alertDiv.parentNode) {
+            alertDiv.remove();
+        }
+    }, 5000);
+}
+</script>
+{% endblock %}

@@ -1,0 +1,283 @@
+{% extends "base.html" %}
+
+{% block title %}任务管理 - HeyGem 管理系统{% endblock %}
+
+{% block page_title %}任务管理{% endblock %}
+
+{% block content %}
+<div class="card">
+    <div class="card-body">
+        <div class="row mb-3">
+            <div class="col-md-6">
+                <div class="input-group">
+                    <input type="text" class="form-control" id="searchInput" placeholder="搜索任务名称或用户...">
+                    <button class="btn btn-outline-secondary" type="button" onclick="searchTasks()">
+                        <i class="bi bi-search"></i>
+                    </button>
+                </div>
+            </div>
+            <div class="col-md-6">
+                <select class="form-select" id="statusFilter" onchange="filterTasks()">
+                    <option value="">全部状态</option>
+                    <option value="new">新建</option>
+                    <option value="processing">合成中</option>
+                    <option value="completed">已完成</option>
+                    <option value="failed">失败</option>
+                </select>
+            </div>
+        </div>
+        
+        <div class="table-responsive">
+            <table class="table table-hover">
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>任务名称</th>
+                        <th>任务UUID</th>
+                        <th>所属用户</th>
+                        <th>文案内容</th>
+                        <th>任务状态</th>
+                        <th>创建时间</th>
+                        <th>更新时间</th>
+                        <th>操作</th>
+                    </tr>
+                </thead>
+                <tbody id="tasksTable">
+                    <tr>
+                        <td colspan="9" class="text-center">加载中...</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- Task Details Modal -->
+<div class="modal fade" id="taskDetailsModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">任务详情</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div id="taskDetailsContent">
+                    <!-- Content will be loaded here -->
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">关闭</button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+let allTasks = [];
+let filteredTasks = [];
+
+document.addEventListener('DOMContentLoaded', function() {
+    loadTasks();
+    
+    // Search input event
+    document.getElementById('searchInput').addEventListener('input', searchTasks);
+    
+    // Refresh data every 30 seconds
+    setInterval(loadTasks, 30000);
+});
+
+async function loadTasks() {
+    try {
+        const response = await axios.get('/api/tasks?limit=1000');
+        if (response.data.code === 200) {
+            allTasks = response.data.data;
+            filteredTasks = [...allTasks];
+            renderTasksTable();
+        }
+    } catch (error) {
+        console.error('Error loading tasks:', error);
+        showAlert('加载任务列表失败', 'danger');
+    }
+}
+
+function renderTasksTable() {
+    const tbody = document.getElementById('tasksTable');
+    
+    if (filteredTasks.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="9" class="text-center text-muted">暂无数据</td></tr>';
+        return;
+    }
+    
+    tbody.innerHTML = filteredTasks.map(task => `
+        <tr>
+            <td>${task.id}</td>
+            <td>${task.task_name}</td>
+            <td><code>${task.task_uuid}</code></td>
+            <td>${task.owner || '-'}</td>
+            <td>
+                ${task.content ? 
+                    (task.content.length > 30 ? 
+                        `<span title="${task.content}">${task.content.substring(0, 30)}...</span>` : 
+                        task.content
+                    ) : 
+                    '-'
+                }
+            </td>
+            <td>
+                <span class="badge ${getStatusBadgeClass(task.task_status)} status-badge">
+                    ${getStatusText(task.task_status)}
+                </span>
+                ${task.error_reason ? `<br><small class="text-danger">${task.error_reason}</small>` : ''}
+            </td>
+            <td>${formatDate(task.created_time)}</td>
+            <td>${formatDate(task.updated_time)}</td>
+            <td>
+                <div class="btn-group btn-group-sm">
+                    <button class="btn btn-outline-info" onclick="viewTaskDetails(${task.id})" title="查看详情">
+                        <i class="bi bi-eye"></i>
+                    </button>
+                    ${task.task_status === 'completed' && task.download_url ? `
+                        <a href="${task.download_url}" class="btn btn-outline-success" download title="下载视频">
+                            <i class="bi bi-download"></i>
+                        </a>
+                    ` : ''}
+                    <button class="btn btn-outline-danger" onclick="deleteTask(${task.id})" title="删除任务">
+                        <i class="bi bi-trash"></i>
+                    </button>
+                </div>
+            </td>
+        </tr>
+    `).join('');
+}
+
+function searchTasks() {
+    const searchTerm = document.getElementById('searchInput').value.toLowerCase();
+    const statusFilter = document.getElementById('statusFilter').value;
+    
+    filteredTasks = allTasks.filter(task => {
+        const matchesSearch = !searchTerm || 
+            task.task_name.toLowerCase().includes(searchTerm) ||
+            (task.owner && task.owner.toLowerCase().includes(searchTerm)) ||
+            task.task_uuid.toLowerCase().includes(searchTerm) ||
+            (task.content && task.content.toLowerCase().includes(searchTerm));
+        
+        const matchesStatus = !statusFilter || task.task_status === statusFilter;
+        
+        return matchesSearch && matchesStatus;
+    });
+    
+    renderTasksTable();
+}
+
+function filterTasks() {
+    searchTasks(); // Reuse search logic
+}
+
+function viewTaskDetails(taskId) {
+    const task = allTasks.find(t => t.id === taskId);
+    if (!task) return;
+    
+    const content = `
+        <div class="row">
+            <div class="col-md-6">
+                <h6>基本信息</h6>
+                <dl class="row">
+                    <dt class="col-sm-4">任务ID</dt>
+                    <dd class="col-sm-8">${task.id}</dd>
+                    
+                    <dt class="col-sm-4">任务名称</dt>
+                    <dd class="col-sm-8">${task.task_name}</dd>
+                    
+                    <dt class="col-sm-4">任务UUID</dt>
+                    <dd class="col-sm-8"><code>${task.task_uuid}</code></dd>
+                    
+                    <dt class="col-sm-4">所属用户</dt>
+                    <dd class="col-sm-8">${task.owner || '-'}</dd>
+                    
+                    <dt class="col-sm-4">任务状态</dt>
+                    <dd class="col-sm-8">
+                        <span class="badge ${getStatusBadgeClass(task.task_status)} status-badge">
+                            ${getStatusText(task.task_status)}
+                        </span>
+                    </dd>
+                </dl>
+            </div>
+            <div class="col-md-6">
+                <h6>时间信息</h6>
+                <dl class="row">
+                    <dt class="col-sm-4">创建时间</dt>
+                    <dd class="col-sm-8">${formatDate(task.created_time)}</dd>
+                    
+                    <dt class="col-sm-4">更新时间</dt>
+                    <dd class="col-sm-8">${formatDate(task.updated_time)}</dd>
+                    
+                    <dt class="col-sm-4">下载链接</dt>
+                    <dd class="col-sm-8">
+                        ${task.download_url ? 
+                            `<a href="${task.download_url}" class="btn btn-sm btn-outline-success" download>
+                                <i class="bi bi-download"></i> 下载
+                            </a>` : 
+                            '<span class="text-muted">暂无</span>'
+                        }
+                    </dd>
+                </dl>
+            </div>
+        </div>
+        
+        ${task.content ? `
+            <div class="row mt-3">
+                <div class="col-12">
+                    <h6>文案内容</h6>
+                    <div class="card">
+                        <div class="card-body">
+                            <p class="card-text">${task.content}</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        ` : ''}
+        
+        ${task.error_reason ? `
+            <div class="row mt-3">
+                <div class="col-12">
+                    <h6>错误信息</h6>
+                    <div class="alert alert-danger">
+                        ${task.error_reason}
+                    </div>
+                </div>
+            </div>
+        ` : ''}
+    `;
+    
+    document.getElementById('taskDetailsContent').innerHTML = content;
+    new bootstrap.Modal(document.getElementById('taskDetailsModal')).show();
+}
+
+async function deleteTask(taskId) {
+    const task = allTasks.find(t => t.id === taskId);
+    if (!task) return;
+    
+    if (!confirm(`确定要删除任务 "${task.task_name}" 吗？\n\n删除后将无法恢复。`)) {
+        return;
+    }
+    
+    try {
+        const response = await axios.delete(`/api/tasks/${taskId}`);
+        if (response.data.code === 200) {
+            showAlert('任务删除成功');
+            loadTasks();
+        } else {
+            showAlert(response.data.msg || '删除失败', 'danger');
+        }
+    } catch (error) {
+        let message = '删除失败';
+        if (error.response && error.response.data && error.response.data.detail) {
+            message = error.response.data.detail;
+        }
+        showAlert(message, 'danger');
+    }
+}
+</script>
+{% endblock %}

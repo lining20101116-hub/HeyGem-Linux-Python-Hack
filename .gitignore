@@ -52,3 +52,6 @@ tasks_data/
 *.pt
 log/
 audio_task_data/
+*.log
+*.c
+*.h
