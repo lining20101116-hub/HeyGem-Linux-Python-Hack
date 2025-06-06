@@ -143,8 +143,13 @@ let tasks = [];
 let models = [];
 
 document.addEventListener('DOMContentLoaded', function() {
+    // 优先加载任务列表
     loadTasks();
-    loadCompletedModels();
+
+    // 异步加载模型数据，不阻塞任务显示
+    setTimeout(() => {
+        loadCompletedModels();
+    }, 100);
 
     // Create task form
     document.getElementById('createTaskForm').addEventListener('submit', handleCreateTask);
@@ -155,14 +160,18 @@ document.addEventListener('DOMContentLoaded', function() {
     // Generate video form
     document.getElementById('generateVideoForm').addEventListener('submit', handleGenerateVideo);
 
-    // Refresh data every 30 seconds
-    setInterval(loadTasks, 30000);
-    setInterval(loadCompletedModels, 60000);
+    // 减少自动刷新频率以降低服务器负载
+    setInterval(loadTasks, 60000); // 改为60秒
+    setInterval(loadCompletedModels, 120000); // 改为2分钟
 });
 
 async function loadTasks() {
     try {
-        const response = await axios.get('/api/tasks');
+        // 显示加载状态
+        const tbody = document.getElementById('tasksTable');
+        tbody.innerHTML = '<tr><td colspan="7" class="text-center"><div class="spinner-border spinner-border-sm" role="status"><span class="visually-hidden">加载中...</span></div> 加载中...</td></tr>';
+
+        const response = await axios.get('/api/tasks?limit=50'); // 限制返回数量
         if (response.data.code === 200) {
             tasks = response.data.data;
             renderTasksTable();
@@ -170,6 +179,9 @@ async function loadTasks() {
     } catch (error) {
         console.error('Error loading tasks:', error);
         showAlert('加载任务列表失败', 'danger');
+        // 显示错误状态
+        const tbody = document.getElementById('tasksTable');
+        tbody.innerHTML = '<tr><td colspan="7" class="text-center text-danger">加载失败，请刷新页面重试</td></tr>';
     }
 }
 
@@ -239,7 +251,7 @@ function renderTasksTable() {
                         <i class="bi bi-pencil"></i>
                     </button>
                     ${task.task_status === 'new' ? `
-                        <button class="btn btn-outline-success" onclick="generateVideo('${task.task_uuid}', '${task.content || ''}')">
+                        <button class="btn btn-outline-success" onclick="generateVideo('${task.task_uuid}', '${task.content || ''}', '${task.model_uuid || ''}')">
                             <i class="bi bi-play"></i>
                         </button>
                     ` : ''}
@@ -320,9 +332,16 @@ async function handleEditTask(e) {
     }
 }
 
-function generateVideo(taskUuid, content) {
+function generateVideo(taskUuid, content, modelUuid) {
     document.getElementById('generateTaskUuid').value = taskUuid;
     document.getElementById('generateContent').value = content;
+
+    // 设置默认选中的模型
+    const modelSelect = document.getElementById('modelSelect');
+    if (modelUuid && modelSelect) {
+        modelSelect.value = modelUuid;
+    }
+
     new bootstrap.Modal(document.getElementById('generateVideoModal')).show();
 }
 

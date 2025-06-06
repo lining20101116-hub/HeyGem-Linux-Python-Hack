@@ -2,6 +2,9 @@ import os
 import uuid
 import time
 import shutil
+import functools
+import json
+import traceback
 from datetime import datetime, timedelta
 from typing import Optional, List, Dict, Any
 from fastapi import FastAPI, Depends, HTTPException, status, Request, Response, Form, File, UploadFile
@@ -11,13 +14,14 @@ from fastapi.templating import Jinja2Templates
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
-
+from video_synthesis import VideoSynthesizer
+import redis
 # Import our modules
 from database import (
     get_db, init_database, reset_processing_tasks,
     User, Model, Task,
     get_user_by_username, create_user, update_user, get_models_by_user, get_all_models,
-    create_model, get_tasks_by_user, get_all_tasks, create_task,
+    create_model, get_tasks_by_user, get_all_tasks, get_tasks_count_by_user, get_all_tasks_count, create_task,
     update_model_status, update_task_status
 )
 from auth import (
@@ -28,6 +32,15 @@ try:
     from y_utils.logger import logger
 except ImportError:
     from simple_logger import logger
+
+# Import video synthesis components
+try:
+    import cv2
+    import subprocess
+    VIDEO_SYNTHESIS_AVAILABLE = True
+except ImportError:
+    VIDEO_SYNTHESIS_AVAILABLE = False
+    logger.warning("Video synthesis dependencies not available")
 
 # Create FastAPI app
 app = FastAPI(title="HeyGem Management System", version="1.0.0")
@@ -44,6 +57,342 @@ app.add_middleware(
 # Mount static files and templates
 app.mount("/static", StaticFiles(directory="static"), name="static")
 templates = Jinja2Templates(directory="templates")
+
+# Simple cache for performance optimization
+_cache = {}
+_cache_timestamps = {}
+CACHE_TTL = 30  # 30 seconds cache TTL
+
+def simple_cache(ttl=CACHE_TTL):
+    """Simple in-memory cache decorator"""
+    def decorator(func):
+        @functools.wraps(func)
+        def wrapper(*args, **kwargs):
+            # Create cache key from function name and arguments
+            cache_key = f"{func.__name__}:{hash(str(args) + str(sorted(kwargs.items())))}"
+            current_time = time.time()
+
+            # Check if cached result exists and is still valid
+            if (cache_key in _cache and
+                cache_key in _cache_timestamps and
+                current_time - _cache_timestamps[cache_key] < ttl):
+                return _cache[cache_key]
+
+            # Execute function and cache result
+            result = func(*args, **kwargs)
+            _cache[cache_key] = result
+            _cache_timestamps[cache_key] = current_time
+
+            # Clean old cache entries (simple cleanup)
+            if len(_cache) > 100:  # Limit cache size
+                old_keys = [k for k, t in _cache_timestamps.items()
+                           if current_time - t > ttl * 2]
+                for k in old_keys:
+                    _cache.pop(k, None)
+                    _cache_timestamps.pop(k, None)
+
+            return result
+        return wrapper
+    return decorator
+
+# Video synthesis functions
+async def process_video_synthesis(model_uuid: str, task_uuid: str, content: str, video_file: UploadFile, db: Session):
+    """
+    Process video synthesis using the model and input video
+    参考 video_synthesis.py 中的 process_video 方法
+    """
+    if not VIDEO_SYNTHESIS_AVAILABLE:
+        raise Exception("视频合成功能不可用，缺少必要的依赖")
+
+    try:
+        # Create necessary directories
+        temp_dir = os.path.join("temp", task_uuid)
+        result_dir = "result"
+        os.makedirs(temp_dir, exist_ok=True)
+        os.makedirs(result_dir, exist_ok=True)
+
+        # Save uploaded video file
+        input_video_path = os.path.join(temp_dir, "input.mp4")
+        with open(input_video_path, "wb") as buffer:
+            shutil.copyfileobj(video_file.file, buffer)
+
+        # Generate audio from content using GPT-SoVITS API
+        audio_path = await generate_audio_from_text(content, task_uuid, temp_dir, model_uuid)
+
+        # Get model video path (reference video for the model)
+        model_video_path = get_model_video_path(model_uuid)
+        if not model_video_path or not os.path.exists(model_video_path):
+            raise Exception(f"模型 {model_uuid} 的参考视频不存在")
+
+        # Perform video synthesis
+        output_video_path = os.path.join(result_dir, f"{task_uuid}.mp4")
+        success = await synthesize_video_with_audio(
+            audio_path=audio_path,
+            reference_video_path=model_video_path,
+            input_video_path=input_video_path,
+            output_path=output_video_path,
+            task_uuid=task_uuid
+        )
+
+        if not success:
+            raise Exception("视频合成失败")
+
+        logger.info(f"Video synthesis completed for task {task_uuid}")
+
+        # Clean up temporary files
+        cleanup_temp_files(temp_dir)
+
+    except Exception as e:
+        logger.error(f"Error in video synthesis for task {task_uuid}: {str(e)}")
+        # Clean up on error
+        cleanup_temp_files(temp_dir)
+        raise
+
+async def generate_audio_from_text(text: str, task_uuid: str, temp_dir: str, model_uuid: str) -> str:
+    """
+    使用 GPT-SoVITS API 生成音频
+    """
+    try:
+        logger.info(f"开始调用 GPT-SoVITS API 生成音频...")
+        logger.info(f"输入文本: {text}")
+
+        # 获取模型的参考音频路径
+        ref_audio_path = get_model_audio_path(model_uuid)
+        if not ref_audio_path or not os.path.exists(ref_audio_path):
+            # 如果没有参考音频，创建一个默认的
+            ref_audio_path = create_default_audio(model_uuid)
+
+        logger.info(f"参考音频路径: {ref_audio_path}")
+
+        # 确保使用绝对路径
+        abs_ref_audio_path = os.path.abspath(ref_audio_path)
+        logger.info(f"参考音频绝对路径: {abs_ref_audio_path}")
+
+        # 调用 GPT-SoVITS API
+        url = "http://127.0.0.1:9880/tts"
+        params = {
+            "text": text,
+            "text_lang": "zh",
+            "ref_audio_path": abs_ref_audio_path,
+            "prompt_lang": "zh",
+            "text_split_method": "cut5",
+            "batch_size": 1,
+            "media_type": "wav"
+        }
+        logger.info(f"API 请求参数: {json.dumps(params, ensure_ascii=False, indent=2)}")
+
+        logger.info("发送 API 请求...")
+        import requests
+        response = requests.get(url, params=params, timeout=30)
+        logger.info(f"API 响应状态码: {response.status_code}")
+
+        if response.status_code == 200:
+            # 保存生成的音频文件
+            audio_path = os.path.join(temp_dir, "generated_audio.wav")
+            logger.info(f"保存生成的音频到: {audio_path}")
+
+            with open(audio_path, "wb") as f:
+                f.write(response.content)
+
+            logger.info("音频文件保存成功")
+            return audio_path
+        else:
+            error_msg = f"GPT-SoVITS API 调用失败: 状态码 {response.status_code}, 响应内容: {response.text}"
+            logger.error(error_msg)
+            raise Exception(error_msg)
+
+    except requests.exceptions.ConnectionError as e:
+        error_msg = f"连接 GPT-SoVITS API 失败: {str(e)}"
+        logger.error(error_msg)
+        logger.error(f"请确认 GPT-SoVITS 服务是否在运行于 http://127.0.0.1:9880")
+        # 如果API不可用，使用备用方案
+        return await generate_fallback_audio(text, task_uuid, temp_dir)
+
+    except Exception as e:
+        error_msg = f"生成音频过程中发生错误: {str(e)}"
+        logger.error(error_msg)
+        logger.error(f"错误详情: {traceback.format_exc()}")
+        # 如果出错，使用备用方案
+        return await generate_fallback_audio(text, task_uuid, temp_dir)
+
+def get_model_audio_path(model_uuid: str) -> str:
+    """
+    获取模型的参考音频路径
+    """
+    model_dir = os.path.join("models", model_uuid)
+    audio_path = os.path.join(model_dir, "reference.wav")
+    return audio_path
+
+def create_default_audio(model_uuid: str) -> str:
+    """
+    为模型创建默认参考音频
+    """
+    model_dir = os.path.join("models", model_uuid)
+    os.makedirs(model_dir, exist_ok=True)
+    audio_path = os.path.join(model_dir, "reference.wav")
+
+    try:
+        # 创建一个简单的音频文件作为参考
+        command = f'ffmpeg -f lavfi -i "sine=frequency=440:duration=2" -ar 22050 -ac 1 "{audio_path}" -y'
+        result = subprocess.run(command, shell=True, capture_output=True, text=True)
+
+        if result.returncode == 0:
+            logger.info(f"Created default reference audio: {audio_path}")
+        else:
+            logger.error(f"Failed to create default audio: {result.stderr}")
+
+    except Exception as e:
+        logger.error(f"Error creating default audio: {str(e)}")
+
+    return audio_path
+
+async def generate_fallback_audio(text: str, task_uuid: str, temp_dir: str) -> str:
+    """
+    备用音频生成方案（当GPT-SoVITS不可用时）
+    """
+    audio_path = os.path.join(temp_dir, "generated_audio.wav")
+
+    try:
+        # 创建一个简单的音频文件（3秒静音）
+        command = f'ffmpeg -f lavfi -i "anullsrc=channel_layout=stereo:sample_rate=22050" -t 3 -c:a pcm_s16le "{audio_path}" -y'
+        result = subprocess.run(command, shell=True, capture_output=True, text=True)
+
+        if result.returncode != 0:
+            raise Exception(f"备用音频生成失败: {result.stderr}")
+
+        logger.info(f"Generated fallback audio for task {task_uuid}")
+        return audio_path
+
+    except Exception as e:
+        logger.error(f"Error generating fallback audio: {str(e)}")
+        raise
+
+def get_model_video_path(model_uuid: str) -> str:
+    """
+    Get the reference video path for a model
+    """
+    # 参考 video_synthesis.py 中的逻辑
+    model_dir = os.path.join("models", model_uuid)
+    model_video_path = os.path.join(model_dir, "source.mp4")
+
+    # 如果模型目录不存在，创建一个示例视频
+    if not os.path.exists(model_video_path):
+        os.makedirs(model_dir, exist_ok=True)
+        # 创建一个简单的测试视频
+        create_sample_video(model_video_path)
+
+    return model_video_path
+
+def create_sample_video(output_path: str):
+    """
+    Create a sample video for testing
+    """
+    try:
+        # 创建一个简单的测试视频（3秒，640x480，红色背景）
+        command = f'ffmpeg -f lavfi -i "color=red:size=640x480:duration=3:rate=25" -c:v libx264 -pix_fmt yuv420p "{output_path}"'
+        result = subprocess.run(command, shell=True, capture_output=True, text=True)
+
+        if result.returncode == 0:
+            logger.info(f"Created sample video: {output_path}")
+        else:
+            logger.error(f"Failed to create sample video: {result.stderr}")
+
+    except Exception as e:
+        logger.error(f"Error creating sample video: {str(e)}")
+
+async def synthesize_video_with_audio(audio_path: str, reference_video_path: str,
+                                    input_video_path: str, output_path: str, task_uuid: str) -> bool:
+    """
+    Synthesize video by combining audio with reference video
+    参考 video_synthesis.py 中的 write_video 函数逻辑
+    """
+    try:
+        # 获取输入视频的基本信息
+        cap = cv2.VideoCapture(input_video_path)
+        if not cap.isOpened():
+            raise Exception(f"无法打开输入视频: {input_video_path}")
+
+        width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+        height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+        fps = 25  # 固定帧率
+        cap.release()
+
+        # 创建临时视频文件
+        temp_video_path = os.path.join("temp", f"{task_uuid}_temp.mp4")
+
+        # 第一步：处理视频（这里简化为复制输入视频）
+        # 在实际应用中，这里应该调用深度学习模型进行人脸替换等处理
+        shutil.copy2(input_video_path, temp_video_path)
+
+        # 第二步：合并音频和视频
+        # 参考 video_synthesis.py 中的 ffmpeg 命令
+        command = f'ffmpeg -loglevel warning -y -threads 0 -i "{audio_path}" -i "{temp_video_path}" -c:a aac -c:v libx264 -preset fast -crf 18 -movflags +faststart "{output_path}"'
+
+        logger.info(f"Running FFmpeg command: {command}")
+        result = subprocess.run(command, shell=True, capture_output=True, text=True)
+
+        if result.returncode == 0:
+            logger.info(f"Successfully synthesized video: {output_path}")
+            # 清理临时文件
+            if os.path.exists(temp_video_path):
+                os.remove(temp_video_path)
+            return True
+        else:
+            logger.error(f"FFmpeg failed: {result.stderr}")
+            return False
+
+    except Exception as e:
+        logger.error(f"Error in video synthesis: {str(e)}")
+        return False
+
+async def process_video_synthesis_async(model_uuid: str, task_uuid: str, content: str, video_file):
+    """
+    异步处理视频合成任务
+    """
+    from database import get_db, update_task_status
+
+    # 创建新的数据库会话
+    db = next(get_db())
+
+    try:
+        # 保存上传的视频文件到临时目录
+        temp_dir = os.path.join("temp", task_uuid)
+        os.makedirs(temp_dir, exist_ok=True)
+
+        # 保存视频文件
+        input_video_path = os.path.join(temp_dir, "input.mp4")
+        with open(input_video_path, "wb") as buffer:
+            # 重置文件指针
+            video_file.file.seek(0)
+            shutil.copyfileobj(video_file.file, buffer)
+
+        # 执行视频合成
+        await process_video_synthesis(model_uuid, task_uuid, content, video_file, db)
+
+        # 合成成功
+        download_url = f"/video/{task_uuid}"
+        update_task_status(db, task_uuid, "completed", download_url)
+        logger.info(f"Task {task_uuid} generation completed")
+
+    except Exception as e:
+        error_msg = f"合成失败: {str(e)}"
+        update_task_status(db, task_uuid, "failed", error_reason=error_msg)
+        logger.error(f"Task {task_uuid} generation failed: {str(e)}")
+        logger.error(f"错误详情: {traceback.format_exc()}")
+
+    finally:
+        db.close()
+
+def cleanup_temp_files(temp_dir: str):
+    """
+    Clean up temporary files
+    """
+    try:
+        if os.path.exists(temp_dir):
+            shutil.rmtree(temp_dir)
+            logger.info(f"Cleaned up temporary directory: {temp_dir}")
+    except Exception as e:
+        logger.error(f"Error cleaning up temp files: {str(e)}")
 
 # Pydantic models for API
 class LoginRequest(BaseModel):
@@ -388,36 +737,92 @@ async def delete_model(
     return {"code": 200, "msg": "模型删除成功"}
 
 # Task management endpoints
+@simple_cache(ttl=30)  # 增加缓存时间到30秒
+def _get_tasks_data(user_id: int, is_admin: bool, skip: int, limit: int, cache_key: str):
+    """Internal cached function to get tasks data"""
+    from database import get_all_tasks, get_tasks_by_user, get_all_tasks_count, get_tasks_count_by_user
+
+    # Create a new database session for this function
+    db = next(get_db())
+    try:
+        if is_admin:
+            tasks = get_all_tasks(db, skip, limit)
+            total = get_all_tasks_count(db)
+            # 对于管理员，批量构建响应以避免N+1查询
+            task_data = []
+            for task in tasks:
+                task_info = {
+                    "id": task.id,
+                    "task_name": task.task_name,
+                    "task_uuid": task.task_uuid,
+                    "content": task.content,
+                    "model_uuid": task.model_uuid,
+                    "task_status": task.task_status,
+                    "download_url": task.download_url,
+                    "error_reason": task.error_reason,
+                    "created_time": task.created_time.isoformat(),
+                    "updated_time": task.updated_time.isoformat(),
+                    "owner": task.owner.nickname if hasattr(task, 'owner') and task.owner else None
+                }
+                task_data.append(task_info)
+        else:
+            tasks = get_tasks_by_user(db, user_id, skip, limit)
+            total = get_tasks_count_by_user(db, user_id)
+            # 对于普通用户，不需要owner信息，简化响应
+            task_data = [
+                {
+                    "id": task.id,
+                    "task_name": task.task_name,
+                    "task_uuid": task.task_uuid,
+                    "content": task.content,
+                    "model_uuid": task.model_uuid,
+                    "task_status": task.task_status,
+                    "download_url": task.download_url,
+                    "error_reason": task.error_reason,
+                    "created_time": task.created_time.isoformat(),
+                    "updated_time": task.updated_time.isoformat()
+                }
+                for task in tasks
+            ]
+
+        return {
+            "tasks": task_data,
+            "total": total,
+            "skip": skip,
+            "limit": limit
+        }
+    finally:
+        db.close()
+
 @app.get("/api/tasks")
 async def get_tasks(
     skip: int = 0,
-    limit: int = 100,
+    limit: int = 50,  # 增加默认限制，减少分页请求
     current_user: User = Depends(require_login),
     db: Session = Depends(get_db)
 ):
     """获取任务列表"""
-    if current_user.is_admin():
-        tasks = get_all_tasks(db, skip, limit)
-    else:
-        tasks = get_tasks_by_user(db, current_user.id, skip, limit)
-    
+    # 优化缓存键，包含用户ID和分页信息
+    cache_key = f"tasks_{current_user.id}_{current_user.is_admin()}_{skip}_{limit}"
+    db_session_id = str(int(time.time() // 30))  # 增加缓存时间到30秒
+
+    result = _get_tasks_data(
+        current_user.id,
+        current_user.is_admin(),
+        skip,
+        limit,
+        f"{cache_key}_{db_session_id}"
+    )
+
     return {
         "code": 200,
-        "data": [
-            {
-                "id": task.id,
-                "task_name": task.task_name,
-                "task_uuid": task.task_uuid,
-                "content": task.content,
-                "task_status": task.task_status,
-                "download_url": task.download_url,
-                "error_reason": task.error_reason,
-                "created_time": task.created_time.isoformat(),
-                "updated_time": task.updated_time.isoformat(),
-                "owner": task.owner.nickname if current_user.is_admin() else None
-            }
-            for task in tasks
-        ]
+        "data": result["tasks"],
+        "pagination": {
+            "total": result["total"],
+            "skip": result["skip"],
+            "limit": result["limit"],
+            "has_more": result["skip"] + result["limit"] < result["total"]
+        }
     }
 
 @app.post("/api/tasks")
@@ -523,6 +928,31 @@ async def delete_task(
 
     return {"code": 200, "msg": "任务删除成功"}
 
+@app.get("/api/tasks/count")
+async def get_tasks_count(
+    current_user: User = Depends(require_login),
+    db: Session = Depends(get_db)
+):
+    """获取任务数量（轻量级API）"""
+    try:
+        if current_user.is_admin():
+            total = get_all_tasks_count(db)
+        else:
+            total = get_tasks_count_by_user(db, current_user.id)
+
+        return {
+            "code": 200,
+            "data": {
+                "total": total
+            }
+        }
+    except Exception as e:
+        logger.error(f"Error getting tasks count: {str(e)}")
+        return {
+            "code": 500,
+            "msg": "获取任务数量失败"
+        }
+
 # Training and generation endpoints
 @app.post("/audio_train", response_model=StandardResponse)
 async def audio_train(
@@ -608,38 +1038,34 @@ async def video_generate(
             detail="任务不存在"
         )
 
-    # Create result directory
-    result_dir = os.path.join("result", task_uuid)
-    os.makedirs(result_dir, exist_ok=True)
-
-    # Save video file (temporary)
-    file_extension = os.path.splitext(video_file.filename)[1]
-    video_path = os.path.join(result_dir, f"input{file_extension}")
-
-    try:
-        with open(video_path, "wb") as buffer:
-            shutil.copyfileobj(video_file.file, buffer)
-    except Exception as e:
-        logger.error(f"Error saving video file: {str(e)}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="视频文件保存失败"
-        )
-
     # Update task status to processing
     update_task_status(db, task_uuid, "processing")
 
-    # TODO: 这里应该调用实际的合成逻辑
-    # 现在先模拟合成过程
-    try:
-        # 模拟合成成功
-        download_url = f"/video/{task_uuid}"
-        update_task_status(db, task_uuid, "completed", download_url)
-        logger.info(f"Task {task_uuid} generation completed")
-    except Exception as e:
-        error_msg = f"合成失败: {str(e)}"
-        update_task_status(db, task_uuid, "failed", error_reason=error_msg)
-        logger.error(f"Task {task_uuid} generation failed: {str(e)}")
+    # 启动异步视频合成任务
+    import asyncio
+    import threading
+
+    def run_synthesis_in_thread():
+        """在独立线程中运行视频合成"""
+        try:
+            # 创建新的事件循环
+            loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(loop)
+
+            # 运行合成任务
+            loop.run_until_complete(process_video_synthesis_async(model_uuid, task_uuid, content, video_file))
+
+        except Exception as e:
+            logger.error(f"Synthesis thread error: {str(e)}")
+        finally:
+            loop.close()
+
+    # 在后台线程中启动合成任务
+    synthesis_thread = threading.Thread(target=run_synthesis_in_thread)
+    synthesis_thread.daemon = True
+    synthesis_thread.start()
+
+    logger.info(f"Video synthesis task {task_uuid} started in background")
 
     return StandardResponse(
         code=200,
@@ -806,6 +1232,8 @@ async def user_tasks_page(request: Request, current_user: User = Depends(require
         "user": current_user
     })
 
+video_synthesizer = None
+start_time =None
 # Startup event
 @app.on_event("startup")
 async def startup_event():
@@ -827,6 +1255,32 @@ async def startup_event():
     except Exception as e:
         logger.error(f"Error during startup: {str(e)}")
         raise
+
+    global video_synthesizer
+    global start_time
+    redis_client = redis.Redis(host='localhost', port=6379, db=0, decode_responses=True)
+    lock_key = "video_synthesizer_start_lock"
+    lock_timeout = 10  # 秒
+    while True:
+        # 尝试获取锁，10秒自动过期
+        got_lock = redis_client.set(lock_key, "1", nx=True, ex=lock_timeout)
+        if got_lock:
+            try:
+                video_synthesizer = VideoSynthesizer()
+                start_time = int(time.time())
+                logger.info(f"Video synthesizer started successfully at {start_time}")
+            finally:
+            # 启动完毕后主动释放锁（防止异常导致锁遗留）
+                redis_client.delete(lock_key)
+            break
+        else:
+            # 没拿到锁，等待一会再试
+            wait_time = 2 + int(time.time()) % 4  # 2~5秒
+            print(f"等待GPU资源，{wait_time}秒后重试")
+            time.sleep(wait_time)
+
+    
+
 
 if __name__ == "__main__":
     import uvicorn

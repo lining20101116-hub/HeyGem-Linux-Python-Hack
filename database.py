@@ -2,7 +2,7 @@ import os
 import uuid
 from datetime import datetime, timedelta
 from typing import Optional, List
-from sqlalchemy import create_engine, Column, Integer, String, DateTime, Text, Enum, ForeignKey
+from sqlalchemy import create_engine, Column, Integer, String, DateTime, Text, Enum, ForeignKey, text
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker, Session, relationship
 from sqlalchemy.dialects.mysql import CHAR
@@ -118,13 +118,57 @@ def get_db() -> Session:
     finally:
         db.close()
 
+def create_database_indexes():
+    """创建数据库索引以提高查询性能"""
+    try:
+        db = SessionLocal()
+        try:
+            # 创建索引的SQL语句（兼容MySQL 5.7+）
+            indexes = [
+                ("idx_tasks_user_id_created_time", "CREATE INDEX idx_tasks_user_id_created_time ON tasks(user_id, created_time DESC)"),
+                ("idx_tasks_created_time", "CREATE INDEX idx_tasks_created_time ON tasks(created_time DESC)"),
+                ("idx_tasks_status", "CREATE INDEX idx_tasks_status ON tasks(task_status)"),
+                ("idx_models_user_id_created_time", "CREATE INDEX idx_models_user_id_created_time ON models(user_id, created_time DESC)"),
+                ("idx_models_train_status", "CREATE INDEX idx_models_train_status ON models(train_status)"),
+                ("idx_users_user_type", "CREATE INDEX idx_users_user_type ON users(user_type)")
+            ]
+
+            for index_name, index_sql in indexes:
+                try:
+                    # 先检查索引是否存在
+                    check_sql = f"""
+                        SELECT COUNT(*) FROM information_schema.statistics
+                        WHERE table_schema = DATABASE()
+                        AND table_name = '{index_sql.split(' ON ')[1].split('(')[0]}'
+                        AND index_name = '{index_name}'
+                    """
+                    result = db.execute(text(check_sql)).scalar()
+
+                    if result == 0:
+                        db.execute(text(index_sql))
+                        logger.info(f"Index created: {index_name}")
+                    else:
+                        logger.info(f"Index already exists: {index_name}")
+                except Exception as e:
+                    logger.warning(f"Index creation failed for {index_name}: {str(e)}")
+
+            db.commit()
+            logger.info("Database indexes creation process completed")
+        finally:
+            db.close()
+    except Exception as e:
+        logger.error(f"Database index creation failed: {str(e)}")
+
 def init_database():
     """初始化数据库"""
     try:
         # Create all tables
         Base.metadata.create_all(bind=engine)
         logger.info("Database tables created successfully")
-        
+
+        # Create indexes for better performance
+        create_database_indexes()
+
         # Create default admin user
         db = SessionLocal()
         try:
@@ -144,7 +188,7 @@ def init_database():
                 logger.info("Admin user already exists")
         finally:
             db.close()
-            
+
     except Exception as e:
         logger.error(f"Error initializing database: {str(e)}")
         raise
@@ -212,11 +256,20 @@ def create_model(db: Session, user_id: int, model_name: str) -> Model:
 
 def get_tasks_by_user(db: Session, user_id: int, skip: int = 0, limit: int = 100) -> List[Task]:
     """获取用户的任务列表"""
-    return db.query(Task).filter(Task.user_id == user_id).offset(skip).limit(limit).all()
+    return db.query(Task).filter(Task.user_id == user_id).order_by(Task.created_time.desc()).offset(skip).limit(limit).all()
 
 def get_all_tasks(db: Session, skip: int = 0, limit: int = 100) -> List[Task]:
     """获取所有任务列表（管理员用）"""
-    return db.query(Task).offset(skip).limit(limit).all()
+    from sqlalchemy.orm import joinedload
+    return db.query(Task).options(joinedload(Task.owner)).order_by(Task.created_time.desc()).offset(skip).limit(limit).all()
+
+def get_tasks_count_by_user(db: Session, user_id: int) -> int:
+    """获取用户任务总数"""
+    return db.query(Task).filter(Task.user_id == user_id).count()
+
+def get_all_tasks_count(db: Session) -> int:
+    """获取所有任务总数"""
+    return db.query(Task).count()
 
 def create_task(db: Session, user_id: int, task_name: str, content: str = None, model_uuid: str = None) -> Task:
     """创建任务"""
