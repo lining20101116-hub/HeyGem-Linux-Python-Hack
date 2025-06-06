@@ -100,58 +100,38 @@ def simple_cache(ttl=CACHE_TTL):
 # Video synthesis functions
 
 
-async def process_video_synthesis(model_uuid: str, task_uuid: str, content: str, video_file: UploadFile, db: Session):
+def get_model_audio_path(model_uuid: str) -> str:
     """
-    Process video synthesis using the model and input video
-    参考 video_synthesis.py 中的 process_video 方法
+    获取模型的参考音频路径
     """
-    if not VIDEO_SYNTHESIS_AVAILABLE:
-        raise Exception("视频合成功能不可用，缺少必要的依赖")
+    model_dir = os.path.join("models", model_uuid)
+    audio_path = os.path.join(model_dir, "reference.wav")
+    return audio_path
+
+
+def create_default_audio(model_uuid: str) -> str:
+    """
+    为模型创建默认参考音频
+    """
+    model_dir = os.path.join("models", model_uuid)
+    os.makedirs(model_dir, exist_ok=True)
+    audio_path = os.path.join(model_dir, "reference.wav")
 
     try:
-        # Create necessary directories
-        temp_dir = os.path.join("temp", task_uuid)
-        result_dir = "result"
-        os.makedirs(temp_dir, exist_ok=True)
-        os.makedirs(result_dir, exist_ok=True)
+        # 创建一个简单的音频文件作为参考
+        command = f'ffmpeg -f lavfi -i "sine=frequency=440:duration=2" -ar 22050 -ac 1 "{audio_path}" -y'
+        result = subprocess.run(command, shell=True,
+                                capture_output=True, text=True)
 
-        # Save uploaded video file
-        input_video_path = os.path.join(temp_dir, "input.mp4")
-        with open(input_video_path, "wb") as buffer:
-            shutil.copyfileobj(video_file.file, buffer)
-
-        # Generate audio from content using GPT-SoVITS API
-        audio_path = await generate_audio_from_text(content, task_uuid, temp_dir, model_uuid)
-
-        # Get model video path (reference video for the model)
-        model_video_path = get_model_video_path(model_uuid)
-        if not model_video_path or not os.path.exists(model_video_path):
-            raise Exception(f"模型 {model_uuid} 的参考视频不存在")
-
-        # Perform video synthesis
-        output_video_path = os.path.join(result_dir, f"{task_uuid}.mp4")
-        success = await synthesize_video_with_audio(
-            audio_path=audio_path,
-            reference_video_path=model_video_path,
-            input_video_path=input_video_path,
-            output_path=output_video_path,
-            task_uuid=task_uuid
-        )
-
-        if not success:
-            raise Exception("视频合成失败")
-
-        logger.info(f"Video synthesis completed for task {task_uuid}")
-
-        # Clean up temporary files
-        cleanup_temp_files(temp_dir)
+        if result.returncode == 0:
+            logger.info(f"Created default reference audio: {audio_path}")
+        else:
+            logger.error(f"Failed to create default audio: {result.stderr}")
 
     except Exception as e:
-        logger.error(
-            f"Error in video synthesis for task {task_uuid}: {str(e)}")
-        # Clean up on error
-        cleanup_temp_files(temp_dir)
-        raise
+        logger.error(f"Error creating default audio: {str(e)}")
+
+    return audio_path
 
 
 async def generate_audio_from_text(text: str, task_uuid: str, temp_dir: str, model_uuid: str) -> str:
@@ -223,40 +203,6 @@ async def generate_audio_from_text(text: str, task_uuid: str, temp_dir: str, mod
         return await generate_fallback_audio(text, task_uuid, temp_dir)
 
 
-def get_model_audio_path(model_uuid: str) -> str:
-    """
-    获取模型的参考音频路径
-    """
-    model_dir = os.path.join("models", model_uuid)
-    audio_path = os.path.join(model_dir, "reference.wav")
-    return audio_path
-
-
-def create_default_audio(model_uuid: str) -> str:
-    """
-    为模型创建默认参考音频
-    """
-    model_dir = os.path.join("models", model_uuid)
-    os.makedirs(model_dir, exist_ok=True)
-    audio_path = os.path.join(model_dir, "reference.wav")
-
-    try:
-        # 创建一个简单的音频文件作为参考
-        command = f'ffmpeg -f lavfi -i "sine=frequency=440:duration=2" -ar 22050 -ac 1 "{audio_path}" -y'
-        result = subprocess.run(command, shell=True,
-                                capture_output=True, text=True)
-
-        if result.returncode == 0:
-            logger.info(f"Created default reference audio: {audio_path}")
-        else:
-            logger.error(f"Failed to create default audio: {result.stderr}")
-
-    except Exception as e:
-        logger.error(f"Error creating default audio: {str(e)}")
-
-    return audio_path
-
-
 async def generate_fallback_audio(text: str, task_uuid: str, temp_dir: str) -> str:
     """
     备用音频生成方案（当GPT-SoVITS不可用时）
@@ -316,102 +262,126 @@ def create_sample_video(output_path: str):
         logger.error(f"Error creating sample video: {str(e)}")
 
 
-async def synthesize_video_with_audio(audio_path: str, reference_video_path: str,
-                                      input_video_path: str, output_path: str, task_uuid: str) -> bool:
+def get_audio_duration(audio_path: str) -> float:
     """
-    Synthesize video by combining audio with reference video
-    参考 video_synthesis.py 中的 write_video 函数逻辑
+    获取音频文件的时长（秒）
     """
     try:
-        # 获取输入视频的基本信息
-        cap = cv2.VideoCapture(input_video_path)
-        if not cap.isOpened():
-            raise Exception(f"无法打开输入视频: {input_video_path}")
-
-        width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
-        height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-        fps = 25  # 固定帧率
-        cap.release()
-
-        # 创建临时视频文件
-        temp_video_path = os.path.join("temp", f"{task_uuid}_temp.mp4")
-
-        # 第一步：处理视频（这里简化为复制输入视频）
-        # 在实际应用中，这里应该调用深度学习模型进行人脸替换等处理
-        shutil.copy2(input_video_path, temp_video_path)
-
-        # 第二步：合并音频和视频
-        # 参考 video_synthesis.py 中的 ffmpeg 命令
-        command = f'ffmpeg -loglevel warning -y -threads 0 -i "{audio_path}" -i "{temp_video_path}" -c:a aac -c:v libx264 -preset fast -crf 18 -movflags +faststart "{output_path}"'
-
-        logger.info(f"Running FFmpeg command: {command}")
+        command = f'ffprobe -v quiet -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 "{audio_path}"'
         result = subprocess.run(command, shell=True,
                                 capture_output=True, text=True)
 
         if result.returncode == 0:
-            logger.info(f"Successfully synthesized video: {output_path}")
-            # 清理临时文件
-            if os.path.exists(temp_video_path):
-                os.remove(temp_video_path)
-            return True
+            duration = float(result.stdout.strip())
+            return duration
         else:
-            logger.error(f"FFmpeg failed: {result.stderr}")
+            logger.error(f"Failed to get audio duration: {result.stderr}")
+            return 0.0
+    except Exception as e:
+        logger.error(f"Error getting audio duration: {str(e)}")
+        return 0.0
+
+
+def adjust_audio_duration(input_path: str, output_path: str, target_duration: float = 5.0) -> bool:
+    """
+    调整音频文件时长到指定范围内
+
+    Args:
+        input_path: 输入音频文件路径
+        output_path: 输出音频文件路径
+        target_duration: 目标时长（秒），默认5秒
+
+    Returns:
+        bool: 是否成功调整
+    """
+    try:
+        current_duration = get_audio_duration(input_path)
+
+        if current_duration == 0.0:
+            logger.error("无法获取音频时长")
             return False
 
+        logger.info(f"原始音频时长: {current_duration:.2f}秒")
+
+        if 3.0 <= current_duration <= 10.0:
+            # 时长在范围内，直接复制
+            logger.info("音频时长在3-10秒范围内，直接使用")
+            shutil.copy2(input_path, output_path)
+            return True
+
+        elif current_duration < 3.0:
+            # 时长太短，需要拼接
+            logger.info(
+                f"音频时长{current_duration:.2f}秒太短，需要拼接到{target_duration}秒")
+            return extend_audio(input_path, output_path, target_duration)
+
+        else:
+            # 时长太长，需要截断
+            logger.info(
+                f"音频时长{current_duration:.2f}秒太长，需要截断到{target_duration}秒")
+            return truncate_audio(input_path, output_path, target_duration)
+
     except Exception as e:
-        logger.error(f"Error in video synthesis: {str(e)}")
+        logger.error(f"调整音频时长时发生错误: {str(e)}")
         return False
 
 
-async def process_video_synthesis_async(model_uuid: str, task_uuid: str, content: str, video_file):
+def extend_audio(input_path: str, output_path: str, target_duration: float) -> bool:
     """
-    异步处理视频合成任务
-    """
-    from database import get_db, update_task_status
-
-    # 创建新的数据库会话
-    db = next(get_db())
-
-    try:
-        # 保存上传的视频文件到临时目录
-        temp_dir = os.path.join("temp", task_uuid)
-        os.makedirs(temp_dir, exist_ok=True)
-
-        # 保存视频文件
-        input_video_path = os.path.join(temp_dir, "input.mp4")
-        with open(input_video_path, "wb") as buffer:
-            # 重置文件指针
-            video_file.file.seek(0)
-            shutil.copyfileobj(video_file.file, buffer)
-
-        # 执行视频合成
-        await process_video_synthesis(model_uuid, task_uuid, content, video_file, db)
-
-        # 合成成功
-        download_url = f"/video/{task_uuid}"
-        update_task_status(db, task_uuid, "completed", download_url)
-        logger.info(f"Task {task_uuid} generation completed")
-
-    except Exception as e:
-        error_msg = f"合成失败: {str(e)}"
-        update_task_status(db, task_uuid, "failed", error_reason=error_msg)
-        logger.error(f"Task {task_uuid} generation failed: {str(e)}")
-        logger.error(f"错误详情: {traceback.format_exc()}")
-
-    finally:
-        db.close()
-
-
-def cleanup_temp_files(temp_dir: str):
-    """
-    Clean up temporary files
+    通过重复拼接来延长音频
     """
     try:
-        if os.path.exists(temp_dir):
-            shutil.rmtree(temp_dir)
-            logger.info(f"Cleaned up temporary directory: {temp_dir}")
+        current_duration = get_audio_duration(input_path)
+        repeat_times = int(target_duration / current_duration) + 1
+
+        # 创建临时文件列表
+        temp_list_file = output_path + "_list.txt"
+
+        with open(temp_list_file, 'w') as f:
+            for _ in range(repeat_times):
+                f.write(f"file '{os.path.abspath(input_path)}'\n")
+
+        # 使用ffmpeg拼接音频
+        command = f'ffmpeg -f concat -safe 0 -i "{temp_list_file}" -t {target_duration} -c copy "{output_path}"'
+        result = subprocess.run(command, shell=True,
+                                capture_output=True, text=True)
+
+        # 清理临时文件
+        if os.path.exists(temp_list_file):
+            os.remove(temp_list_file)
+
+        if result.returncode == 0:
+            logger.info(f"成功将音频延长到{target_duration}秒")
+            return True
+        else:
+            logger.error(f"音频延长失败: {result.stderr}")
+            return False
+
     except Exception as e:
-        logger.error(f"Error cleaning up temp files: {str(e)}")
+        logger.error(f"延长音频时发生错误: {str(e)}")
+        return False
+
+
+def truncate_audio(input_path: str, output_path: str, target_duration: float) -> bool:
+    """
+    截断音频到指定时长
+    """
+    try:
+        command = f'ffmpeg -i "{input_path}" -t {target_duration} -c copy "{output_path}"'
+        result = subprocess.run(command, shell=True,
+                                capture_output=True, text=True)
+
+        if result.returncode == 0:
+            logger.info(f"成功将音频截断到{target_duration}秒")
+            return True
+        else:
+            logger.error(f"音频截断失败: {result.stderr}")
+            return False
+
+    except Exception as e:
+        logger.error(f"截断音频时发生错误: {str(e)}")
+        return False
+
 
 # Pydantic models for API
 
@@ -1031,18 +1001,77 @@ async def audio_train(
     audio_dir = os.path.join("audio", model_uuid)
     os.makedirs(audio_dir, exist_ok=True)
 
-    # Save audio file
+    # Save original audio file
     file_extension = os.path.splitext(audio_file.filename)[1]
-    audio_path = os.path.join(audio_dir, f"audio{file_extension}")
+    original_audio_path = os.path.join(audio_dir, f"original{file_extension}")
+    final_audio_path = os.path.join(audio_dir, f"audio{file_extension}")
 
     try:
-        with open(audio_path, "wb") as buffer:
+        # Save uploaded file
+        with open(original_audio_path, "wb") as buffer:
             shutil.copyfileobj(audio_file.file, buffer)
+
+        logger.info(f"Original audio file saved to: {original_audio_path}")
+
+        # Check and adjust audio duration
+        logger.info("检查音频文件时长...")
+        current_duration = get_audio_duration(original_audio_path)
+
+        if current_duration == 0.0:
+            raise Exception("无法获取音频文件时长，可能文件格式不支持")
+
+        logger.info(f"音频文件时长: {current_duration:.2f}秒")
+
+        # Adjust audio duration if needed
+        if not (3.0 <= current_duration <= 10.0):
+            logger.info("音频时长不在3-10秒范围内，开始调整...")
+
+            # Update model status to processing
+            update_model_status(db, model_uuid, "training",
+                                error_reason="正在调整音频时长...")
+
+            # Determine target duration
+            if current_duration < 3.0:
+                target_duration = 5.0  # Extend short audio to 5 seconds
+            else:
+                target_duration = 8.0  # Truncate long audio to 8 seconds
+
+            success = adjust_audio_duration(
+                original_audio_path, final_audio_path, target_duration)
+
+            if not success:
+                raise Exception("音频时长调整失败")
+
+            # Verify adjusted duration
+            adjusted_duration = get_audio_duration(final_audio_path)
+            logger.info(f"调整后音频时长: {adjusted_duration:.2f}秒")
+
+            if not (3.0 <= adjusted_duration <= 10.0):
+                raise Exception(f"音频调整后时长{adjusted_duration:.2f}秒仍不在有效范围内")
+        else:
+            # Duration is already in range, just copy the file
+            logger.info("音频时长在有效范围内，直接使用")
+            shutil.copy2(original_audio_path, final_audio_path)
+
+        # Clean up original file
+        if os.path.exists(original_audio_path):
+            os.remove(original_audio_path)
+
     except Exception as e:
-        logger.error(f"Error saving audio file: {str(e)}")
+        logger.error(f"Error processing audio file: {str(e)}")
+        # Clean up files on error
+        for path in [original_audio_path, final_audio_path]:
+            if os.path.exists(path):
+                try:
+                    os.remove(path)
+                except Exception:
+                    pass
+
+        update_model_status(db, model_uuid, "failed",
+                            error_reason=f"音频处理失败: {str(e)}")
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="音频文件保存失败"
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"音频处理失败: {str(e)}"
         )
 
     # Update model status to training
@@ -1095,14 +1124,33 @@ async def video_generate(
             detail="任务不存在"
         )
 
+    # Create temp directory for this task
+    temp_dir = os.path.join("temp", task_uuid)
+    os.makedirs(temp_dir, exist_ok=True)
+
+    # Save video file to temp directory
+    video_file_path = os.path.join(temp_dir, "input_video.mp4")
+    try:
+        with open(video_file_path, "wb") as buffer:
+            shutil.copyfileobj(video_file.file, buffer)
+        logger.info(f"Video file saved to: {video_file_path}")
+    except Exception as e:
+        logger.error(f"Error saving video file: {str(e)}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="视频文件保存失败"
+        )
+
     # Update task status to processing
     update_task_status(db, task_uuid, "processing")
-    # 合成视频
+
     # Start processing task in background
     asyncio.create_task(
         video_synthesizer.queue_synthesis_task(
             task_id=task_uuid,
             model_id=model_uuid,
+            video_file_path=video_file_path,
+            content=content,
             callback_url=""
         )
     )
@@ -1168,32 +1216,19 @@ async def download_video(task_uuid: str, db: Session = Depends(get_db)):
             detail="任务不存在"
         )
 
-    result_dir = os.path.join("result", task_uuid)
-    if not os.path.exists(result_dir):
+    # Video file is directly in result directory with task_uuid as filename
+    video_file_path = os.path.join("result", f"{task_uuid}.mp4")
+
+    if not os.path.exists(video_file_path):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="视频文件不存在"
         )
 
-    # Find video file
-    video_file = None
-    for file in os.listdir(result_dir):
-        if file.endswith(('.mp4', '.avi', '.mov')):
-            video_file = file
-            break
-
-    if not video_file:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="视频文件不存在"
-        )
-
-    file_path = os.path.join(result_dir, video_file)
-    file_extension = os.path.splitext(video_file)[1]
-    filename = f"{task_uuid}{file_extension}"
+    filename = f"{task_uuid}.mp4"
 
     return FileResponse(
-        path=file_path,
+        path=video_file_path,
         filename=filename,
         media_type='application/octet-stream'
     )
@@ -1304,6 +1339,7 @@ async def startup_event():
         # Create necessary directories
         os.makedirs("audio", exist_ok=True)
         os.makedirs("result", exist_ok=True)
+        os.makedirs("temp", exist_ok=True)
         os.makedirs("static", exist_ok=True)
         os.makedirs("templates", exist_ok=True)
 
