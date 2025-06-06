@@ -88,9 +88,15 @@ document.addEventListener('DOMContentLoaded', function() {
     setInterval(loadTasks, 30000);
 });
 
-async function loadTasks() {
+async function loadTasks(noCache = false) {
     try {
-        const response = await axios.get('/api/tasks?limit=1000');
+        // 构建请求URL，根据noCache参数决定是否禁用缓存
+        let url = '/api/tasks?limit=1000';
+        if (noCache) {
+            url += '&no_cache=true';
+        }
+
+        const response = await axios.get(url);
         if (response.data.code === 200) {
             allTasks = response.data.data;
             filteredTasks = [...allTasks];
@@ -267,7 +273,8 @@ async function deleteTask(taskId) {
         const response = await axios.delete(`/api/tasks/${taskId}`);
         if (response.data.code === 200) {
             showAlert('任务删除成功');
-            loadTasks();
+            // 使用 no_cache=true 参数获取最新数据
+            loadTasks(true);
         } else {
             showAlert(response.data.msg || '删除失败', 'danger');
         }

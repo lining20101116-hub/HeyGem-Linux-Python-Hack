@@ -23,7 +23,7 @@ from database import (
     User, Model, Task,
     get_user_by_username, create_user, update_user, get_models_by_user, get_all_models,
     create_model, get_tasks_by_user, get_all_tasks, get_tasks_count_by_user, get_all_tasks_count, create_task,
-    update_model_status, update_task_status
+    update_model_status, update_task_status, get_completed_models_by_user, get_all_completed_models
 )
 from auth import (
     login_user, get_current_user, get_current_admin_user, get_optional_current_user,
@@ -104,22 +104,29 @@ def get_model_audio_path(model_uuid: str) -> str:
     """
     获取模型的参考音频路径
     """
-    model_dir = os.path.join("models", model_uuid)
-    audio_path = os.path.join(model_dir, "reference.wav")
-    return audio_path
+    audio_dir = os.path.join("audio", model_uuid)
+
+    # 查找已训练的音频文件
+    if os.path.exists(audio_dir):
+        for file in os.listdir(audio_dir):
+            if file.startswith("audio."):
+                return os.path.join(audio_dir, file)
+
+    # 如果没有找到，返回默认的wav路径
+    return os.path.join(audio_dir, "audio.wav")
 
 
 def create_default_audio(model_uuid: str) -> str:
     """
     为模型创建默认参考音频
     """
-    model_dir = os.path.join("models", model_uuid)
-    os.makedirs(model_dir, exist_ok=True)
-    audio_path = os.path.join(model_dir, "reference.wav")
+    audio_dir = os.path.join("audio", model_uuid)
+    os.makedirs(audio_dir, exist_ok=True)
+    audio_path = os.path.join(audio_dir, "audio.wav")
 
     try:
-        # 创建一个简单的音频文件作为参考
-        command = f'ffmpeg -f lavfi -i "sine=frequency=440:duration=2" -ar 22050 -ac 1 "{audio_path}" -y'
+        # 创建一个简单的音频文件作为参考（5秒，符合3-10秒要求）
+        command = f'ffmpeg -f lavfi -i "sine=frequency=440:duration=5" -ar 22050 -ac 1 "{audio_path}" -y'
         result = subprocess.run(command, shell=True,
                                 capture_output=True, text=True)
 
@@ -650,26 +657,45 @@ async def get_completed_models(
     db: Session = Depends(get_db)
 ):
     """获取已完成的模型列表（用于任务创建）"""
-    if current_user.is_admin():
-        models = db.query(Model).filter(
-            Model.train_status == 'completed').all()
-    else:
-        models = db.query(Model).filter(
-            Model.user_id == current_user.id,
-            Model.train_status == 'completed'
-        ).all()
+    try:
+        if current_user.is_admin():
+            # 管理员查看所有已完成的模型，使用优化的数据库函数
+            models = get_all_completed_models(db, limit=100)
 
-    return {
-        "code": 200,
-        "data": [
-            {
-                "model_uuid": model.model_uuid,
-                "model_name": model.model_name,
-                "owner": model.owner.nickname if current_user.is_admin() else None
-            }
-            for model in models
-        ]
-    }
+            models_data = [
+                {
+                    "model_uuid": model.model_uuid,
+                    "model_name": model.model_name,
+                    "owner": model.owner.nickname if model.owner else None
+                }
+                for model in models
+            ]
+        else:
+            # 普通用户只查看自己的已完成模型，使用优化的数据库函数
+            models = get_completed_models_by_user(
+                db, current_user.id, limit=50)
+
+            models_data = [
+                {
+                    "model_uuid": model.model_uuid,
+                    "model_name": model.model_name,
+                    "owner": None
+                }
+                for model in models
+            ]
+
+        return {
+            "code": 200,
+            "data": models_data
+        }
+
+    except Exception as e:
+        logger.error(f"Error getting completed models: {str(e)}")
+        return {
+            "code": 500,
+            "data": [],
+            "msg": "获取模型列表失败"
+        }
 
 
 @app.post("/api/models")
@@ -754,6 +780,58 @@ async def delete_model(
 # Task management endpoints
 
 
+def _get_tasks_data_direct(user_id: int, is_admin: bool, skip: int, limit: int, db: Session):
+    """Direct function to get tasks data without cache"""
+    from database import get_all_tasks, get_tasks_by_user, get_all_tasks_count, get_tasks_count_by_user
+
+    if is_admin:
+        tasks = get_all_tasks(db, skip, limit)
+        total = get_all_tasks_count(db)
+        # 对于管理员，批量构建响应以避免N+1查询
+        task_data = []
+        for task in tasks:
+            task_info = {
+                "id": task.id,
+                "task_name": task.task_name,
+                "task_uuid": task.task_uuid,
+                "content": task.content,
+                "model_uuid": task.model_uuid,
+                "task_status": task.task_status,
+                "download_url": task.download_url,
+                "error_reason": task.error_reason,
+                "created_time": task.created_time.isoformat(),
+                "updated_time": task.updated_time.isoformat(),
+                "owner": task.owner.nickname if hasattr(task, 'owner') and task.owner else None
+            }
+            task_data.append(task_info)
+    else:
+        tasks = get_tasks_by_user(db, user_id, skip, limit)
+        total = get_tasks_count_by_user(db, user_id)
+        # 对于普通用户，不需要owner信息，简化响应
+        task_data = [
+            {
+                "id": task.id,
+                "task_name": task.task_name,
+                "task_uuid": task.task_uuid,
+                "content": task.content,
+                "model_uuid": task.model_uuid,
+                "task_status": task.task_status,
+                "download_url": task.download_url,
+                "error_reason": task.error_reason,
+                "created_time": task.created_time.isoformat(),
+                "updated_time": task.updated_time.isoformat()
+            }
+            for task in tasks
+        ]
+
+    return {
+        "tasks": task_data,
+        "total": total,
+        "skip": skip,
+        "limit": limit
+    }
+
+
 @simple_cache(ttl=30)  # 增加缓存时间到30秒
 def _get_tasks_data(user_id: int, is_admin: bool, skip: int, limit: int, cache_key: str):
     """Internal cached function to get tasks data"""
@@ -816,21 +894,32 @@ def _get_tasks_data(user_id: int, is_admin: bool, skip: int, limit: int, cache_k
 async def get_tasks(
     skip: int = 0,
     limit: int = 50,  # 增加默认限制，减少分页请求
+    no_cache: bool = False,  # 添加禁用缓存参数
     current_user: User = Depends(require_login),
     db: Session = Depends(get_db)
 ):
     """获取任务列表"""
-    # 优化缓存键，包含用户ID和分页信息
-    cache_key = f"tasks_{current_user.id}_{current_user.is_admin()}_{skip}_{limit}"
-    db_session_id = str(int(time.time() // 30))  # 增加缓存时间到30秒
+    if no_cache:
+        # 直接查询数据库，不使用缓存
+        result = _get_tasks_data_direct(
+            current_user.id,
+            current_user.is_admin(),
+            skip,
+            limit,
+            db
+        )
+    else:
+        # 使用缓存
+        cache_key = f"tasks_{current_user.id}_{current_user.is_admin()}_{skip}_{limit}"
+        db_session_id = str(int(time.time() // 30))  # 增加缓存时间到30秒
 
-    result = _get_tasks_data(
-        current_user.id,
-        current_user.is_admin(),
-        skip,
-        limit,
-        f"{cache_key}_{db_session_id}"
-    )
+        result = _get_tasks_data(
+            current_user.id,
+            current_user.is_admin(),
+            skip,
+            limit,
+            f"{cache_key}_{db_session_id}"
+        )
 
     return {
         "code": 200,
@@ -1338,6 +1427,7 @@ async def startup_event():
 
         # Create necessary directories
         os.makedirs("audio", exist_ok=True)
+        os.makedirs("models", exist_ok=True)
         os.makedirs("result", exist_ok=True)
         os.makedirs("temp", exist_ok=True)
         os.makedirs("static", exist_ok=True)
