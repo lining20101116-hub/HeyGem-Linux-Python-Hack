@@ -24,6 +24,7 @@ from database import (
     get_user_by_username, create_user, update_user, get_models_by_user, get_all_models,
     create_model, get_tasks_by_user, get_all_tasks, get_tasks_count_by_user, get_all_tasks_count, create_task,
     update_model_status, update_task_status, get_completed_models_by_user, get_all_completed_models
+    update_model_status, update_task_status, get_completed_models_by_user, get_all_completed_models
 )
 from auth import (
     login_user, get_current_user, get_current_admin_user, get_optional_current_user,
@@ -124,6 +125,16 @@ def get_model_audio_path(model_uuid: str) -> str:
 
     # 如果没有找到，返回默认的wav路径
     return os.path.join(audio_dir, "audio.wav")
+    audio_dir = os.path.join("audio", model_uuid)
+
+    # 查找已训练的音频文件
+    if os.path.exists(audio_dir):
+        for file in os.listdir(audio_dir):
+            if file.startswith("audio."):
+                return os.path.join(audio_dir, file)
+
+    # 如果没有找到，返回默认的wav路径
+    return os.path.join(audio_dir, "audio.wav")
 
 
 def create_default_audio(model_uuid: str) -> str:
@@ -133,8 +144,13 @@ def create_default_audio(model_uuid: str) -> str:
     audio_dir = os.path.join("audio", model_uuid)
     os.makedirs(audio_dir, exist_ok=True)
     audio_path = os.path.join(audio_dir, "audio.wav")
+    audio_dir = os.path.join("audio", model_uuid)
+    os.makedirs(audio_dir, exist_ok=True)
+    audio_path = os.path.join(audio_dir, "audio.wav")
 
     try:
+        # 创建一个简单的音频文件作为参考（5秒，符合3-10秒要求）
+        command = f'ffmpeg -f lavfi -i "sine=frequency=440:duration=5" -ar 22050 -ac 1 "{audio_path}" -y'
         # 创建一个简单的音频文件作为参考（5秒，符合3-10秒要求）
         command = f'ffmpeg -f lavfi -i "sine=frequency=440:duration=5" -ar 22050 -ac 1 "{audio_path}" -y'
         result = subprocess.run(command, shell=True,
@@ -706,6 +722,45 @@ async def get_completed_models(
             "data": [],
             "msg": "获取模型列表失败"
         }
+    try:
+        if current_user.is_admin():
+            # 管理员查看所有已完成的模型，使用优化的数据库函数
+            models = get_all_completed_models(db, limit=100)
+
+            models_data = [
+                {
+                    "model_uuid": model.model_uuid,
+                    "model_name": model.model_name,
+                    "owner": model.owner.nickname if model.owner else None
+                }
+                for model in models
+            ]
+        else:
+            # 普通用户只查看自己的已完成模型，使用优化的数据库函数
+            models = get_completed_models_by_user(
+                db, current_user.id, limit=50)
+
+            models_data = [
+                {
+                    "model_uuid": model.model_uuid,
+                    "model_name": model.model_name,
+                    "owner": None
+                }
+                for model in models
+            ]
+
+        return {
+            "code": 200,
+            "data": models_data
+        }
+
+    except Exception as e:
+        logger.error(f"Error getting completed models: {str(e)}")
+        return {
+            "code": 500,
+            "data": [],
+            "msg": "获取模型列表失败"
+        }
 
 
 @app.post("/api/models")
@@ -858,10 +913,24 @@ async def get_tasks(
     skip: int = 0,
     limit: int = 50,  # 增加默认限制，减少分页请求
     no_cache: bool = False,  # 添加禁用缓存参数
+    no_cache: bool = False,  # 添加禁用缓存参数
     current_user: User = Depends(require_login),
     db: Session = Depends(get_db_with_pool)
 ):
     """获取任务列表"""
+    if no_cache:
+        # 直接查询数据库，不使用缓存
+        result = _get_tasks_data_direct(
+            current_user.id,
+            current_user.is_admin(),
+            skip,
+            limit,
+            db
+        )
+    else:
+        # 使用缓存
+        cache_key = f"tasks_{current_user.id}_{current_user.is_admin()}_{skip}_{limit}"
+        db_session_id = str(int(time.time() // 30))  # 增加缓存时间到30秒
     if no_cache:
         # 直接查询数据库，不使用缓存
         result = _get_tasks_data_direct(
@@ -1390,6 +1459,7 @@ async def startup_event():
 
         # Create necessary directories
         os.makedirs("audio", exist_ok=True)
+        os.makedirs("models", exist_ok=True)
         os.makedirs("models", exist_ok=True)
         os.makedirs("result", exist_ok=True)
         os.makedirs("temp", exist_ok=True)
