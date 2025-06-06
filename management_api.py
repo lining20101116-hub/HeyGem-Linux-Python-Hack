@@ -5,7 +5,8 @@ import shutil
 import functools
 import json
 import traceback
-from datetime import datetime, timedelta
+import asyncio
+from datetime import datetime
 from typing import Optional, List, Dict, Any
 from fastapi import FastAPI, Depends, HTTPException, status, Request, Response, Form, File, UploadFile
 from fastapi.responses import JSONResponse, FileResponse, RedirectResponse
@@ -63,6 +64,7 @@ _cache = {}
 _cache_timestamps = {}
 CACHE_TTL = 30  # 30 seconds cache TTL
 
+
 def simple_cache(ttl=CACHE_TTL):
     """Simple in-memory cache decorator"""
     def decorator(func):
@@ -75,7 +77,7 @@ def simple_cache(ttl=CACHE_TTL):
             # Check if cached result exists and is still valid
             if (cache_key in _cache and
                 cache_key in _cache_timestamps and
-                current_time - _cache_timestamps[cache_key] < ttl):
+                    current_time - _cache_timestamps[cache_key] < ttl):
                 return _cache[cache_key]
 
             # Execute function and cache result
@@ -86,7 +88,7 @@ def simple_cache(ttl=CACHE_TTL):
             # Clean old cache entries (simple cleanup)
             if len(_cache) > 100:  # Limit cache size
                 old_keys = [k for k, t in _cache_timestamps.items()
-                           if current_time - t > ttl * 2]
+                            if current_time - t > ttl * 2]
                 for k in old_keys:
                     _cache.pop(k, None)
                     _cache_timestamps.pop(k, None)
@@ -96,6 +98,8 @@ def simple_cache(ttl=CACHE_TTL):
     return decorator
 
 # Video synthesis functions
+
+
 async def process_video_synthesis(model_uuid: str, task_uuid: str, content: str, video_file: UploadFile, db: Session):
     """
     Process video synthesis using the model and input video
@@ -143,10 +147,12 @@ async def process_video_synthesis(model_uuid: str, task_uuid: str, content: str,
         cleanup_temp_files(temp_dir)
 
     except Exception as e:
-        logger.error(f"Error in video synthesis for task {task_uuid}: {str(e)}")
+        logger.error(
+            f"Error in video synthesis for task {task_uuid}: {str(e)}")
         # Clean up on error
         cleanup_temp_files(temp_dir)
         raise
+
 
 async def generate_audio_from_text(text: str, task_uuid: str, temp_dir: str, model_uuid: str) -> str:
     """
@@ -179,7 +185,8 @@ async def generate_audio_from_text(text: str, task_uuid: str, temp_dir: str, mod
             "batch_size": 1,
             "media_type": "wav"
         }
-        logger.info(f"API 请求参数: {json.dumps(params, ensure_ascii=False, indent=2)}")
+        logger.info(
+            f"API 请求参数: {json.dumps(params, ensure_ascii=False, indent=2)}")
 
         logger.info("发送 API 请求...")
         import requests
@@ -215,6 +222,7 @@ async def generate_audio_from_text(text: str, task_uuid: str, temp_dir: str, mod
         # 如果出错，使用备用方案
         return await generate_fallback_audio(text, task_uuid, temp_dir)
 
+
 def get_model_audio_path(model_uuid: str) -> str:
     """
     获取模型的参考音频路径
@@ -222,6 +230,7 @@ def get_model_audio_path(model_uuid: str) -> str:
     model_dir = os.path.join("models", model_uuid)
     audio_path = os.path.join(model_dir, "reference.wav")
     return audio_path
+
 
 def create_default_audio(model_uuid: str) -> str:
     """
@@ -234,7 +243,8 @@ def create_default_audio(model_uuid: str) -> str:
     try:
         # 创建一个简单的音频文件作为参考
         command = f'ffmpeg -f lavfi -i "sine=frequency=440:duration=2" -ar 22050 -ac 1 "{audio_path}" -y'
-        result = subprocess.run(command, shell=True, capture_output=True, text=True)
+        result = subprocess.run(command, shell=True,
+                                capture_output=True, text=True)
 
         if result.returncode == 0:
             logger.info(f"Created default reference audio: {audio_path}")
@@ -246,6 +256,7 @@ def create_default_audio(model_uuid: str) -> str:
 
     return audio_path
 
+
 async def generate_fallback_audio(text: str, task_uuid: str, temp_dir: str) -> str:
     """
     备用音频生成方案（当GPT-SoVITS不可用时）
@@ -255,7 +266,8 @@ async def generate_fallback_audio(text: str, task_uuid: str, temp_dir: str) -> s
     try:
         # 创建一个简单的音频文件（3秒静音）
         command = f'ffmpeg -f lavfi -i "anullsrc=channel_layout=stereo:sample_rate=22050" -t 3 -c:a pcm_s16le "{audio_path}" -y'
-        result = subprocess.run(command, shell=True, capture_output=True, text=True)
+        result = subprocess.run(command, shell=True,
+                                capture_output=True, text=True)
 
         if result.returncode != 0:
             raise Exception(f"备用音频生成失败: {result.stderr}")
@@ -266,6 +278,7 @@ async def generate_fallback_audio(text: str, task_uuid: str, temp_dir: str) -> s
     except Exception as e:
         logger.error(f"Error generating fallback audio: {str(e)}")
         raise
+
 
 def get_model_video_path(model_uuid: str) -> str:
     """
@@ -283,6 +296,7 @@ def get_model_video_path(model_uuid: str) -> str:
 
     return model_video_path
 
+
 def create_sample_video(output_path: str):
     """
     Create a sample video for testing
@@ -290,7 +304,8 @@ def create_sample_video(output_path: str):
     try:
         # 创建一个简单的测试视频（3秒，640x480，红色背景）
         command = f'ffmpeg -f lavfi -i "color=red:size=640x480:duration=3:rate=25" -c:v libx264 -pix_fmt yuv420p "{output_path}"'
-        result = subprocess.run(command, shell=True, capture_output=True, text=True)
+        result = subprocess.run(command, shell=True,
+                                capture_output=True, text=True)
 
         if result.returncode == 0:
             logger.info(f"Created sample video: {output_path}")
@@ -300,8 +315,9 @@ def create_sample_video(output_path: str):
     except Exception as e:
         logger.error(f"Error creating sample video: {str(e)}")
 
+
 async def synthesize_video_with_audio(audio_path: str, reference_video_path: str,
-                                    input_video_path: str, output_path: str, task_uuid: str) -> bool:
+                                      input_video_path: str, output_path: str, task_uuid: str) -> bool:
     """
     Synthesize video by combining audio with reference video
     参考 video_synthesis.py 中的 write_video 函数逻辑
@@ -329,7 +345,8 @@ async def synthesize_video_with_audio(audio_path: str, reference_video_path: str
         command = f'ffmpeg -loglevel warning -y -threads 0 -i "{audio_path}" -i "{temp_video_path}" -c:a aac -c:v libx264 -preset fast -crf 18 -movflags +faststart "{output_path}"'
 
         logger.info(f"Running FFmpeg command: {command}")
-        result = subprocess.run(command, shell=True, capture_output=True, text=True)
+        result = subprocess.run(command, shell=True,
+                                capture_output=True, text=True)
 
         if result.returncode == 0:
             logger.info(f"Successfully synthesized video: {output_path}")
@@ -344,6 +361,7 @@ async def synthesize_video_with_audio(audio_path: str, reference_video_path: str
     except Exception as e:
         logger.error(f"Error in video synthesis: {str(e)}")
         return False
+
 
 async def process_video_synthesis_async(model_uuid: str, task_uuid: str, content: str, video_file):
     """
@@ -383,6 +401,7 @@ async def process_video_synthesis_async(model_uuid: str, task_uuid: str, content
     finally:
         db.close()
 
+
 def cleanup_temp_files(temp_dir: str):
     """
     Clean up temporary files
@@ -395,9 +414,12 @@ def cleanup_temp_files(temp_dir: str):
         logger.error(f"Error cleaning up temp files: {str(e)}")
 
 # Pydantic models for API
+
+
 class LoginRequest(BaseModel):
     username: str
     password: str
+
 
 class UserCreateRequest(BaseModel):
     username: str
@@ -406,21 +428,26 @@ class UserCreateRequest(BaseModel):
     user_type: str = "user"
     expire_days: int = 30
 
+
 class UserUpdateRequest(BaseModel):
     nickname: Optional[str] = None
     password: Optional[str] = None
     expire_time: Optional[str] = None  # ISO format datetime string
 
+
 class ModelCreateRequest(BaseModel):
     model_name: str
+
 
 class TaskCreateRequest(BaseModel):
     task_name: str
     content: Optional[str] = None
     model_uuid: Optional[str] = None
 
+
 class AudioTrainRequest(BaseModel):
     model_uuid: str
+
 
 class VideoGenerateRequest(BaseModel):
     model_uuid: str
@@ -428,6 +455,8 @@ class VideoGenerateRequest(BaseModel):
     content: str
 
 # Response models
+
+
 class StandardResponse(BaseModel):
     code: int
     msg: str
@@ -436,6 +465,8 @@ class StandardResponse(BaseModel):
     task_id: Optional[str] = None
 
 # Authentication endpoints
+
+
 @app.post("/api/login")
 async def login(request: LoginRequest, response: Response, db: Session = Depends(get_db)):
     """用户登录"""
@@ -445,7 +476,7 @@ async def login(request: LoginRequest, response: Response, db: Session = Depends
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="用户名或密码错误"
         )
-    
+
     # Set cookie
     response.set_cookie(
         key="access_token",
@@ -455,13 +486,14 @@ async def login(request: LoginRequest, response: Response, db: Session = Depends
         secure=False,  # Set to True in production with HTTPS
         samesite="lax"
     )
-    
+
     return {
         "code": 200,
         "msg": "登录成功",
         "user_type": user.user_type,
         "nickname": user.nickname
     }
+
 
 @app.post("/api/logout")
 async def logout(response: Response):
@@ -470,6 +502,8 @@ async def logout(response: Response):
     return {"code": 200, "msg": "登出成功"}
 
 # User management endpoints
+
+
 @app.get("/api/users")
 async def get_users(
     skip: int = 0,
@@ -495,6 +529,7 @@ async def get_users(
         ]
     }
 
+
 @app.post("/api/users")
 async def create_user_api(
     request: UserCreateRequest,
@@ -509,12 +544,12 @@ async def create_user_api(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="用户名已存在"
         )
-    
+
     user = create_user(
         db, request.username, request.nickname, request.password,
         request.user_type, request.expire_days
     )
-    
+
     return {
         "code": 200,
         "msg": "用户创建成功",
@@ -525,6 +560,7 @@ async def create_user_api(
             "user_type": user.user_type
         }
     }
+
 
 @app.put("/api/users/{user_id}")
 async def update_user_api(
@@ -547,7 +583,8 @@ async def update_user_api(
     expire_time = None
     if request.expire_time:
         try:
-            expire_time = datetime.fromisoformat(request.expire_time.replace('Z', '+00:00'))
+            expire_time = datetime.fromisoformat(
+                request.expire_time.replace('Z', '+00:00'))
         except ValueError:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -576,6 +613,7 @@ async def update_user_api(
         }
     }
 
+
 @app.delete("/api/users/{user_id}")
 async def delete_user(
     user_id: int,
@@ -602,6 +640,8 @@ async def delete_user(
     return {"code": 200, "msg": "用户删除成功"}
 
 # Model management endpoints
+
+
 @app.get("/api/models")
 async def get_models(
     skip: int = 0,
@@ -614,7 +654,7 @@ async def get_models(
         models = get_all_models(db, skip, limit)
     else:
         models = get_models_by_user(db, current_user.id, skip, limit)
-    
+
     return {
         "code": 200,
         "data": [
@@ -633,6 +673,7 @@ async def get_models(
         ]
     }
 
+
 @app.get("/api/models/completed")
 async def get_completed_models(
     current_user: User = Depends(require_login),
@@ -640,7 +681,8 @@ async def get_completed_models(
 ):
     """获取已完成的模型列表（用于任务创建）"""
     if current_user.is_admin():
-        models = db.query(Model).filter(Model.train_status == 'completed').all()
+        models = db.query(Model).filter(
+            Model.train_status == 'completed').all()
     else:
         models = db.query(Model).filter(
             Model.user_id == current_user.id,
@@ -658,6 +700,7 @@ async def get_completed_models(
             for model in models
         ]
     }
+
 
 @app.post("/api/models")
 async def create_model_api(
@@ -679,6 +722,7 @@ async def create_model_api(
         }
     }
 
+
 @app.put("/api/models/{model_id}")
 async def update_model(
     model_id: int,
@@ -693,18 +737,19 @@ async def update_model(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="模型不存在"
         )
-    
+
     if not check_model_permission(current_user, model.user_id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="无权限操作此模型"
         )
-    
+
     model.model_name = request.model_name
     model.updated_time = datetime.now()
     db.commit()
-    
+
     return {"code": 200, "msg": "模型更新成功"}
+
 
 @app.delete("/api/models/{model_id}")
 async def delete_model(
@@ -719,24 +764,26 @@ async def delete_model(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="模型不存在"
         )
-    
+
     if not check_model_permission(current_user, model.user_id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="无权限操作此模型"
         )
-    
+
     # Delete model files
     model_dir = os.path.join("audio", model.model_uuid)
     if os.path.exists(model_dir):
         shutil.rmtree(model_dir)
-    
+
     db.delete(model)
     db.commit()
-    
+
     return {"code": 200, "msg": "模型删除成功"}
 
 # Task management endpoints
+
+
 @simple_cache(ttl=30)  # 增加缓存时间到30秒
 def _get_tasks_data(user_id: int, is_admin: bool, skip: int, limit: int, cache_key: str):
     """Internal cached function to get tasks data"""
@@ -794,6 +841,7 @@ def _get_tasks_data(user_id: int, is_admin: bool, skip: int, limit: int, cache_k
     finally:
         db.close()
 
+
 @app.get("/api/tasks")
 async def get_tasks(
     skip: int = 0,
@@ -825,6 +873,7 @@ async def get_tasks(
         }
     }
 
+
 @app.post("/api/tasks")
 async def create_task_api(
     request: TaskCreateRequest,
@@ -834,7 +883,8 @@ async def create_task_api(
     """创建任务"""
     # Validate model if provided
     if request.model_uuid:
-        model = db.query(Model).filter(Model.model_uuid == request.model_uuid).first()
+        model = db.query(Model).filter(
+            Model.model_uuid == request.model_uuid).first()
         if not model:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -855,7 +905,8 @@ async def create_task_api(
                 detail="只能选择训练完成的模型"
             )
 
-    task = create_task(db, current_user.id, request.task_name, request.content, request.model_uuid)
+    task = create_task(db, current_user.id, request.task_name,
+                       request.content, request.model_uuid)
 
     return {
         "code": 200,
@@ -868,6 +919,7 @@ async def create_task_api(
             "model_uuid": task.model_uuid
         }
     }
+
 
 @app.put("/api/tasks/{task_id}")
 async def update_task(
@@ -897,6 +949,7 @@ async def update_task(
     db.commit()
 
     return {"code": 200, "msg": "任务更新成功"}
+
 
 @app.delete("/api/tasks/{task_id}")
 async def delete_task(
@@ -928,6 +981,7 @@ async def delete_task(
 
     return {"code": 200, "msg": "任务删除成功"}
 
+
 @app.get("/api/tasks/count")
 async def get_tasks_count(
     current_user: User = Depends(require_login),
@@ -954,6 +1008,8 @@ async def get_tasks_count(
         }
 
 # Training and generation endpoints
+
+
 @app.post("/audio_train", response_model=StandardResponse)
 async def audio_train(
     model_uuid: str = Form(...),
@@ -1011,6 +1067,7 @@ async def audio_train(
         model_id=model_uuid
     )
 
+
 @app.post("/video_gene", response_model=StandardResponse)
 async def video_generate(
     model_uuid: str = Form(...),
@@ -1040,32 +1097,15 @@ async def video_generate(
 
     # Update task status to processing
     update_task_status(db, task_uuid, "processing")
-
-    # 启动异步视频合成任务
-    import asyncio
-    import threading
-
-    def run_synthesis_in_thread():
-        """在独立线程中运行视频合成"""
-        try:
-            # 创建新的事件循环
-            loop = asyncio.new_event_loop()
-            asyncio.set_event_loop(loop)
-
-            # 运行合成任务
-            loop.run_until_complete(process_video_synthesis_async(model_uuid, task_uuid, content, video_file))
-
-        except Exception as e:
-            logger.error(f"Synthesis thread error: {str(e)}")
-        finally:
-            loop.close()
-
-    # 在后台线程中启动合成任务
-    synthesis_thread = threading.Thread(target=run_synthesis_in_thread)
-    synthesis_thread.daemon = True
-    synthesis_thread.start()
-
-    logger.info(f"Video synthesis task {task_uuid} started in background")
+    # 合成视频
+    # Start processing task in background
+    asyncio.create_task(
+        video_synthesizer.queue_synthesis_task(
+            task_id=task_uuid,
+            model_id=model_uuid,
+            callback_url=""
+        )
+    )
 
     return StandardResponse(
         code=200,
@@ -1075,6 +1115,8 @@ async def video_generate(
     )
 
 # Download endpoints
+
+
 @app.get("/models/{model_uuid}")
 async def download_model(model_uuid: str, db: Session = Depends(get_db)):
     """模型下载接口"""
@@ -1114,6 +1156,7 @@ async def download_model(model_uuid: str, db: Session = Depends(get_db)):
         filename=filename,
         media_type='application/octet-stream'
     )
+
 
 @app.get("/video/{task_uuid}")
 async def download_video(task_uuid: str, db: Session = Depends(get_db)):
@@ -1156,6 +1199,8 @@ async def download_video(task_uuid: str, db: Session = Depends(get_db)):
     )
 
 # Web page routes
+
+
 @app.get("/")
 async def index(request: Request, current_user: Optional[User] = Depends(get_optional_current_user)):
     """首页"""
@@ -1166,15 +1211,18 @@ async def index(request: Request, current_user: Optional[User] = Depends(get_opt
             return RedirectResponse(url="/user/dashboard")
     return RedirectResponse(url="/login")
 
+
 @app.get("/login")
 async def login_page(request: Request):
     """登录页面"""
     return templates.TemplateResponse("login.html", {"request": request})
 
+
 @app.get("/admin/login")
 async def admin_login_page(request: Request):
     """管理员登录页面"""
     return templates.TemplateResponse("admin_login.html", {"request": request})
+
 
 @app.get("/admin/dashboard")
 async def admin_dashboard(request: Request, current_user: User = Depends(require_admin)):
@@ -1184,6 +1232,7 @@ async def admin_dashboard(request: Request, current_user: User = Depends(require
         "user": current_user
     })
 
+
 @app.get("/admin/users")
 async def admin_users_page(request: Request, current_user: User = Depends(require_admin)):
     """用户管理页面"""
@@ -1191,6 +1240,7 @@ async def admin_users_page(request: Request, current_user: User = Depends(requir
         "request": request,
         "user": current_user
     })
+
 
 @app.get("/admin/models")
 async def admin_models_page(request: Request, current_user: User = Depends(require_admin)):
@@ -1200,6 +1250,7 @@ async def admin_models_page(request: Request, current_user: User = Depends(requi
         "user": current_user
     })
 
+
 @app.get("/admin/tasks")
 async def admin_tasks_page(request: Request, current_user: User = Depends(require_admin)):
     """任务管理页面（管理员）"""
@@ -1207,6 +1258,7 @@ async def admin_tasks_page(request: Request, current_user: User = Depends(requir
         "request": request,
         "user": current_user
     })
+
 
 @app.get("/user/dashboard")
 async def user_dashboard(request: Request, current_user: User = Depends(require_login)):
@@ -1216,6 +1268,7 @@ async def user_dashboard(request: Request, current_user: User = Depends(require_
         "user": current_user
     })
 
+
 @app.get("/user/models")
 async def user_models_page(request: Request, current_user: User = Depends(require_login)):
     """模型管理页面（用户）"""
@@ -1223,6 +1276,7 @@ async def user_models_page(request: Request, current_user: User = Depends(requir
         "request": request,
         "user": current_user
     })
+
 
 @app.get("/user/tasks")
 async def user_tasks_page(request: Request, current_user: User = Depends(require_login)):
@@ -1233,8 +1287,10 @@ async def user_tasks_page(request: Request, current_user: User = Depends(require
     })
 
 video_synthesizer = None
-start_time =None
+start_time = None
 # Startup event
+
+
 @app.on_event("startup")
 async def startup_event():
     """应用启动事件"""
@@ -1258,7 +1314,8 @@ async def startup_event():
 
     global video_synthesizer
     global start_time
-    redis_client = redis.Redis(host='localhost', port=6379, db=0, decode_responses=True)
+    redis_client = redis.Redis(
+        host='localhost', port=6379, db=0, decode_responses=True)
     lock_key = "video_synthesizer_start_lock"
     lock_timeout = 10  # 秒
     while True:
@@ -1268,9 +1325,10 @@ async def startup_event():
             try:
                 video_synthesizer = VideoSynthesizer()
                 start_time = int(time.time())
-                logger.info(f"Video synthesizer started successfully at {start_time}")
+                logger.info(
+                    f"Video synthesizer started successfully at {start_time}")
             finally:
-            # 启动完毕后主动释放锁（防止异常导致锁遗留）
+                # 启动完毕后主动释放锁（防止异常导致锁遗留）
                 redis_client.delete(lock_key)
             break
         else:
@@ -1278,8 +1336,6 @@ async def startup_event():
             wait_time = 2 + int(time.time()) % 4  # 2~5秒
             print(f"等待GPU资源，{wait_time}秒后重试")
             time.sleep(wait_time)
-
-    
 
 
 if __name__ == "__main__":
