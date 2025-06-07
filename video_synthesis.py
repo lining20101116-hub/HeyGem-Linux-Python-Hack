@@ -8,6 +8,7 @@ import requests
 import random
 import cv2
 import subprocess
+import traceback
 from typing import Optional, Tuple
 import threading
 import queue
@@ -297,11 +298,17 @@ class VideoSynthesizer:
         self, audio_file, video_file, watermark=False, digital_auth=False, task_id=None
     ):
         code = task_id
-        temp_dir = os.path.join(GlobalConfig.instance().temp_dir, code)
-        result_dir = GlobalConfig.instance().result_dir
+        # 使用与 queue_synthesis_task 一致的目录结构
+        temp_dir = os.path.join(TEMP_DIR, code)
+        result_dir = "result"
         os.makedirs(temp_dir, exist_ok=True)
+        os.makedirs(result_dir, exist_ok=True)
 
         try:
+            logger.info(f"开始处理视频合成，任务ID: {code}")
+            logger.info(f"音频文件: {audio_file}")
+            logger.info(f"视频文件: {video_file}")
+            logger.info(f"临时目录: {temp_dir}")
 
             cap = cv2.VideoCapture(video_file)
             width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
@@ -309,15 +316,35 @@ class VideoSynthesizer:
             fps = 25
             cap.release()
 
+            # 设置任务字典，用于 write_video 方法
             self.task.task_dic[code] = f"{result_dir}/{code}"
+
+            # 调用核心的视频合成逻辑
+            logger.info(f"调用 self.task.work() 开始视频合成...")
             self.task.work(audio_file, video_file, code, 0, 0, 0, 0)
+
             logger.info(f"{code} 任务处理返回结果{self.task.task_dic[code]}")
-            msg = self.task.task_dic[code][3]
+
+            # 检查处理结果
+            if isinstance(self.task.task_dic[code], list) and len(self.task.task_dic[code]) > 3:
+                msg = self.task.task_dic[code][3]
+            else:
+                msg = "处理完成"
 
             output_video_path = f"result/{code}.mp4"
-            return output_video_path, msg
+
+            # 验证输出文件是否存在
+            if os.path.exists(output_video_path):
+                logger.info(f"视频合成成功，输出文件: {output_video_path}")
+                return output_video_path, msg
+            else:
+                error_msg = f"视频合成失败，输出文件不存在: {output_video_path}"
+                logger.error(error_msg)
+                return None, error_msg
+
         except Exception as e:
             logger.error(f"处理视频时发生错误: {e}")
+            logger.error(f"错误详情: {traceback.format_exc()}")
             return None, str(e)  # 出错时也返回两个值，msg 是异常信息
 
     def start_worker_threads(self):
@@ -470,33 +497,6 @@ class VideoSynthesizer:
             logger.error(f"Error synthesizing video: {str(e)}")
             return False
 
-    def upload_to_oss(self, local_file_path: str, task_id: str, is_video: bool = True) -> Tuple[bool, Optional[str]]:
-        """
-        Upload a file to Aliyun OSS.
-
-        Args:
-            local_file_path: Path to the local file
-            task_id: Task ID to use in the file name
-            is_video: Whether the file is a video (True) or image (False)
-
-        Returns:
-            Tuple of (success, url)
-        """
-        try:
-            if is_video:
-                # For videos, use the video upload method
-                success, url = oss_manager.upload_video(
-                    local_file_path, task_id)
-                return success, url
-            else:
-                # For images, use the existing upload_file method
-                success, url = oss_manager.upload_file(
-                    local_file_path, task_id)
-                return success, url
-        except Exception as e:
-            logger.error(f"Error uploading file to OSS: {str(e)}")
-            return False, None
-
     async def queue_synthesis_task(self, task_id: str, model_id: str, video_file_path: str, content: str, callback_url: Optional[str] = None) -> None:
         """
         Queue a video synthesis task.
@@ -536,7 +536,7 @@ class VideoSynthesizer:
 
     def process_synthesis_task(self, task_id: str, audio_path: str, video_file_path: str, model_id: str, callback_url: Optional[str] = None) -> None:
         """
-        Process a video synthesis task.
+        Process a video synthesis task using self.task.work() method.
 
         Args:
             task_id: Task ID
@@ -546,28 +546,36 @@ class VideoSynthesizer:
             callback_url: Optional callback URL
         """
         try:
-            # Create result directory
-            result_dir = "result"
-            os.makedirs(result_dir, exist_ok=True)
+            logger.info(f"开始处理视频合成任务: {task_id}")
+            logger.info(f"音频文件: {audio_path}")
+            logger.info(f"视频文件: {video_file_path}")
 
-            # Output video path
-            output_video_path = os.path.join(result_dir, f"{task_id}.mp4")
+            # 使用 process_video 方法，它内部调用 self.task.work()
+            output_video_path, msg = self.process_video(
+                audio_file=audio_path,
+                video_file=video_file_path,
+                watermark=False,
+                digital_auth=False,
+                task_id=task_id
+            )
 
-            # Combine audio and video using ffmpeg
-            success = self.synthesize_video(
-                audio_path, video_file_path, output_video_path)
+            if output_video_path is None:
+                # 处理失败
+                error_msg = f"视频合成失败: {msg}"
+                logger.error(error_msg)
 
-            if not success:
-                logger.error(f"Video synthesis failed for task {task_id}")
                 # Update task status in database
                 from database import get_db, update_task_status
                 db = next(get_db())
                 try:
                     update_task_status(db, task_id, "failed",
-                                       error_reason="视频合成失败")
+                                       error_reason=error_msg)
                 finally:
                     db.close()
                 return
+
+            # 处理成功
+            logger.info(f"视频合成成功: {output_video_path}")
 
             # Update task status to completed with download URL
             download_url = f"/video/{task_id}"
