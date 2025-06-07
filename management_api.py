@@ -926,27 +926,16 @@ async def get_tasks(
     db: Session = Depends(get_db_with_pool)
 ):
     """获取任务列表"""
-    if no_cache:
-        # 直接查询数据库，不使用缓存
-        result = _get_tasks_data_direct(
-            current_user.id,
-            current_user.is_admin(),
-            skip,
-            limit,
-            db
-        )
-    else:
-        # 使用缓存
-        cache_key = f"tasks_{current_user.id}_{current_user.is_admin()}_{skip}_{limit}"
-        db_session_id = str(int(time.time() // 30))  # 增加缓存时间到30秒
-
-        result = _get_tasks_data_cached(
-            current_user.id,
-            current_user.is_admin(),
-            skip,
-            limit,
-            f"{cache_key}_{db_session_id}"
-        )
+    
+    # 直接查询数据库，不使用缓存
+    result = _get_tasks_data_direct(
+        current_user.id,
+        current_user.is_admin(),
+        skip,
+        limit,
+        db
+    )
+    
 
     return {
         "code": 200,
