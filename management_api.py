@@ -6,6 +6,7 @@ import functools
 import json
 import traceback
 import asyncio
+import requests
 from datetime import datetime
 from typing import Optional, List, Dict, Any
 from contextlib import asynccontextmanager
@@ -172,45 +173,115 @@ def simple_cache(ttl=CACHE_TTL):
 # Video synthesis functions
 
 
-def get_model_audio_path(model_uuid: str) -> str:
+# Video synthesis functions
+
+
+async def generate_audio_from_text(content: str, task_id: str, task_dir: str, model_id: str) -> str:
     """
-    获取模型的参考音频路径
+    使用 GPT-SoVITS API 生成音频
+
+    Args:
+        content: 要生成音频的文本内容
+        task_id: 任务ID
+        task_dir: 任务目录路径 (temp/[task_id])
+        model_id: 模型ID，用于获取参考音频
+
+    Returns:
+        str: 生成的音频文件路径
+
+    Raises:
+        Exception: 当参考音频文件不存在时抛出异常
     """
-    audio_dir = os.path.join("audio", model_uuid)
-
-    # 查找已训练的音频文件
-    if os.path.exists(audio_dir):
-        for file in os.listdir(audio_dir):
-            if file.startswith("audio."):
-                return os.path.join(audio_dir, file)
-
-    # 如果没有找到，返回默认的wav路径
-    return os.path.join(audio_dir, "audio.wav")
-
-
-def create_default_audio(model_uuid: str) -> str:
-    """
-    为模型创建默认参考音频
-    """
-    audio_dir = os.path.join("audio", model_uuid)
-    os.makedirs(audio_dir, exist_ok=True)
-    audio_path = os.path.join(audio_dir, "audio.wav")
-
     try:
-        # 创建一个简单的音频文件作为参考（5秒，符合3-10秒要求）
-        command = f'ffmpeg -f lavfi -i "sine=frequency=440:duration=5" -ar 22050 -ac 1 "{audio_path}" -y'
-        result = subprocess.run(command, shell=True,
-                                capture_output=True, text=True)
+        logger.info(f"开始调用 GPT-SoVITS API 生成音频...")
+        logger.info(f"输入文本: {content}")
+        logger.info(f"任务ID: {task_id}")
+        logger.info(f"任务目录: {task_dir}")
+        logger.info(f"模型ID: {model_id}")
 
-        if result.returncode == 0:
-            logger.info(f"Created default reference audio: {audio_path}")
+        # 获取模型的参考音频路径 - 与训练时保持一致的路径
+        audio_dir = os.path.join("audio", model_id)
+        ref_audio_path = None
+
+        # 查找已训练的音频文件（与 audio_train 方法保持一致）
+        if os.path.exists(audio_dir):
+            for file in os.listdir(audio_dir):
+                if file.startswith("audio."):
+                    ref_audio_path = os.path.join(audio_dir, file)
+                    break
+
+        # 如果参考音频不存在，抛出异常并更新任务状态
+        if not ref_audio_path or not os.path.exists(ref_audio_path):
+            error_msg = f"模型 {model_id} 的参考音频文件不存在，请先完成模型训练"
+            logger.error(error_msg)
+
+            # 更新任务状态为失败
+            from database import get_db, update_task_status
+            db = next(get_db())
+            try:
+                update_task_status(db, task_id, "failed",
+                                   error_reason=error_msg)
+                logger.info(f"已更新任务 {task_id} 状态为失败")
+            except Exception as db_error:
+                logger.error(f"更新任务状态失败: {str(db_error)}")
+            finally:
+                db.close()
+
+            raise Exception(error_msg)
+
+        # 确保使用绝对路径
+        abs_ref_audio_path = os.path.abspath(ref_audio_path)
+        logger.info(f"找到参考音频文件: {abs_ref_audio_path}")
+
+        # 调用 GPT-SoVITS API
+        url = "http://127.0.0.1:9880/tts"
+        params = {
+            "text": content,
+            "text_lang": "zh",
+            "ref_audio_path": abs_ref_audio_path,
+            "prompt_lang": "zh",
+            "text_split_method": "cut5",
+            "batch_size": 1,
+            "media_type": "wav"
+        }
+        logger.info(
+            f"API 请求参数: {json.dumps(params, ensure_ascii=False, indent=2)}")
+
+        logger.info("发送 API 请求...")
+        response = requests.get(url, params=params)
+        logger.info(f"API 响应状态码: {response.status_code}")
+
+        if response.status_code == 200:
+            # 保存生成的音频文件到任务目录
+            audio_path = os.path.abspath(
+                os.path.join(task_dir, "generated_audio.wav"))
+
+            logger.info(f"保存生成的音频到: {audio_path}")
+
+            with open(audio_path, "wb") as f:
+                f.write(response.content)
+
+            logger.info("音频文件保存成功")
+            return audio_path
         else:
-            logger.error(f"Failed to create default audio: {result.stderr}")
+            error_msg = f"GPT-SoVITS API 调用失败: 状态码 {response.status_code}, 响应内容: {response.text}"
+            logger.error(error_msg)
+            raise Exception(error_msg)
 
+    except requests.exceptions.ConnectionError as e:
+        error_msg = f"连接 GPT-SoVITS API 失败: {str(e)}"
+        logger.error(error_msg)
+        logger.error("请确认 GPT-SoVITS 服务是否在运行于 http://127.0.0.1:9880")
+        raise Exception(error_msg)
     except Exception as e:
-        logger.error(f"Error creating default audio: {str(e)}")
+        # 如果是我们主动抛出的异常（参考音频不存在），直接重新抛出
+        if "参考音频文件不存在" in str(e):
+            raise e
 
-    return audio_path
+        error_msg = f"生成音频过程中发生错误: {str(e)}"
+        logger.error(error_msg)
+        logger.error(f"错误详情: {traceback.format_exc()}")
+        raise Exception(error_msg)
 
 
 async def generate_fallback_audio(text: str, task_uuid: str, temp_dir: str) -> str:
@@ -1371,4 +1442,4 @@ async def user_tasks_page(request: Request, current_user: User = Depends(require
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=8881)
+    uvicorn.run(app, host="0.0.0.0", port=8882)

@@ -60,14 +60,6 @@
                                 <i class="bi bi-arrow-clockwise"></i>
                             </button>
                         </div>
-                        <div class="input-group">
-                            <select class="form-select" id="taskModelSelect" name="model_uuid" required>
-                                <option value="">请选择已训练完成的模型</option>
-                            </select>
-                            <button class="btn btn-outline-secondary" type="button" id="refreshTaskModels" onclick="refreshModels()">
-                                <i class="bi bi-arrow-clockwise"></i>
-                            </button>
-                        </div>
                         <div class="form-text">只能选择训练完成的模型</div>
                     </div>
                     <div class="mb-3">
@@ -134,14 +126,6 @@
                                 <i class="bi bi-arrow-clockwise"></i>
                             </button>
                         </div>
-                        <div class="input-group">
-                            <select class="form-select" id="modelSelect" name="model_uuid" required>
-                                <option value="">请选择模型</option>
-                            </select>
-                            <button class="btn btn-outline-secondary" type="button" id="refreshGenerateModels" onclick="refreshModels()">
-                                <i class="bi bi-arrow-clockwise"></i>
-                            </button>
-                        </div>
                     </div>
                     <div class="mb-3">
                         <label for="videoFile" class="form-label">选择视频文件</label>
@@ -200,23 +184,14 @@ document.addEventListener('DOMContentLoaded', function() {
     // 减少自动刷新频率以降低服务器负载
     setInterval(loadTasks, 60000); // 改为60秒
     // 移除模型的自动刷新，只在用户操作时刷新
-    // 移除模型的自动刷新，只在用户操作时刷新
 });
 
-async function loadTasks(noCache = false) {
 async function loadTasks(noCache = false) {
     try {
         // 显示加载状态
         const tbody = document.getElementById('tasksTable');
         tbody.innerHTML = '<tr><td colspan="7" class="text-center"><div class="spinner-border spinner-border-sm" role="status"><span class="visually-hidden">加载中...</span></div> 加载中...</td></tr>';
 
-        // 构建请求URL，根据noCache参数决定是否禁用缓存
-        let url = '/api/tasks?limit=50';
-        if (noCache) {
-            url += '&no_cache=true';
-        }
-
-        const response = await axios.get(url);
         // 构建请求URL，根据noCache参数决定是否禁用缓存
         let url = '/api/tasks?limit=50';
         if (noCache) {
@@ -252,19 +227,6 @@ async function loadCompletedModels() {
             generateSelect.disabled = true;
         }
 
-        // 显示加载状态
-        const taskSelect = document.getElementById('taskModelSelect');
-        const generateSelect = document.getElementById('modelSelect');
-
-        if (taskSelect) {
-            taskSelect.innerHTML = '<option value="">加载中...</option>';
-            taskSelect.disabled = true;
-        }
-        if (generateSelect) {
-            generateSelect.innerHTML = '<option value="">加载中...</option>';
-            generateSelect.disabled = true;
-        }
-
         const response = await axios.get('/api/models/completed');
         if (response.data.code === 200) {
             models = response.data.data;
@@ -272,26 +234,9 @@ async function loadCompletedModels() {
             updateGenerateModelSelect();
         } else {
             throw new Error(response.data.msg || '获取模型列表失败');
-        } else {
-            throw new Error(response.data.msg || '获取模型列表失败');
         }
     } catch (error) {
         console.error('Error loading completed models:', error);
-
-        // 显示错误状态
-        const taskSelect = document.getElementById('taskModelSelect');
-        const generateSelect = document.getElementById('modelSelect');
-
-        if (taskSelect) {
-            taskSelect.innerHTML = '<option value="">加载失败，请重试</option>';
-            taskSelect.disabled = false;
-        }
-        if (generateSelect) {
-            generateSelect.innerHTML = '<option value="">加载失败，请重试</option>';
-            generateSelect.disabled = false;
-        }
-
-        showAlert('加载模型列表失败，请刷新页面重试', 'warning');
 
         // 显示错误状态
         const taskSelect = document.getElementById('taskModelSelect');
@@ -327,32 +272,13 @@ function updateTaskModelSelect() {
     defaultOption.value = '';
     defaultOption.textContent = '请选择已训练完成的模型';
     fragment.appendChild(defaultOption);
-    if (!select) return;
-
-    select.disabled = false;
-
-    if (models.length === 0) {
-        select.innerHTML = '<option value="">暂无可用模型</option>';
-        return;
-    }
-
-    // 使用文档片段提高性能
-    const fragment = document.createDocumentFragment();
-    const defaultOption = document.createElement('option');
-    defaultOption.value = '';
-    defaultOption.textContent = '请选择已训练完成的模型';
-    fragment.appendChild(defaultOption);
 
     models.forEach(model => {
         const option = document.createElement('option');
         option.value = model.model_uuid;
         option.textContent = model.model_name + (model.owner ? ` (${model.owner})` : '');
         fragment.appendChild(option);
-        fragment.appendChild(option);
     });
-
-    select.innerHTML = '';
-    select.appendChild(fragment);
 
     select.innerHTML = '';
     select.appendChild(fragment);
@@ -375,31 +301,7 @@ function updateGenerateModelSelect() {
     defaultOption.value = '';
     defaultOption.textContent = '请选择模型';
     fragment.appendChild(defaultOption);
-    if (!select) return;
 
-    select.disabled = false;
-
-    if (models.length === 0) {
-        select.innerHTML = '<option value="">暂无可用模型</option>';
-        return;
-    }
-
-    // 使用文档片段提高性能
-    const fragment = document.createDocumentFragment();
-    const defaultOption = document.createElement('option');
-    defaultOption.value = '';
-    defaultOption.textContent = '请选择模型';
-    fragment.appendChild(defaultOption);
-
-    models.forEach(model => {
-        const option = document.createElement('option');
-        option.value = model.model_uuid;
-        option.textContent = model.model_name + (model.owner ? ` (${model.owner})` : '');
-        fragment.appendChild(option);
-    });
-
-    select.innerHTML = '';
-    select.appendChild(fragment);
     models.forEach(model => {
         const option = document.createElement('option');
         option.value = model.model_uuid;
@@ -474,8 +376,6 @@ async function handleCreateTask(e) {
             e.target.reset();
             // 使用 no_cache=true 参数获取最新数据
             loadTasks(true);
-            // 使用 no_cache=true 参数获取最新数据
-            loadTasks(true);
         } else {
             showAlert(response.data.msg || '创建失败', 'danger');
         }
@@ -501,7 +401,6 @@ function editTask(taskId) {
 async function handleEditTask(e) {
     e.preventDefault();
 
-
     const formData = new FormData(e.target);
     const taskId = formData.get('task_id');
     const data = {
@@ -509,14 +408,11 @@ async function handleEditTask(e) {
         content: formData.get('content')
     };
 
-
     try {
         const response = await axios.put(`/api/tasks/${taskId}`, data);
         if (response.data.code === 200) {
             showAlert('任务更新成功');
             bootstrap.Modal.getInstance(document.getElementById('editTaskModal')).hide();
-            // 使用 no_cache=true 参数获取最新数据
-            loadTasks(true);
             // 使用 no_cache=true 参数获取最新数据
             loadTasks(true);
         } else {
@@ -554,9 +450,7 @@ function generateVideo(taskUuid, content, modelUuid) {
 async function handleGenerateVideo(e) {
     e.preventDefault();
 
-
     const formData = new FormData(e.target);
-
 
     try {
         const response = await axios.post('/video_gene', formData, {
@@ -565,13 +459,10 @@ async function handleGenerateVideo(e) {
             }
         });
 
-
         if (response.data.code === 200) {
             showAlert('合成任务已提交');
             bootstrap.Modal.getInstance(document.getElementById('generateVideoModal')).hide();
             e.target.reset();
-            // 使用 no_cache=true 参数获取最新数据
-            loadTasks(true);
             // 使用 no_cache=true 参数获取最新数据
             loadTasks(true);
         } else {
@@ -587,7 +478,6 @@ async function deleteTask(taskId) {
         return;
     }
 
-
     try {
         const response = await axios.delete(`/api/tasks/${taskId}`);
         if (response.data.code === 200) {
@@ -598,28 +488,6 @@ async function deleteTask(taskId) {
         }
     } catch (error) {
         showAlert('删除失败', 'danger');
-    }
-}
-
-async function refreshModels() {
-    // 禁用刷新按钮，防止重复点击
-    const refreshButtons = document.querySelectorAll('#refreshTaskModels, #refreshGenerateModels');
-    refreshButtons.forEach(btn => {
-        btn.disabled = true;
-        btn.innerHTML = '<i class="bi bi-arrow-clockwise spin"></i>';
-    });
-
-    try {
-        await loadCompletedModels();
-        showAlert('模型列表已刷新', 'success');
-    } catch (error) {
-        showAlert('刷新模型列表失败', 'danger');
-    } finally {
-        // 恢复刷新按钮
-        refreshButtons.forEach(btn => {
-            btn.disabled = false;
-            btn.innerHTML = '<i class="bi bi-arrow-clockwise"></i>';
-        });
     }
 }
 

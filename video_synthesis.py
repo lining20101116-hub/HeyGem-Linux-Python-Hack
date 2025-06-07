@@ -579,6 +579,16 @@ class VideoSynthesizer:
             finally:
                 db.close()
 
+            # Clean up temporary task directory after successful completion
+            task_dir = os.path.join(TEMP_DIR, task_id)
+            try:
+                if os.path.exists(task_dir):
+                    shutil.rmtree(task_dir)
+                    logger.info(f"Cleaned up temporary directory: {task_dir}")
+            except Exception as cleanup_error:
+                logger.warning(
+                    f"Failed to clean up temporary directory {task_dir}: {str(cleanup_error)}")
+
         except Exception as e:
             logger.error(
                 f"Error processing synthesis task {task_id}: {str(e)}")
@@ -590,6 +600,17 @@ class VideoSynthesizer:
                                    error_reason=f"处理失败: {str(e)}")
             finally:
                 db.close()
+
+            # Clean up temporary task directory after failure
+            task_dir = os.path.join(TEMP_DIR, task_id)
+            try:
+                if os.path.exists(task_dir):
+                    shutil.rmtree(task_dir)
+                    logger.info(
+                        f"Cleaned up temporary directory after failure: {task_dir}")
+            except Exception as cleanup_error:
+                logger.warning(
+                    f"Failed to clean up temporary directory {task_dir}: {str(cleanup_error)}")
 
     def get_audio_duration(self, audio_path: str) -> int:
         """
