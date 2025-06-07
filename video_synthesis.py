@@ -14,7 +14,6 @@ import threading
 import queue
 
 from task_manager import video_task_manager
-from oss_utils import oss_manager
 import service.trans_dh_service
 
 from h_utils.custom import CustomError
