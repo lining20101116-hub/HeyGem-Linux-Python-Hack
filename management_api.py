@@ -151,73 +151,6 @@ def create_default_audio(model_uuid: str) -> str:
     return audio_path
 
 
-async def generate_audio_from_text(text: str, task_uuid: str, temp_dir: str, model_uuid: str) -> str:
-    """
-    使用 GPT-SoVITS API 生成音频
-    """
-    try:
-        logger.info(f"开始调用 GPT-SoVITS API 生成音频...")
-        logger.info(f"输入文本: {text}")
-
-        # 获取模型的参考音频路径
-        ref_audio_path = get_model_audio_path(model_uuid)
-        if not ref_audio_path or not os.path.exists(ref_audio_path):
-            # 如果没有参考音频，创建一个默认的
-            ref_audio_path = create_default_audio(model_uuid)
-
-        logger.info(f"参考音频路径: {ref_audio_path}")
-
-        # 确保使用绝对路径
-        abs_ref_audio_path = os.path.abspath(ref_audio_path)
-        logger.info(f"参考音频绝对路径: {abs_ref_audio_path}")
-
-        # 调用 GPT-SoVITS API
-        url = "http://127.0.0.1:9880/tts"
-        params = {
-            "text": text,
-            "text_lang": "zh",
-            "ref_audio_path": abs_ref_audio_path,
-            "prompt_lang": "zh",
-            "text_split_method": "cut5",
-            "batch_size": 1,
-            "media_type": "wav"
-        }
-        logger.info(
-            f"API 请求参数: {json.dumps(params, ensure_ascii=False, indent=2)}")
-
-        logger.info("发送 API 请求...")
-        import requests
-        response = requests.get(url, params=params, timeout=30)
-        logger.info(f"API 响应状态码: {response.status_code}")
-
-        if response.status_code == 200:
-            # 保存生成的音频文件
-            audio_path = os.path.join(temp_dir, "generated_audio.wav")
-            logger.info(f"保存生成的音频到: {audio_path}")
-
-            with open(audio_path, "wb") as f:
-                f.write(response.content)
-
-            logger.info("音频文件保存成功")
-            return audio_path
-        else:
-            error_msg = f"GPT-SoVITS API 调用失败: 状态码 {response.status_code}, 响应内容: {response.text}"
-            logger.error(error_msg)
-            raise Exception(error_msg)
-
-    except requests.exceptions.ConnectionError as e:
-        error_msg = f"连接 GPT-SoVITS API 失败: {str(e)}"
-        logger.error(error_msg)
-        logger.error(f"请确认 GPT-SoVITS 服务是否在运行于 http://127.0.0.1:9880")
-        # 如果API不可用，使用备用方案
-        return await generate_fallback_audio(text, task_uuid, temp_dir)
-
-    except Exception as e:
-        error_msg = f"生成音频过程中发生错误: {str(e)}"
-        logger.error(error_msg)
-        logger.error(f"错误详情: {traceback.format_exc()}")
-        # 如果出错，使用备用方案
-        return await generate_fallback_audio(text, task_uuid, temp_dir)
 
 
 async def generate_fallback_audio(text: str, task_uuid: str, temp_dir: str) -> str:
@@ -1206,6 +1139,7 @@ async def video_generate(
             callback_url=""
         )
     )
+
 
     return StandardResponse(
         code=200,

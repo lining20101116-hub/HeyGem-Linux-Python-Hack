@@ -117,7 +117,6 @@ class Model(Base):
                         nullable=False, default=lambda: str(uuid.uuid4()))
     train_status = Column(Enum('new', 'training', 'completed', 'failed', name='train_status_enum'),
                           nullable=False, default='new')
-                          nullable=False, default='new')
     error_reason = Column(Text, nullable=True)
     created_time = Column(DateTime, default=datetime.now)
     updated_time = Column(DateTime, default=datetime.now,
@@ -144,7 +143,6 @@ class Task(Base):
     task_uuid = Column(CHAR(36), unique=True, index=True,
                        nullable=False, default=lambda: str(uuid.uuid4()))
     task_status = Column(Enum('new', 'processing', 'completed', 'failed', name='task_status_enum'),
-                         nullable=False, default='new')
                          nullable=False, default='new')
     error_reason = Column(Text, nullable=True)
     created_time = Column(DateTime, default=datetime.now)
@@ -429,8 +427,6 @@ def create_task(db: Session, user_id: int, task_name: str, content: str = None, 
 def update_model_status(db: Session, model_uuid: str, status: str,
                         download_url: str = None, error_reason: str = None) -> Optional[Model]:
 
-def update_model_status(db: Session, model_uuid: str, status: str,
-                        download_url: str = None, error_reason: str = None) -> Optional[Model]:
     """更新模型状态"""
     model = db.query(Model).filter(Model.model_uuid == model_uuid).first()
     if model:
@@ -448,8 +444,6 @@ def update_model_status(db: Session, model_uuid: str, status: str,
 def update_task_status(db: Session, task_uuid: str, status: str,
                        download_url: str = None, error_reason: str = None) -> Optional[Task]:
 
-def update_task_status(db: Session, task_uuid: str, status: str,
-                       download_url: str = None, error_reason: str = None) -> Optional[Task]:
     """更新任务状态"""
     task = db.query(Task).filter(Task.task_uuid == task_uuid).first()
     if task:
