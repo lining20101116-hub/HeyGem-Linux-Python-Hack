@@ -8,6 +8,7 @@ import traceback
 import asyncio
 from datetime import datetime
 from typing import Optional, List, Dict, Any
+from contextlib import asynccontextmanager
 from fastapi import FastAPI, Depends, HTTPException, status, Request, Response, Form, File, UploadFile
 from fastapi.responses import JSONResponse, FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
@@ -43,8 +44,69 @@ except ImportError:
     VIDEO_SYNTHESIS_AVAILABLE = False
     logger.warning("Video synthesis dependencies not available")
 
-# Create FastAPI app
-app = FastAPI(title="HeyGem Management System", version="1.0.0")
+# Global variables for video synthesizer
+video_synthesizer = None
+start_time = None
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """应用生命周期管理"""
+    # Startup
+    try:
+        # Initialize database
+        init_database()
+
+        # Reset processing tasks
+        reset_processing_tasks()
+
+        # Create necessary directories
+        os.makedirs("audio", exist_ok=True)
+        os.makedirs("models", exist_ok=True)
+        os.makedirs("result", exist_ok=True)
+        os.makedirs("temp", exist_ok=True)
+        os.makedirs("static", exist_ok=True)
+        os.makedirs("templates", exist_ok=True)
+
+        logger.info("Management system started successfully")
+    except Exception as e:
+        logger.error(f"Error during startup: {str(e)}")
+        raise
+
+    global video_synthesizer
+    global start_time
+    redis_client = redis.Redis(
+        host='localhost', port=6379, db=0, decode_responses=True)
+    lock_key = "video_synthesizer_start_lock"
+    lock_timeout = 10  # 秒
+    while True:
+        # 尝试获取锁，10秒自动过期
+        got_lock = redis_client.set(lock_key, "1", nx=True, ex=lock_timeout)
+        if got_lock:
+            try:
+                video_synthesizer = VideoSynthesizer()
+                start_time = int(time.time())
+                logger.info(
+                    f"Video synthesizer started successfully at {start_time}")
+            finally:
+                # 启动完毕后主动释放锁（防止异常导致锁遗留）
+                redis_client.delete(lock_key)
+            break
+        else:
+            # 没拿到锁，等待一会再试
+            wait_time = 2 + int(time.time()) % 4  # 2~5秒
+            print(f"等待GPU资源，{wait_time}秒后重试")
+            time.sleep(wait_time)
+
+    yield
+
+    # Shutdown
+    logger.info("Application shutting down...")
+
+
+# Create FastAPI app with lifespan
+app = FastAPI(title="HeyGem Management System",
+              version="1.0.0", lifespan=lifespan)
 
 # Add CORS middleware
 app.add_middleware(
@@ -149,8 +211,6 @@ def create_default_audio(model_uuid: str) -> str:
         logger.error(f"Error creating default audio: {str(e)}")
 
     return audio_path
-
-
 
 
 async def generate_fallback_audio(text: str, task_uuid: str, temp_dir: str) -> str:
@@ -1140,7 +1200,6 @@ async def video_generate(
         )
     )
 
-
     return StandardResponse(
         code=200,
         msg="ok",
@@ -1307,58 +1366,7 @@ async def user_tasks_page(request: Request, current_user: User = Depends(require
         "user": current_user
     })
 
-video_synthesizer = None
-start_time = None
-# Startup event
-
-
-@app.on_event("startup")
-async def startup_event():
-    """应用启动事件"""
-    try:
-        # Initialize database
-        init_database()
-
-        # Reset processing tasks
-        reset_processing_tasks()
-
-        # Create necessary directories
-        os.makedirs("audio", exist_ok=True)
-        os.makedirs("models", exist_ok=True)
-        os.makedirs("result", exist_ok=True)
-        os.makedirs("temp", exist_ok=True)
-        os.makedirs("static", exist_ok=True)
-        os.makedirs("templates", exist_ok=True)
-
-        logger.info("Management system started successfully")
-    except Exception as e:
-        logger.error(f"Error during startup: {str(e)}")
-        raise
-
-    global video_synthesizer
-    global start_time
-    redis_client = redis.Redis(
-        host='localhost', port=6379, db=0, decode_responses=True)
-    lock_key = "video_synthesizer_start_lock"
-    lock_timeout = 10  # 秒
-    while True:
-        # 尝试获取锁，10秒自动过期
-        got_lock = redis_client.set(lock_key, "1", nx=True, ex=lock_timeout)
-        if got_lock:
-            try:
-                video_synthesizer = VideoSynthesizer()
-                start_time = int(time.time())
-                logger.info(
-                    f"Video synthesizer started successfully at {start_time}")
-            finally:
-                # 启动完毕后主动释放锁（防止异常导致锁遗留）
-                redis_client.delete(lock_key)
-            break
-        else:
-            # 没拿到锁，等待一会再试
-            wait_time = 2 + int(time.time()) % 4  # 2~5秒
-            print(f"等待GPU资源，{wait_time}秒后重试")
-            time.sleep(wait_time)
+# Application entry point
 
 
 if __name__ == "__main__":

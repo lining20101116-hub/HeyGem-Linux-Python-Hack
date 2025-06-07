@@ -48,10 +48,8 @@ Base = declarative_base()
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
 
-
 class User(Base):
     __tablename__ = "users"
-
 
     id = Column(Integer, primary_key=True, index=True)
     username = Column(String(50), unique=True, index=True, nullable=False)
@@ -84,11 +82,9 @@ class User(Base):
         """验证密码"""
         return pwd_context.verify(password, self.password_hash)
 
-
     def set_password(self, password: str):
         """设置密码"""
         self.password_hash = pwd_context.hash(password)
-
 
     def is_expired(self) -> bool:
         """检查用户是否已过期"""
@@ -96,11 +92,9 @@ class User(Base):
             return False
         return datetime.now() > self.expire_time
 
-
     def is_admin(self) -> bool:
         """检查是否为管理员"""
         return self.user_type == 'admin'
-
 
 
 class Model(Base):
@@ -126,7 +120,6 @@ class Model(Base):
 
     # Relationships
     owner = relationship("User", back_populates="models")
-
 
 
 class Task(Base):
@@ -155,7 +148,6 @@ class Task(Base):
     owner = relationship("User", back_populates="tasks")
 
 
-
 def get_db() -> Session:
     """获取数据库会话"""
     db = SessionLocal()
@@ -181,21 +173,12 @@ def create_database_indexes():
                  "CREATE INDEX idx_tasks_user_id_created_time ON tasks(user_id, created_time DESC)"),
                 ("idx_tasks_created_time",
                  "CREATE INDEX idx_tasks_created_time ON tasks(created_time DESC)"),
-                ("idx_tasks_user_id_created_time",
-                 "CREATE INDEX idx_tasks_user_id_created_time ON tasks(user_id, created_time DESC)"),
-                ("idx_tasks_created_time",
-                 "CREATE INDEX idx_tasks_created_time ON tasks(created_time DESC)"),
-                ("idx_tasks_status", "CREATE INDEX idx_tasks_status ON tasks(task_status)"),
-                ("idx_models_user_id_created_time",
-                 "CREATE INDEX idx_models_user_id_created_time ON models(user_id, created_time DESC)"),
-                ("idx_models_train_status",
-                 "CREATE INDEX idx_models_train_status ON models(train_status)"),
-                ("idx_models_status_updated",
-                 "CREATE INDEX idx_models_status_updated ON models(train_status, updated_time DESC)"),
-                ("idx_models_user_status_updated",
-                 "CREATE INDEX idx_models_user_status_updated ON models(user_id, train_status, updated_time DESC)"),
-                ("idx_users_user_type",
-                 "CREATE INDEX idx_users_user_type ON users(user_type)")
+                ("idx_tasks_status",
+                 "CREATE INDEX idx_tasks_status ON tasks(task_status)"),
+                ("idx_tasks_status_updated",
+                 "CREATE INDEX idx_tasks_status_updated ON tasks(task_status, updated_time DESC)"),
+                ("idx_tasks_user_status_updated",
+                 "CREATE INDEX idx_tasks_user_status_updated ON tasks(user_id, task_status, updated_time DESC)"),
                 ("idx_models_user_id_created_time",
                  "CREATE INDEX idx_models_user_id_created_time ON models(user_id, created_time DESC)"),
                 ("idx_models_train_status",
@@ -227,8 +210,6 @@ def create_database_indexes():
                 except Exception as e:
                     logger.warning(
                         f"Index creation failed for {index_name}: {str(e)}")
-                    logger.warning(
-                        f"Index creation failed for {index_name}: {str(e)}")
 
             db.commit()
             logger.info("Database indexes creation process completed")
@@ -236,7 +217,6 @@ def create_database_indexes():
             db.close()
     except Exception as e:
         logger.error(f"Database index creation failed: {str(e)}")
-
 
 
 def init_database():
@@ -252,8 +232,6 @@ def init_database():
         # Create default admin user
         db = SessionLocal()
         try:
-            admin_user = db.query(User).filter(
-                User.username == "admin").first()
             admin_user = db.query(User).filter(
                 User.username == "admin").first()
             if not admin_user:
@@ -277,17 +255,14 @@ def init_database():
         raise
 
 
-
 def get_user_by_username(db: Session, username: str) -> Optional[User]:
     """根据用户名获取用户"""
     return db.query(User).filter(User.username == username).first()
 
 
-
 def get_user_by_id(db: Session, user_id: int) -> Optional[User]:
     """根据ID获取用户"""
     return db.query(User).filter(User.id == user_id).first()
-
 
 
 def create_user(db: Session, username: str, nickname: str, password: str,
@@ -304,7 +279,6 @@ def create_user(db: Session, username: str, nickname: str, password: str,
     db.commit()
     db.refresh(user)
     return user
-
 
 
 def update_user(db: Session, user_id: int, nickname: str = None, password: str = None,
@@ -327,33 +301,14 @@ def update_user(db: Session, user_id: int, nickname: str = None, password: str =
     return user
 
 
-
 def get_models_by_user(db: Session, user_id: int, skip: int = 0, limit: int = 100) -> List[Model]:
     """获取用户的模型列表"""
     return db.query(Model).filter(Model.user_id == user_id).offset(skip).limit(limit).all()
 
 
-
 def get_all_models(db: Session, skip: int = 0, limit: int = 100) -> List[Model]:
     """获取所有模型列表（管理员用）"""
     return db.query(Model).offset(skip).limit(limit).all()
-
-
-def get_completed_models_by_user(db: Session, user_id: int, limit: int = 50) -> List[Model]:
-    """获取用户的已完成模型列表（优化版）"""
-    return db.query(Model).filter(
-        Model.user_id == user_id,
-        Model.train_status == 'completed'
-    ).order_by(Model.updated_time.desc()).limit(limit).all()
-
-
-def get_all_completed_models(db: Session, limit: int = 100) -> List[Model]:
-    """获取所有已完成模型列表（管理员用，优化版）"""
-    from sqlalchemy.orm import joinedload
-    return db.query(Model).options(joinedload(Model.owner)).filter(
-        Model.train_status == 'completed'
-    ).order_by(Model.updated_time.desc()).limit(limit).all()
-
 
 
 def get_completed_models_by_user(db: Session, user_id: int, limit: int = 50) -> List[Model]:
@@ -384,11 +339,9 @@ def create_model(db: Session, user_id: int, model_name: str) -> Model:
     return model
 
 
-
 def get_tasks_by_user(db: Session, user_id: int, skip: int = 0, limit: int = 100) -> List[Task]:
     """获取用户的任务列表"""
     return db.query(Task).filter(Task.user_id == user_id).order_by(Task.created_time.desc()).offset(skip).limit(limit).all()
-
 
 
 def get_all_tasks(db: Session, skip: int = 0, limit: int = 100) -> List[Task]:
@@ -397,17 +350,14 @@ def get_all_tasks(db: Session, skip: int = 0, limit: int = 100) -> List[Task]:
     return db.query(Task).options(joinedload(Task.owner)).order_by(Task.created_time.desc()).offset(skip).limit(limit).all()
 
 
-
 def get_tasks_count_by_user(db: Session, user_id: int) -> int:
     """获取用户任务总数"""
     return db.query(Task).filter(Task.user_id == user_id).count()
 
 
-
 def get_all_tasks_count(db: Session) -> int:
     """获取所有任务总数"""
     return db.query(Task).count()
-
 
 
 def create_task(db: Session, user_id: int, task_name: str, content: str = None, model_uuid: str = None) -> Task:
@@ -426,7 +376,6 @@ def create_task(db: Session, user_id: int, task_name: str, content: str = None, 
 
 def update_model_status(db: Session, model_uuid: str, status: str,
                         download_url: str = None, error_reason: str = None) -> Optional[Model]:
-
     """更新模型状态"""
     model = db.query(Model).filter(Model.model_uuid == model_uuid).first()
     if model:
@@ -443,7 +392,6 @@ def update_model_status(db: Session, model_uuid: str, status: str,
 
 def update_task_status(db: Session, task_uuid: str, status: str,
                        download_url: str = None, error_reason: str = None) -> Optional[Task]:
-
     """更新任务状态"""
     task = db.query(Task).filter(Task.task_uuid == task_uuid).first()
     if task:
@@ -458,7 +406,6 @@ def update_task_status(db: Session, task_uuid: str, status: str,
     return task
 
 
-
 def reset_processing_tasks():
     """应用重启时，将处理中的任务标记为失败"""
     db = SessionLocal()
@@ -466,17 +413,12 @@ def reset_processing_tasks():
         # 重置训练中的模型
         training_models = db.query(Model).filter(
             Model.train_status == 'training').all()
-        training_models = db.query(Model).filter(
-            Model.train_status == 'training').all()
         for model in training_models:
             model.train_status = 'failed'
             model.error_reason = '应用重启，训练中断'
             model.updated_time = datetime.now()
 
-
         # 重置处理中的任务
-        processing_tasks = db.query(Task).filter(
-            Task.task_status == 'processing').all()
         processing_tasks = db.query(Task).filter(
             Task.task_status == 'processing').all()
         for task in processing_tasks:
@@ -484,10 +426,7 @@ def reset_processing_tasks():
             task.error_reason = '应用重启，合成中断'
             task.updated_time = datetime.now()
 
-
         db.commit()
-        logger.info(
-            f"Reset {len(training_models)} training models and {len(processing_tasks)} processing tasks")
         logger.info(
             f"Reset {len(training_models)} training models and {len(processing_tasks)} processing tasks")
     except Exception as e:
