@@ -1431,4 +1431,4 @@ async def user_tasks_page(request: Request, current_user: User = Depends(require
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=8882)
+    uvicorn.run("management_api:app", host="0.0.0.0", port=8880, workers=2)
