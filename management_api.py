@@ -17,15 +17,18 @@ from fastapi.templating import Jinja2Templates
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
-from video_synthesis import VideoSynthesizer
+# VideoSynthesizer will be imported in lifespan to avoid multiprocessing issues
 import redis
 # Import our modules
 from database import (
     get_db, get_db_session, init_database, reset_processing_tasks,
-    User, Model, Task,
+    User, Model, Task, VideoModel,
     get_user_by_username, create_user, update_user, get_models_by_user, get_all_models,
     create_model, get_tasks_by_user, get_all_tasks, get_tasks_count_by_user, get_all_tasks_count, create_task,
-    update_model_status, update_task_status, get_completed_models_by_user, get_all_completed_models
+    update_model_status, update_task_status, get_completed_models_by_user, get_all_completed_models,
+    get_video_models_by_user, get_all_video_models, get_completed_video_models_by_user, get_all_completed_video_models,
+    get_video_models_count_by_user, get_all_video_models_count, create_video_model, get_video_model_by_uuid,
+    update_video_model_status, update_video_model_name, delete_video_model
 )
 from auth import (
     login_user, get_current_user, get_current_admin_user, get_optional_current_user,
@@ -76,28 +79,62 @@ async def lifespan(app: FastAPI):
 
     global video_synthesizer
     global start_time
-    redis_client = redis.Redis(
-        host='localhost', port=6379, db=0, decode_responses=True)
-    lock_key = "video_synthesizer_start_lock"
-    lock_timeout = 10  # 秒
-    while True:
-        # 尝试获取锁，10秒自动过期
-        got_lock = redis_client.set(lock_key, "1", nx=True, ex=lock_timeout)
-        if got_lock:
-            try:
-                video_synthesizer = VideoSynthesizer()
-                start_time = int(time.time())
+
+    # 初始化视频合成器（添加错误处理和超时）
+    try:
+        logger.info("正在初始化视频合成器...")
+
+        # 检查Redis连接
+        redis_client = redis.Redis(
+            host='localhost', port=6379, db=0, decode_responses=True)
+        redis_client.ping()  # 测试连接
+
+        lock_key = "video_synthesizer_start_lock"
+        lock_timeout = 30  # 增加超时时间到30秒
+        max_retries = 3  # 最大重试次数
+        retry_count = 0
+
+        while retry_count < max_retries:
+            # 尝试获取锁
+            got_lock = redis_client.set(
+                lock_key, "1", nx=True, ex=lock_timeout)
+            if got_lock:
+                try:
+                    logger.info("获得锁，开始初始化视频合成器...")
+                    # Import VideoSynthesizer here to avoid multiprocessing issues
+                    from video_synthesis import VideoSynthesizer
+                    video_synthesizer = VideoSynthesizer()
+                    start_time = int(time.time())
+                    logger.info(f"视频合成器初始化成功，时间: {start_time}")
+                    break
+                except Exception as vs_error:
+                    logger.error(f"视频合成器初始化失败: {str(vs_error)}")
+                    logger.error(f"错误详情: {traceback.format_exc()}")
+                    # 即使初始化失败，也要释放锁
+                    redis_client.delete(lock_key)
+                    raise vs_error
+                finally:
+                    # 启动完毕后主动释放锁
+                    redis_client.delete(lock_key)
+            else:
+                # 没拿到锁，等待一会再试
+                retry_count += 1
+                wait_time = 2 + retry_count  # 递增等待时间
                 logger.info(
-                    f"Video synthesizer started successfully at {start_time}")
-            finally:
-                # 启动完毕后主动释放锁（防止异常导致锁遗留）
-                redis_client.delete(lock_key)
-            break
-        else:
-            # 没拿到锁，等待一会再试
-            wait_time = 2 + int(time.time()) % 4  # 2~5秒
-            print(f"等待GPU资源，{wait_time}秒后重试")
-            time.sleep(wait_time)
+                    f"等待GPU资源，{wait_time}秒后重试 (第{retry_count}/{max_retries}次)")
+                time.sleep(wait_time)
+
+        if retry_count >= max_retries:
+            logger.warning("达到最大重试次数，跳过视频合成器初始化")
+            video_synthesizer = None
+            start_time = int(time.time())
+
+    except Exception as e:
+        logger.error(f"视频合成器初始化过程中出现错误: {str(e)}")
+        logger.error(f"错误详情: {traceback.format_exc()}")
+        # 不要因为视频合成器初始化失败而阻止整个应用启动
+        video_synthesizer = None
+        start_time = int(time.time())
 
     yield
 
@@ -494,15 +531,28 @@ class TaskCreateRequest(BaseModel):
     task_name: str
     content: Optional[str] = None
     model_uuid: Optional[str] = None
+    video_model_uuid: Optional[str] = None
 
 
 class AudioTrainRequest(BaseModel):
     model_uuid: str
 
 
+class VideoModelCreateRequest(BaseModel):
+    model_name: str = Field(..., description="形象名称")
+
+
+class VideoModelUpdateRequest(BaseModel):
+    model_name: str = Field(..., description="形象名称")
+
+
+class VideoTrainRequest(BaseModel):
+    model_uuid: str = Field(..., description="形象序列号")
+
+
 class VideoGenerateRequest(BaseModel):
     model_uuid: str
-    task_uuid: str
+    video_model_uuid: str
     content: str
 
 # Response models
@@ -926,7 +976,7 @@ async def get_tasks(
     db: Session = Depends(get_db_with_pool)
 ):
     """获取任务列表"""
-    
+
     # 直接查询数据库，不使用缓存
     result = _get_tasks_data_direct(
         current_user.id,
@@ -935,7 +985,6 @@ async def get_tasks(
         limit,
         db
     )
-    
 
     return {
         "code": 200,
@@ -1426,7 +1475,338 @@ async def user_tasks_page(request: Request, current_user: User = Depends(require
         "user": current_user
     })
 
+
+@app.get("/user/video_models")
+async def user_video_models_page(request: Request, current_user: User = Depends(require_login)):
+    """视频形象管理页面（用户）"""
+    return templates.TemplateResponse("user_video_models.html", {
+        "request": request,
+        "user": current_user
+    })
+
+
+@app.get("/admin/video_models")
+async def admin_video_models_page(request: Request, current_user: User = Depends(require_admin)):
+    """视频形象管理页面（管理员）"""
+    return templates.TemplateResponse("admin_video_models.html", {
+        "request": request,
+        "user": current_user
+    })
+
+
+# Video Model Management Endpoints
+
+@app.get("/api/video_models")
+async def get_video_models(
+    skip: int = 0,
+    limit: int = 100,
+    current_user: User = Depends(require_login),
+    db: Session = Depends(get_db_with_pool)
+):
+    """获取视频形象列表"""
+    if current_user.user_type == "admin":
+        video_models = get_all_video_models(db, skip, limit)
+        total = get_all_video_models_count(db)
+    else:
+        video_models = get_video_models_by_user(
+            db, current_user.id, skip, limit)
+        total = get_video_models_count_by_user(db, current_user.id)
+
+    return {
+        "code": 200,
+        "msg": "ok",
+        "data": [
+            {
+                "id": video_model.id,
+                "model_name": video_model.model_name,
+                "model_uuid": video_model.model_uuid,
+                "train_status": video_model.train_status,
+                "download_url": video_model.download_url,
+                "error_reason": video_model.error_reason,
+                "created_time": video_model.created_time.isoformat(),
+                "updated_time": video_model.updated_time.isoformat(),
+                "owner": video_model.owner.nickname if current_user.user_type == "admin" else None
+            }
+            for video_model in video_models
+        ],
+        "total": total
+    }
+
+
+@app.post("/api/video_models")
+async def create_video_model_api(
+    request: VideoModelCreateRequest,
+    current_user: User = Depends(require_login),
+    db: Session = Depends(get_db_with_pool)
+):
+    """创建视频形象"""
+    video_model = create_video_model(db, current_user.id, request.model_name)
+
+    return {
+        "code": 200,
+        "msg": "视频形象创建成功",
+        "data": {
+            "id": video_model.id,
+            "model_name": video_model.model_name,
+            "model_uuid": video_model.model_uuid,
+            "train_status": video_model.train_status
+        }
+    }
+
+
+@app.put("/api/video_models/{model_uuid}")
+async def update_video_model_api(
+    model_uuid: str,
+    request: VideoModelUpdateRequest,
+    current_user: User = Depends(require_login),
+    db: Session = Depends(get_db_with_pool)
+):
+    """更新视频形象"""
+    # Check if video model exists and user has permission
+    video_model = get_video_model_by_uuid(db, model_uuid)
+    if not video_model:
+        raise HTTPException(status_code=404, detail="视频形象不存在")
+
+    # Check permission
+    if current_user.user_type != "admin" and video_model.user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="无权限操作此视频形象")
+
+    updated_video_model = update_video_model_name(
+        db, model_uuid, request.model_name)
+
+    return {
+        "code": 200,
+        "msg": "视频形象更新成功",
+        "data": {
+            "id": updated_video_model.id,
+            "model_name": updated_video_model.model_name,
+            "model_uuid": updated_video_model.model_uuid,
+            "train_status": updated_video_model.train_status
+        }
+    }
+
+
+@app.delete("/api/video_models/{model_uuid}")
+async def delete_video_model_api(
+    model_uuid: str,
+    current_user: User = Depends(require_login),
+    db: Session = Depends(get_db_with_pool)
+):
+    """删除视频形象"""
+    # Check if video model exists and user has permission
+    video_model = get_video_model_by_uuid(db, model_uuid)
+    if not video_model:
+        raise HTTPException(status_code=404, detail="视频形象不存在")
+
+    # Check permission
+    if current_user.user_type != "admin" and video_model.user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="无权限操作此视频形象")
+
+    # Delete video files
+    video_dir = os.path.join("videos", model_uuid)
+    if os.path.exists(video_dir):
+        try:
+            shutil.rmtree(video_dir)
+            logger.info(f"Deleted video directory: {video_dir}")
+        except Exception as e:
+            logger.warning(
+                f"Failed to delete video directory {video_dir}: {str(e)}")
+
+    # Delete from database
+    success = delete_video_model(db, model_uuid)
+    if not success:
+        raise HTTPException(status_code=500, detail="删除失败")
+
+    return {
+        "code": 200,
+        "msg": "视频形象删除成功"
+    }
+
+
+@app.post("/api/video_train")
+async def video_train_api(
+    request: VideoTrainRequest,
+    video_file: UploadFile = File(...),
+    current_user: User = Depends(require_login),
+    db: Session = Depends(get_db_with_pool)
+):
+    """视频训练接口"""
+    model_uuid = request.model_uuid
+
+    # Check if video model exists and user has permission
+    video_model = get_video_model_by_uuid(db, model_uuid)
+    if not video_model:
+        raise HTTPException(status_code=404, detail="视频形象不存在")
+
+    # Check permission
+    if current_user.user_type != "admin" and video_model.user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="无权限操作此视频形象")
+
+    try:
+        # Create video directory
+        video_dir = os.path.join("videos", model_uuid)
+        os.makedirs(video_dir, exist_ok=True)
+
+        # Get file extension
+        file_extension = os.path.splitext(video_file.filename)[1]
+        if not file_extension:
+            file_extension = ".mp4"  # Default extension
+
+        # Save video file
+        video_path = os.path.join(video_dir, f"source{file_extension}")
+
+        with open(video_path, "wb") as buffer:
+            content = await video_file.read()
+            buffer.write(content)
+
+        logger.info(f"Video file saved: {video_path}")
+
+        # Update model status to training
+        update_video_model_status(db, model_uuid, "training")
+
+        # Set download URL
+        download_url = f"/video_models/{model_uuid}"
+
+        # Update model with download URL and completed status
+        # In a real implementation, you would start actual training here
+        # For now, we'll just mark it as completed
+        update_video_model_status(db, model_uuid, "completed", download_url)
+
+        current_time = int(time.time())
+
+        return {
+            "code": 200,
+            "msg": "ok",
+            "time": str(current_time),
+            "model_id": model_uuid,
+        }
+
+    except Exception as e:
+        logger.error(f"Video training failed: {str(e)}")
+        update_video_model_status(
+            db, model_uuid, "failed", error_reason=str(e))
+        raise HTTPException(status_code=500, detail=f"训练失败: {str(e)}")
+
+
+@app.get("/video_models/{model_uuid}")
+async def download_video_model(model_uuid: str, db: Session = Depends(get_db_with_pool)):
+    """视频形象下载接口"""
+    video_model = get_video_model_by_uuid(db, model_uuid)
+    if not video_model:
+        raise HTTPException(status_code=404, detail="视频形象不存在")
+
+    if video_model.train_status != "completed":
+        raise HTTPException(status_code=400, detail="视频形象训练未完成")
+
+    # Find the source video file
+    video_dir = os.path.join("videos", model_uuid)
+    if not os.path.exists(video_dir):
+        raise HTTPException(status_code=404, detail="视频文件不存在")
+
+    # Look for source file with any extension
+    source_files = [f for f in os.listdir(
+        video_dir) if f.startswith("source.")]
+    if not source_files:
+        raise HTTPException(status_code=404, detail="源视频文件不存在")
+
+    video_path = os.path.join(video_dir, source_files[0])
+
+    if not os.path.exists(video_path):
+        raise HTTPException(status_code=404, detail="视频文件不存在")
+
+    return FileResponse(
+        video_path,
+        media_type="video/mp4",
+        filename=f"{video_model.model_name}.mp4"
+    )
+
+
+@app.post("/api/video_gene")
+async def video_generate_api(
+    request: VideoGenerateRequest,
+    current_user: User = Depends(require_login),
+    db: Session = Depends(get_db_with_pool)
+):
+    """视频合成接口"""
+    try:
+        # Check if audio model exists
+        audio_model = db.query(Model).filter(
+            Model.model_uuid == request.model_uuid).first()
+        if not audio_model:
+            raise HTTPException(status_code=404, detail="音频模型不存在")
+
+        # Check if video model exists
+        video_model = get_video_model_by_uuid(db, request.video_model_uuid)
+        if not video_model:
+            raise HTTPException(status_code=404, detail="视频形象不存在")
+
+        # Check if video model is completed
+        if video_model.train_status != "completed":
+            raise HTTPException(status_code=400, detail="视频形象训练未完成")
+
+        # Check permissions
+        if current_user.user_type != "admin":
+            if audio_model.user_id != current_user.id:
+                raise HTTPException(status_code=403, detail="无权限使用此音频模型")
+            if video_model.user_id != current_user.id:
+                raise HTTPException(status_code=403, detail="无权限使用此视频形象")
+
+        # Create task
+        task_name = f"视频合成_{int(time.time())}"
+        task = create_task(
+            db,
+            current_user.id,
+            task_name,
+            request.content,
+            request.model_uuid,
+            request.video_model_uuid
+        )
+
+        # Get video file path
+        video_dir = os.path.join("videos", request.video_model_uuid)
+        source_files = [f for f in os.listdir(
+            video_dir) if f.startswith("source.")]
+        if not source_files:
+            raise HTTPException(status_code=404, detail="视频源文件不存在")
+
+        video_file_path = os.path.join(video_dir, source_files[0])
+
+        # Update task status to processing
+        update_task_status(db, task.task_uuid, "processing")
+
+        # Queue video synthesis task
+        asyncio.create_task(
+            video_synthesizer.queue_synthesis_task(
+                task_id=task.task_uuid,
+                model_id=request.model_uuid,
+                video_file_path=video_file_path,
+                content=request.content,
+                callback_url=""
+            )
+        )
+
+        return {
+            "code": 200,
+            "msg": "任务已提交",
+            "data": {
+                "task_uuid": task.task_uuid,
+                "task_name": task.task_name,
+                "status": "processing"
+            }
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Video generation failed: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"合成失败: {str(e)}")
+
+
 # Application entry point
+if __name__ == "__main__":
+    import uvicorn
+    # Use single worker to avoid multiprocessing issues
+    uvicorn.run(app, host="0.0.0.0", port=8880, workers=1)
 
 
 if __name__ == "__main__":

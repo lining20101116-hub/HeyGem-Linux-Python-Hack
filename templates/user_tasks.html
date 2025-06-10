@@ -51,16 +51,28 @@
                         <input type="text" class="form-control" id="taskName" name="task_name" required>
                     </div>
                     <div class="mb-3">
-                        <label for="taskModelSelect" class="form-label">选择模型</label>
+                        <label for="taskModelSelect" class="form-label">选择音频模型</label>
                         <div class="input-group">
                             <select class="form-select" id="taskModelSelect" name="model_uuid" required>
-                                <option value="">请选择已训练完成的模型</option>
+                                <option value="">请选择已训练完成的音频模型</option>
                             </select>
                             <button class="btn btn-outline-secondary" type="button" id="refreshTaskModels" onclick="refreshModels()">
                                 <i class="bi bi-arrow-clockwise"></i>
                             </button>
                         </div>
-                        <div class="form-text">只能选择训练完成的模型</div>
+                        <div class="form-text">只能选择训练完成的音频模型</div>
+                    </div>
+                    <div class="mb-3">
+                        <label for="taskVideoModelSelect" class="form-label">选择视频形象</label>
+                        <div class="input-group">
+                            <select class="form-select" id="taskVideoModelSelect" name="video_model_uuid" required>
+                                <option value="">请选择已训练完成的视频形象</option>
+                            </select>
+                            <button class="btn btn-outline-secondary" type="button" id="refreshTaskVideoModels" onclick="refreshVideoModels()">
+                                <i class="bi bi-arrow-clockwise"></i>
+                            </button>
+                        </div>
+                        <div class="form-text">只能选择训练完成的视频形象</div>
                     </div>
                     <div class="mb-3">
                         <label for="taskContent" class="form-label">文案内容</label>
@@ -117,10 +129,10 @@
                 <div class="modal-body">
                     <input type="hidden" id="generateTaskUuid" name="task_uuid">
                     <div class="mb-3">
-                        <label for="modelSelect" class="form-label">选择模型</label>
+                        <label for="modelSelect" class="form-label">选择音频模型</label>
                         <div class="input-group">
                             <select class="form-select" id="modelSelect" name="model_uuid" required>
-                                <option value="">请选择模型</option>
+                                <option value="">请选择音频模型</option>
                             </select>
                             <button class="btn btn-outline-secondary" type="button" id="refreshGenerateModels" onclick="refreshModels()">
                                 <i class="bi bi-arrow-clockwise"></i>
@@ -128,9 +140,15 @@
                         </div>
                     </div>
                     <div class="mb-3">
-                        <label for="videoFile" class="form-label">选择视频文件</label>
-                        <input type="file" class="form-control" id="videoFile" name="video_file" accept="video/*" required>
-                        <div class="form-text">支持 MP4, AVI, MOV 格式</div>
+                        <label for="videoModelSelect" class="form-label">选择视频形象</label>
+                        <div class="input-group">
+                            <select class="form-select" id="videoModelSelect" name="video_model_uuid" required>
+                                <option value="">请选择视频形象</option>
+                            </select>
+                            <button class="btn btn-outline-secondary" type="button" id="refreshGenerateVideoModels" onclick="refreshVideoModels()">
+                                <i class="bi bi-arrow-clockwise"></i>
+                            </button>
+                        </div>
                     </div>
                     <div class="mb-3">
                         <label for="generateContent" class="form-label">文案内容</label>
@@ -151,6 +169,7 @@
 <script>
 let tasks = [];
 let models = [];
+let videoModels = [];
 
 document.addEventListener('DOMContentLoaded', function() {
     // 优先加载任务列表
@@ -165,6 +184,7 @@ document.addEventListener('DOMContentLoaded', function() {
         createTaskButton.addEventListener('click', function() {
             if (!modelsLoaded) {
                 loadCompletedModels();
+                loadCompletedVideoModels();
                 modelsLoaded = true;
             }
         });
@@ -255,6 +275,50 @@ async function loadCompletedModels() {
     }
 }
 
+async function loadCompletedVideoModels() {
+    try {
+        // 显示加载状态
+        const taskSelect = document.getElementById('taskVideoModelSelect');
+        const generateSelect = document.getElementById('videoModelSelect');
+
+        if (taskSelect) {
+            taskSelect.innerHTML = '<option value="">加载中...</option>';
+            taskSelect.disabled = true;
+        }
+        if (generateSelect) {
+            generateSelect.innerHTML = '<option value="">加载中...</option>';
+            generateSelect.disabled = true;
+        }
+
+        const response = await axios.get('/api/video_models?limit=100');
+        if (response.data.code === 200) {
+            // 只保留已完成训练的视频形象
+            videoModels = response.data.data.filter(vm => vm.train_status === 'completed');
+            updateTaskVideoModelSelect();
+            updateGenerateVideoModelSelect();
+        } else {
+            throw new Error(response.data.msg || '获取视频形象列表失败');
+        }
+    } catch (error) {
+        console.error('Error loading completed video models:', error);
+
+        // 显示错误状态
+        const taskSelect = document.getElementById('taskVideoModelSelect');
+        const generateSelect = document.getElementById('videoModelSelect');
+
+        if (taskSelect) {
+            taskSelect.innerHTML = '<option value="">加载失败，请重试</option>';
+            taskSelect.disabled = false;
+        }
+        if (generateSelect) {
+            generateSelect.innerHTML = '<option value="">加载失败，请重试</option>';
+            generateSelect.disabled = false;
+        }
+
+        showAlert('加载视频形象列表失败，请刷新页面重试', 'warning');
+    }
+}
+
 function updateTaskModelSelect() {
     const select = document.getElementById('taskModelSelect');
     if (!select) return;
@@ -306,6 +370,64 @@ function updateGenerateModelSelect() {
         const option = document.createElement('option');
         option.value = model.model_uuid;
         option.textContent = model.model_name + (model.owner ? ` (${model.owner})` : '');
+        fragment.appendChild(option);
+    });
+
+    select.innerHTML = '';
+    select.appendChild(fragment);
+}
+
+function updateTaskVideoModelSelect() {
+    const select = document.getElementById('taskVideoModelSelect');
+    if (!select) return;
+
+    select.disabled = false;
+
+    if (videoModels.length === 0) {
+        select.innerHTML = '<option value="">暂无可用视频形象</option>';
+        return;
+    }
+
+    // 使用文档片段提高性能
+    const fragment = document.createDocumentFragment();
+    const defaultOption = document.createElement('option');
+    defaultOption.value = '';
+    defaultOption.textContent = '请选择已训练完成的视频形象';
+    fragment.appendChild(defaultOption);
+
+    videoModels.forEach(videoModel => {
+        const option = document.createElement('option');
+        option.value = videoModel.model_uuid;
+        option.textContent = videoModel.model_name + (videoModel.owner ? ` (${videoModel.owner})` : '');
+        fragment.appendChild(option);
+    });
+
+    select.innerHTML = '';
+    select.appendChild(fragment);
+}
+
+function updateGenerateVideoModelSelect() {
+    const select = document.getElementById('videoModelSelect');
+    if (!select) return;
+
+    select.disabled = false;
+
+    if (videoModels.length === 0) {
+        select.innerHTML = '<option value="">暂无可用视频形象</option>';
+        return;
+    }
+
+    // 使用文档片段提高性能
+    const fragment = document.createDocumentFragment();
+    const defaultOption = document.createElement('option');
+    defaultOption.value = '';
+    defaultOption.textContent = '请选择视频形象';
+    fragment.appendChild(defaultOption);
+
+    videoModels.forEach(videoModel => {
+        const option = document.createElement('option');
+        option.value = videoModel.model_uuid;
+        option.textContent = videoModel.model_name + (videoModel.owner ? ` (${videoModel.owner})` : '');
         fragment.appendChild(option);
     });
 
@@ -365,7 +487,8 @@ async function handleCreateTask(e) {
     const data = {
         task_name: formData.get('task_name'),
         content: formData.get('content'),
-        model_uuid: formData.get('model_uuid')
+        model_uuid: formData.get('model_uuid'),
+        video_model_uuid: formData.get('video_model_uuid')
     };
 
     try {
@@ -444,6 +567,11 @@ function generateVideo(taskUuid, content, modelUuid) {
         }
     }
 
+    // 确保视频形象已加载
+    if (videoModels.length === 0) {
+        loadCompletedVideoModels();
+    }
+
     new bootstrap.Modal(document.getElementById('generateVideoModal')).show();
 }
 
@@ -452,10 +580,16 @@ async function handleGenerateVideo(e) {
 
     const formData = new FormData(e.target);
 
+    const data = {
+        model_uuid: formData.get('model_uuid'),
+        video_model_uuid: formData.get('video_model_uuid'),
+        content: formData.get('content')
+    };
+
     try {
-        const response = await axios.post('/video_gene', formData, {
+        const response = await axios.post('/api/video_gene', data, {
             headers: {
-                'Content-Type': 'multipart/form-data'
+                'Content-Type': 'application/json'
             }
         });
 
@@ -469,7 +603,11 @@ async function handleGenerateVideo(e) {
             showAlert(response.data.msg || '合成提交失败', 'danger');
         }
     } catch (error) {
-        showAlert('合成提交失败', 'danger');
+        let message = '合成提交失败';
+        if (error.response && error.response.data && error.response.data.detail) {
+            message = error.response.data.detail;
+        }
+        showAlert(message, 'danger');
     }
 }
 
@@ -501,9 +639,31 @@ async function refreshModels() {
 
     try {
         await loadCompletedModels();
-        showAlert('模型列表已刷新', 'success');
+        showAlert('音频模型列表已刷新', 'success');
     } catch (error) {
-        showAlert('刷新模型列表失败', 'danger');
+        showAlert('刷新音频模型列表失败', 'danger');
+    } finally {
+        // 恢复刷新按钮
+        refreshButtons.forEach(btn => {
+            btn.disabled = false;
+            btn.innerHTML = '<i class="bi bi-arrow-clockwise"></i>';
+        });
+    }
+}
+
+async function refreshVideoModels() {
+    // 禁用刷新按钮，防止重复点击
+    const refreshButtons = document.querySelectorAll('#refreshTaskVideoModels, #refreshGenerateVideoModels');
+    refreshButtons.forEach(btn => {
+        btn.disabled = true;
+        btn.innerHTML = '<i class="bi bi-arrow-clockwise spin"></i>';
+    });
+
+    try {
+        await loadCompletedVideoModels();
+        showAlert('视频形象列表已刷新', 'success');
+    } catch (error) {
+        showAlert('刷新视频形象列表失败', 'danger');
     } finally {
         // 恢复刷新按钮
         refreshButtons.forEach(btn => {

@@ -70,11 +70,8 @@ class User(Base):
     # Relationships
     models = relationship("Model", back_populates="owner",
                           cascade="all, delete-orphan")
-    tasks = relationship("Task", back_populates="owner",
-                         cascade="all, delete-orphan")
-
-    models = relationship("Model", back_populates="owner",
-                          cascade="all, delete-orphan")
+    video_models = relationship("VideoModel", back_populates="owner",
+                                cascade="all, delete-orphan")
     tasks = relationship("Task", back_populates="owner",
                          cascade="all, delete-orphan")
 
@@ -122,25 +119,43 @@ class Model(Base):
     owner = relationship("User", back_populates="models")
 
 
+class VideoModel(Base):
+    __tablename__ = "video_models"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    model_name = Column(String(200), nullable=False)
+    video_file_path = Column(String(500), nullable=True)  # 视频文件路径
+    download_url = Column(String(500), nullable=True)
+    model_uuid = Column(CHAR(36), unique=True, index=True,
+                        nullable=False, default=lambda: str(uuid.uuid4()))
+    train_status = Column(Enum('new', 'training', 'completed', 'failed', name='video_train_status_enum'),
+                          nullable=False, default='new')
+    error_reason = Column(Text, nullable=True)
+    created_time = Column(DateTime, default=datetime.now)
+    updated_time = Column(DateTime, default=datetime.now,
+                          onupdate=datetime.now)
+
+    # Relationships
+    owner = relationship("User", back_populates="video_models")
+
+
 class Task(Base):
     __tablename__ = "tasks"
 
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
-    model_uuid = Column(CHAR(36), nullable=True)  # 关联的模型UUID
+    model_uuid = Column(CHAR(36), nullable=True)  # 关联的音频模型UUID
+    video_model_uuid = Column(CHAR(36), nullable=True)  # 关联的视频形象UUID
     task_name = Column(String(200), nullable=False)
     content = Column(Text, nullable=True)  # 文案内容
     download_url = Column(String(500), nullable=True)
-    task_uuid = Column(CHAR(36), unique=True, index=True,
-                       nullable=False, default=lambda: str(uuid.uuid4()))
     task_uuid = Column(CHAR(36), unique=True, index=True,
                        nullable=False, default=lambda: str(uuid.uuid4()))
     task_status = Column(Enum('new', 'processing', 'completed', 'failed', name='task_status_enum'),
                          nullable=False, default='new')
     error_reason = Column(Text, nullable=True)
     created_time = Column(DateTime, default=datetime.now)
-    updated_time = Column(DateTime, default=datetime.now,
-                          onupdate=datetime.now)
     updated_time = Column(DateTime, default=datetime.now,
                           onupdate=datetime.now)
 
@@ -360,18 +375,115 @@ def get_all_tasks_count(db: Session) -> int:
     return db.query(Task).count()
 
 
-def create_task(db: Session, user_id: int, task_name: str, content: str = None, model_uuid: str = None) -> Task:
+def create_task(db: Session, user_id: int, task_name: str, content: str = None,
+                model_uuid: str = None, video_model_uuid: str = None) -> Task:
     """创建任务"""
     task = Task(
         user_id=user_id,
         task_name=task_name,
         content=content,
-        model_uuid=model_uuid
+        model_uuid=model_uuid,
+        video_model_uuid=video_model_uuid
     )
     db.add(task)
     db.commit()
     db.refresh(task)
     return task
+
+
+# Video Model related functions
+def get_video_models_by_user(db: Session, user_id: int, skip: int = 0, limit: int = 100) -> List[VideoModel]:
+    """获取用户的视频形象列表"""
+    return db.query(VideoModel).filter(VideoModel.user_id == user_id).order_by(VideoModel.created_time.desc()).offset(skip).limit(limit).all()
+
+
+def get_all_video_models(db: Session, skip: int = 0, limit: int = 100) -> List[VideoModel]:
+    """获取所有视频形象列表（管理员用）"""
+    from sqlalchemy.orm import joinedload
+    return db.query(VideoModel).options(joinedload(VideoModel.owner)).order_by(VideoModel.created_time.desc()).offset(skip).limit(limit).all()
+
+
+def get_completed_video_models_by_user(db: Session, user_id: int, limit: int = 50) -> List[VideoModel]:
+    """获取用户的已完成视频形象列表"""
+    return db.query(VideoModel).filter(
+        VideoModel.user_id == user_id,
+        VideoModel.train_status == 'completed'
+    ).order_by(VideoModel.updated_time.desc()).limit(limit).all()
+
+
+def get_all_completed_video_models(db: Session, limit: int = 100) -> List[VideoModel]:
+    """获取所有已完成视频形象列表（管理员用）"""
+    from sqlalchemy.orm import joinedload
+    return db.query(VideoModel).options(joinedload(VideoModel.owner)).filter(
+        VideoModel.train_status == 'completed'
+    ).order_by(VideoModel.updated_time.desc()).limit(limit).all()
+
+
+def get_video_models_count_by_user(db: Session, user_id: int) -> int:
+    """获取用户视频形象总数"""
+    return db.query(VideoModel).filter(VideoModel.user_id == user_id).count()
+
+
+def get_all_video_models_count(db: Session) -> int:
+    """获取所有视频形象总数"""
+    return db.query(VideoModel).count()
+
+
+def create_video_model(db: Session, user_id: int, model_name: str) -> VideoModel:
+    """创建视频形象"""
+    video_model = VideoModel(
+        user_id=user_id,
+        model_name=model_name
+    )
+    db.add(video_model)
+    db.commit()
+    db.refresh(video_model)
+    return video_model
+
+
+def get_video_model_by_uuid(db: Session, model_uuid: str) -> Optional[VideoModel]:
+    """根据UUID获取视频形象"""
+    return db.query(VideoModel).filter(VideoModel.model_uuid == model_uuid).first()
+
+
+def update_video_model_status(db: Session, model_uuid: str, status: str,
+                              download_url: str = None, error_reason: str = None) -> Optional[VideoModel]:
+    """更新视频形象状态"""
+    video_model = db.query(VideoModel).filter(
+        VideoModel.model_uuid == model_uuid).first()
+    if video_model:
+        video_model.train_status = status
+        if download_url is not None:
+            video_model.download_url = download_url
+        if error_reason is not None:
+            video_model.error_reason = error_reason
+        video_model.updated_time = datetime.now()
+        db.commit()
+        db.refresh(video_model)
+    return video_model
+
+
+def update_video_model_name(db: Session, model_uuid: str, model_name: str) -> Optional[VideoModel]:
+    """更新视频形象名称"""
+    video_model = db.query(VideoModel).filter(
+        VideoModel.model_uuid == model_uuid).first()
+    if video_model:
+        video_model.model_name = model_name
+        video_model.updated_time = datetime.now()
+        db.commit()
+        db.refresh(video_model)
+    return video_model
+
+
+def delete_video_model(db: Session, model_uuid: str) -> bool:
+    """删除视频形象"""
+    video_model = db.query(VideoModel).filter(
+        VideoModel.model_uuid == model_uuid).first()
+    if video_model:
+        db.delete(video_model)
+        db.commit()
+        return True
+    return False
 
 
 def update_model_status(db: Session, model_uuid: str, status: str,
