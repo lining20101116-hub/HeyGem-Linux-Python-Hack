@@ -1,4 +1,8 @@
 import os
+import sys
+import os
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import uuid
 import time
 import shutil
@@ -17,7 +21,7 @@ from fastapi.templating import Jinja2Templates
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
-# VideoSynthesizer will be imported in lifespan to avoid multiprocessing issues
+from video_synthesis import VideoSynthesizer
 import redis
 # Import our modules
 from database import (
@@ -102,7 +106,7 @@ async def lifespan(app: FastAPI):
                 try:
                     logger.info("获得锁，开始初始化视频合成器...")
                     # Import VideoSynthesizer here to avoid multiprocessing issues
-                    from video_synthesis import VideoSynthesizer
+
                     video_synthesizer = VideoSynthesizer()
                     start_time = int(time.time())
                     logger.info(f"视频合成器初始化成功，时间: {start_time}")
@@ -1802,13 +1806,14 @@ async def video_generate_api(
         raise HTTPException(status_code=500, detail=f"合成失败: {str(e)}")
 
 
+
+
+
+# if __name__ == "__main__":
+#     import uvicorn
+#     uvicorn.run(app, host="0.0.0.0", port=8880)
 # Application entry point
 if __name__ == "__main__":
     import uvicorn
     # Use single worker to avoid multiprocessing issues
     uvicorn.run(app, host="0.0.0.0", port=8880, workers=1)
-
-
-if __name__ == "__main__":
-    import uvicorn
-    uvicorn.run("management_api:app", host="0.0.0.0", port=8880, workers=2)

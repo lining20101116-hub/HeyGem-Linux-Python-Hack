@@ -12,7 +12,10 @@ import traceback
 from typing import Optional, Tuple
 import threading
 import queue
+import sys
+import os
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from task_manager import video_task_manager
 import service.trans_dh_service
 
