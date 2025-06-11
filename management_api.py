@@ -1629,13 +1629,12 @@ async def delete_video_model_api(
 
 @app.post("/api/video_train")
 async def video_train_api(
-    request: VideoTrainRequest,
+    model_uuid: str = Form(...),
     video_file: UploadFile = File(...),
     current_user: User = Depends(require_login),
     db: Session = Depends(get_db_with_pool)
 ):
     """视频训练接口"""
-    model_uuid = request.model_uuid
 
     # Check if video model exists and user has permission
     video_model = get_video_model_by_uuid(db, model_uuid)
@@ -1647,20 +1646,35 @@ async def video_train_api(
         raise HTTPException(status_code=403, detail="无权限操作此视频形象")
 
     try:
+        # Validate video file
+        if not video_file.filename:
+            raise HTTPException(status_code=400, detail="未选择视频文件")
+
+        # Check file size (limit to 100MB)
+        content = await video_file.read()
+        if len(content) == 0:
+            raise HTTPException(status_code=400, detail="视频文件为空")
+
+        if len(content) > 100 * 1024 * 1024:  # 100MB
+            raise HTTPException(status_code=400, detail="视频文件过大，请上传小于100MB的文件")
+
+        # Check file extension
+        file_extension = os.path.splitext(video_file.filename)[1].lower()
+        allowed_extensions = ['.mp4', '.avi', '.mov', '.mkv', '.webm']
+        if file_extension not in allowed_extensions:
+            raise HTTPException(
+                status_code=400,
+                detail=f"不支持的视频格式，请上传 {', '.join(allowed_extensions)} 格式的文件"
+            )
+
         # Create video directory
         video_dir = os.path.join("videos", model_uuid)
         os.makedirs(video_dir, exist_ok=True)
-
-        # Get file extension
-        file_extension = os.path.splitext(video_file.filename)[1]
-        if not file_extension:
-            file_extension = ".mp4"  # Default extension
 
         # Save video file
         video_path = os.path.join(video_dir, f"source{file_extension}")
 
         with open(video_path, "wb") as buffer:
-            content = await video_file.read()
             buffer.write(content)
 
         logger.info(f"Video file saved: {video_path}")

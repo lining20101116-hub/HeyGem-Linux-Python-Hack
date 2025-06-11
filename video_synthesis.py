@@ -293,7 +293,7 @@ class VideoSynthesizer:
         # Initialize task queue and worker threads
         self.task_queue = queue.Queue()
         self.worker_threads = []
-        self.max_workers = 3  # Maximum number of concurrent synthesis tasks
+        self.max_workers = 1  # Maximum number of concurrent synthesis tasks
         self.start_worker_threads()
 
     def process_video(
