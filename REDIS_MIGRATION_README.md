@@ -85,7 +85,8 @@ docker run -d -p 6379:6379 redis:latest
 ```bash
 # 系统服务
 sudo systemctl start redis
-
+# 或者
+/etc/init.d/redis-server restart
 # 或直接启动
 redis-server
 

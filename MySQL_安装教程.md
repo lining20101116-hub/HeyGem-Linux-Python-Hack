@@ -77,6 +77,8 @@ sudo mysql_secure_installation
 连接到MySQL：
 ```bash
 sudo mysql -u root
+# 或者
+sudo service mysql start
 ```
 
 执行以下SQL命令：
