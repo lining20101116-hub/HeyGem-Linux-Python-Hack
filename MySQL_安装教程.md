@@ -43,6 +43,10 @@ sudo apt install mysql-server mysql-client -y
 sudo mysqld_safe --user=mysql &
 ```
 
+# 或者
+sudo service mysql start
+
+
 ### 4. 验证安装
 
 ```bash
@@ -77,8 +81,6 @@ sudo mysql_secure_installation
 连接到MySQL：
 ```bash
 sudo mysql -u root
-# 或者
-sudo service mysql start
 ```
 
 执行以下SQL命令：

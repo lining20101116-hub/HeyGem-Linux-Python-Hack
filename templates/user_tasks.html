@@ -462,7 +462,7 @@ function renderTasksTable() {
                         <i class="bi bi-pencil"></i>
                     </button>
                     ${task.task_status === 'new' ? `
-                        <button class="btn btn-outline-success" onclick="generateVideo('${task.task_uuid}', '${task.content || ''}', '${task.model_uuid || ''}')">
+                        <button class="btn btn-outline-success" onclick="generateVideo('${task.task_uuid}', '${task.content || ''}', '${task.model_uuid || ''}', '${task.video_model_uuid || ''}')">
                             <i class="bi bi-play"></i>
                         </button>
                     ` : ''}
@@ -546,21 +546,26 @@ async function handleEditTask(e) {
     }
 }
 
-function generateVideo(taskUuid, content, modelUuid) {
+function generateVideo(taskUuid, content, modelUuid, videoModelUuid) {
     document.getElementById('generateTaskUuid').value = taskUuid;
     document.getElementById('generateContent').value = content;
+
+    // 设置内容为只读
+    const contentTextarea = document.getElementById('generateContent');
+    contentTextarea.readOnly = true;
+    contentTextarea.style.backgroundColor = '#f8f9fa';
 
     // 确保模型已加载
     if (models.length === 0) {
         loadCompletedModels().then(() => {
-            // 设置默认选中的模型
+            // 设置默认选中的音频模型
             const modelSelect = document.getElementById('modelSelect');
             if (modelUuid && modelSelect) {
                 modelSelect.value = modelUuid;
             }
         });
     } else {
-        // 设置默认选中的模型
+        // 设置默认选中的音频模型
         const modelSelect = document.getElementById('modelSelect');
         if (modelUuid && modelSelect) {
             modelSelect.value = modelUuid;
@@ -569,10 +574,31 @@ function generateVideo(taskUuid, content, modelUuid) {
 
     // 确保视频形象已加载
     if (videoModels.length === 0) {
-        loadCompletedVideoModels();
+        loadCompletedVideoModels().then(() => {
+            // 设置默认选中的视频形象
+            const videoModelSelect = document.getElementById('videoModelSelect');
+            if (videoModelUuid && videoModelSelect) {
+                videoModelSelect.value = videoModelUuid;
+            }
+        });
+    } else {
+        // 设置默认选中的视频形象
+        const videoModelSelect = document.getElementById('videoModelSelect');
+        if (videoModelUuid && videoModelSelect) {
+            videoModelSelect.value = videoModelUuid;
+        }
     }
 
-    new bootstrap.Modal(document.getElementById('generateVideoModal')).show();
+    const modal = new bootstrap.Modal(document.getElementById('generateVideoModal'));
+
+    // 添加模态框关闭事件监听器，重置内容字段状态
+    document.getElementById('generateVideoModal').addEventListener('hidden.bs.modal', function () {
+        const contentTextarea = document.getElementById('generateContent');
+        contentTextarea.readOnly = false;
+        contentTextarea.style.backgroundColor = '';
+    }, { once: true });
+
+    modal.show();
 }
 
 async function handleGenerateVideo(e) {
