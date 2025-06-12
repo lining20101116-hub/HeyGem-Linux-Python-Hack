@@ -15,7 +15,7 @@ from datetime import datetime
 from typing import Optional, List, Dict, Any
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Depends, HTTPException, status, Request, Response, Form, File, UploadFile
-from fastapi.responses import JSONResponse, FileResponse, RedirectResponse
+from fastapi.responses import JSONResponse, FileResponse, RedirectResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from fastapi.middleware.cors import CORSMiddleware
@@ -23,6 +23,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from video_synthesis import VideoSynthesizer
 import redis
+os.environ['PYTORCH_CUDA_ALLOC_CONF'] = 'expandable_segments:True,garbage_collection_threshold:0.8,max_split_size_mb:100'
+
 # Import our modules
 from database import (
     get_db, get_db_session, init_database, reset_processing_tasks,
@@ -1417,6 +1419,7 @@ async def admin_login_page(request: Request):
     return templates.TemplateResponse("admin_login.html", {"request": request})
 
 
+
 @app.get("/admin/dashboard")
 async def admin_dashboard(request: Request, current_user: User = Depends(require_admin)):
     """管理员仪表板"""
@@ -1830,4 +1833,4 @@ async def video_generate_api(
 if __name__ == "__main__":
     import uvicorn
     # Use single worker to avoid multiprocessing issues
-    uvicorn.run(app, host="0.0.0.0", port=8880, workers=1)
+    uvicorn.run(app, host="0.0.0.0", port=8880)
