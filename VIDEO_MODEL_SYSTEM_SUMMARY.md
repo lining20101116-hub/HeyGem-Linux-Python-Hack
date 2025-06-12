@@ -99,10 +99,11 @@ result/
 ### video_models 表
 ```sql
 CREATE TABLE video_models (
-    id INTEGER PRIMARY KEY,
-    user_id INTEGER NOT NULL,
+    id INT PRIMARY KEY AUTO_INCREMENT,
+    user_id INT NOT NULL,
     model_name VARCHAR(255) NOT NULL,
     model_uuid CHAR(36) UNIQUE NOT NULL,
+    video_file_path VARCHAR(500),
     train_status VARCHAR(50) DEFAULT 'new',
     download_url VARCHAR(500),
     error_reason TEXT,
