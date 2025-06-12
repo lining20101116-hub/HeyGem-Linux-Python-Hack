@@ -557,6 +557,7 @@ class VideoTrainRequest(BaseModel):
 
 
 class VideoGenerateRequest(BaseModel):
+    task_uuid: str
     model_uuid: str
     video_model_uuid: str
     content: str
@@ -1752,52 +1753,86 @@ async def video_generate_api(
 ):
     """视频合成接口"""
     try:
+        # 首先检查任务是否存在
+        task = db.query(Task).filter(Task.task_uuid == request.task_uuid).first()
+        if not task:
+            return {
+                "code": 404,
+                "msg": "任务不存在"
+            }
+
+        # 检查任务权限
+        if not check_task_permission(current_user, task.user_id):
+            return {
+                "code": 403,
+                "msg": "无权限操作此任务"
+            }
+
+        # 检查任务状态
+        if task.task_status != "new":
+            return {
+                "code": 400,
+                "msg": f"任务状态不正确，当前状态: {task.task_status}"
+            }
+
         # Check if audio model exists
         audio_model = db.query(Model).filter(
             Model.model_uuid == request.model_uuid).first()
         if not audio_model:
-            raise HTTPException(status_code=404, detail="音频模型不存在")
+            return {
+                "code": 404,
+                "msg": "音频模型不存在"
+            }
 
         # Check if video model exists
         video_model = get_video_model_by_uuid(db, request.video_model_uuid)
         if not video_model:
-            raise HTTPException(status_code=404, detail="视频形象不存在")
+            return {
+                "code": 404,
+                "msg": "视频形象不存在"
+            }
 
         # Check if video model is completed
         if video_model.train_status != "completed":
-            raise HTTPException(status_code=400, detail="视频形象训练未完成")
+            return {
+                "code": 400,
+                "msg": "视频形象训练未完成"
+            }
 
         # Check permissions
         if current_user.user_type != "admin":
             if audio_model.user_id != current_user.id:
-                raise HTTPException(status_code=403, detail="无权限使用此音频模型")
+                return {
+                    "code": 403,
+                    "msg": "无权限使用此音频模型"
+                }
             if video_model.user_id != current_user.id:
-                raise HTTPException(status_code=403, detail="无权限使用此视频形象")
-
-        # Create task
-        task_name = f"视频合成_{int(time.time())}"
-        task = create_task(
-            db,
-            current_user.id,
-            task_name,
-            request.content,
-            request.model_uuid,
-            request.video_model_uuid
-        )
+                return {
+                    "code": 403,
+                    "msg": "无权限使用此视频形象"
+                }
 
         # Get video file path
         video_dir = os.path.join("videos", request.video_model_uuid)
-        source_files = [f for f in os.listdir(
-            video_dir) if f.startswith("source.")]
+        if not os.path.exists(video_dir):
+            return {
+                "code": 404,
+                "msg": "视频形象文件目录不存在"
+            }
+
+        source_files = [f for f in os.listdir(video_dir) if f.startswith("source.")]
         if not source_files:
-            raise HTTPException(status_code=404, detail="视频源文件不存在")
+            return {
+                "code": 404,
+                "msg": "视频源文件不存在"
+            }
 
         video_file_path = os.path.join(video_dir, source_files[0])
 
-        # Update task status to processing
+        # Update task status to processing immediately
         update_task_status(db, task.task_uuid, "processing")
 
-        # Queue video synthesis task
+        # Queue video synthesis task asynchronously (fire and forget)
         asyncio.create_task(
             video_synthesizer.queue_synthesis_task(
                 task_id=task.task_uuid,
@@ -1808,9 +1843,10 @@ async def video_generate_api(
             )
         )
 
+        # Return immediately without waiting for synthesis to complete
         return {
             "code": 200,
-            "msg": "任务已提交",
+            "msg": "合成任务已提交",
             "data": {
                 "task_uuid": task.task_uuid,
                 "task_name": task.task_name,
@@ -1818,11 +1854,12 @@ async def video_generate_api(
             }
         }
 
-    except HTTPException:
-        raise
     except Exception as e:
         logger.error(f"Video generation failed: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"合成失败: {str(e)}")
+        return {
+            "code": 500,
+            "msg": f"合成失败: {str(e)}"
+        }
 
 
 
