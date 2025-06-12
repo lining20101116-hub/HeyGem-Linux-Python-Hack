@@ -926,6 +926,7 @@ def _get_tasks_data_direct(user_id: int, is_admin: bool, skip: int, limit: int, 
                 "task_uuid": task.task_uuid,
                 "content": task.content,
                 "model_uuid": task.model_uuid,
+                "video_model_uuid": task.video_model_uuid,
                 "task_status": task.task_status,
                 "download_url": task.download_url,
                 "error_reason": task.error_reason,
@@ -945,6 +946,7 @@ def _get_tasks_data_direct(user_id: int, is_admin: bool, skip: int, limit: int, 
                 "task_uuid": task.task_uuid,
                 "content": task.content,
                 "model_uuid": task.model_uuid,
+                "video_model_uuid": task.video_model_uuid,
                 "task_status": task.task_status,
                 "download_url": task.download_url,
                 "error_reason": task.error_reason,
@@ -1036,7 +1038,7 @@ async def create_task_api(
             )
 
     task = create_task(db, current_user.id, request.task_name,
-                       request.content, request.model_uuid)
+                       request.content, request.model_uuid, request.video_model_uuid)
 
     return {
         "code": 200,

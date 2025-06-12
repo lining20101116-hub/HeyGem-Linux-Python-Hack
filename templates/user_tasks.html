@@ -291,9 +291,14 @@ async function loadCompletedVideoModels() {
         }
 
         const response = await axios.get('/api/video_models?limit=100');
+        console.log('=== loadCompletedVideoModels Debug Info ===');
+        console.log('API response:', response.data);
         if (response.data.code === 200) {
             // 只保留已完成训练的视频形象
-            videoModels = response.data.data.filter(vm => vm.train_status === 'completed');
+            const allVideoModels = response.data.data;
+            videoModels = allVideoModels.filter(vm => vm.train_status === 'completed');
+            console.log('All video models:', allVideoModels);
+            console.log('Completed video models:', videoModels);
             updateTaskVideoModelSelect();
             updateGenerateVideoModelSelect();
         } else {
@@ -407,15 +412,20 @@ function updateTaskVideoModelSelect() {
 }
 
 function updateGenerateVideoModelSelect() {
+    console.log('=== updateGenerateVideoModelSelect Debug Info ===');
     const select = document.getElementById('videoModelSelect');
+    console.log('Video select element:', select);
     if (!select) return;
 
     select.disabled = false;
 
     if (videoModels.length === 0) {
+        console.log('No video models available');
         select.innerHTML = '<option value="">暂无可用视频形象</option>';
         return;
     }
+
+    console.log('Building options for video models:', videoModels);
 
     // 使用文档片段提高性能
     const fragment = document.createDocumentFragment();
@@ -428,22 +438,35 @@ function updateGenerateVideoModelSelect() {
         const option = document.createElement('option');
         option.value = videoModel.model_uuid;
         option.textContent = videoModel.model_name + (videoModel.owner ? ` (${videoModel.owner})` : '');
+        console.log('Adding option:', { value: option.value, text: option.textContent });
         fragment.appendChild(option);
     });
 
     select.innerHTML = '';
     select.appendChild(fragment);
+    console.log('Video select options updated. Total options:', select.options.length);
 }
 
 function renderTasksTable() {
     const tbody = document.getElementById('tasksTable');
-    
+
+    console.log('=== renderTasksTable Debug Info ===');
+    console.log('Tasks data:', tasks);
+    if (tasks.length > 0) {
+        console.log('First task sample:', tasks[0]);
+        console.log('First task video_model_uuid:', tasks[0].video_model_uuid);
+    }
+
     if (tasks.length === 0) {
         tbody.innerHTML = '<tr><td colspan="7" class="text-center text-muted">暂无数据</td></tr>';
         return;
     }
     
-    tbody.innerHTML = tasks.map(task => `
+    tbody.innerHTML = tasks.map(task => {
+        // 调试信息：检查每个任务的video_model_uuid
+        console.log(`Task ${task.task_uuid} video_model_uuid:`, task.video_model_uuid, typeof task.video_model_uuid);
+
+        return `
         <tr>
             <td>${task.task_name}</td>
             <td><code>${task.task_uuid}</code></td>
@@ -462,7 +485,7 @@ function renderTasksTable() {
                         <i class="bi bi-pencil"></i>
                     </button>
                     ${task.task_status === 'new' ? `
-                        <button class="btn btn-outline-success" onclick="generateVideo('${task.task_uuid}', '${task.content || ''}', '${task.model_uuid || ''}', '${task.video_model_uuid || ''}')">
+                        <button class="btn btn-outline-success" onclick="generateVideo('${task.task_uuid}', '${(task.content || '').replace(/'/g, "\\'")}', '${task.model_uuid || ''}', '${task.video_model_uuid || ''}')">
                             <i class="bi bi-play"></i>
                         </button>
                     ` : ''}
@@ -477,7 +500,8 @@ function renderTasksTable() {
                 </div>
             </td>
         </tr>
-    `).join('');
+        `;
+    }).join('');
 }
 
 async function handleCreateTask(e) {
@@ -547,6 +571,11 @@ async function handleEditTask(e) {
 }
 
 function generateVideo(taskUuid, content, modelUuid, videoModelUuid) {
+    console.log('=== generateVideo Debug Info ===');
+    console.log('Parameters:', { taskUuid, content, modelUuid, videoModelUuid });
+    console.log('videoModels array:', videoModels);
+    console.log('videoModels length:', videoModels.length);
+
     document.getElementById('generateTaskUuid').value = taskUuid;
     document.getElementById('generateContent').value = content;
 
@@ -559,34 +588,57 @@ function generateVideo(taskUuid, content, modelUuid, videoModelUuid) {
     if (models.length === 0) {
         loadCompletedModels().then(() => {
             // 设置默认选中的音频模型
+            setTimeout(() => {
+                const modelSelect = document.getElementById('modelSelect');
+                if (modelUuid && modelSelect) {
+                    modelSelect.value = modelUuid;
+                }
+            }, 100);
+        });
+    } else {
+        // 音频模型已加载，先更新下拉框再设置选中值
+        updateGenerateModelSelect();
+        setTimeout(() => {
             const modelSelect = document.getElementById('modelSelect');
             if (modelUuid && modelSelect) {
                 modelSelect.value = modelUuid;
             }
-        });
-    } else {
-        // 设置默认选中的音频模型
-        const modelSelect = document.getElementById('modelSelect');
-        if (modelUuid && modelSelect) {
-            modelSelect.value = modelUuid;
-        }
+        }, 50);
     }
 
     // 确保视频形象已加载
     if (videoModels.length === 0) {
+        console.log('Video models not loaded, loading now...');
         loadCompletedVideoModels().then(() => {
+            console.log('Video models loaded:', videoModels);
             // 设置默认选中的视频形象
-            const videoModelSelect = document.getElementById('videoModelSelect');
-            if (videoModelUuid && videoModelSelect) {
-                videoModelSelect.value = videoModelUuid;
-            }
+            setTimeout(() => {
+                const videoModelSelect = document.getElementById('videoModelSelect');
+                console.log('Setting video model (after load):', videoModelUuid);
+                console.log('Video select element:', videoModelSelect);
+                console.log('Available options:', Array.from(videoModelSelect.options).map(opt => ({value: opt.value, text: opt.text})));
+                if (videoModelUuid && videoModelSelect) {
+                    videoModelSelect.value = videoModelUuid;
+                    console.log('Video model value set to:', videoModelSelect.value);
+                }
+            }, 100);
         });
     } else {
-        // 设置默认选中的视频形象
-        const videoModelSelect = document.getElementById('videoModelSelect');
-        if (videoModelUuid && videoModelSelect) {
-            videoModelSelect.value = videoModelUuid;
-        }
+        console.log('Video models already loaded:', videoModels);
+        // 视频形象已加载，先更新下拉框再设置选中值
+        updateGenerateVideoModelSelect();
+        setTimeout(() => {
+            const videoModelSelect = document.getElementById('videoModelSelect');
+            console.log('Setting video model (already loaded):', videoModelUuid);
+            console.log('Video select element:', videoModelSelect);
+            console.log('Available options:', Array.from(videoModelSelect.options).map(opt => ({value: opt.value, text: opt.text})));
+            if (videoModelUuid && videoModelSelect) {
+                videoModelSelect.value = videoModelUuid;
+                console.log('Video model value set to:', videoModelSelect.value);
+            } else {
+                console.log('Cannot set video model - videoModelUuid:', videoModelUuid, 'videoModelSelect:', videoModelSelect);
+            }
+        }, 50);
     }
 
     const modal = new bootstrap.Modal(document.getElementById('generateVideoModal'));
