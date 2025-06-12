@@ -51,49 +51,76 @@
 </div>
 
 <script>
-document.getElementById('adminLoginForm').addEventListener('submit', async function(e) {
-    e.preventDefault();
-    
-    const loginBtn = document.getElementById('loginBtn');
-    const loginSpinner = document.getElementById('loginSpinner');
-    const alertContainer = document.getElementById('alert-container');
-    
-    // Show loading state
-    loginBtn.disabled = true;
-    loginSpinner.classList.remove('d-none');
-    
-    // Clear previous alerts
-    alertContainer.innerHTML = '';
-    
-    const formData = new FormData(this);
-    const data = {
-        username: formData.get('username'),
-        password: formData.get('password')
-    };
-    
-    try {
-        const response = await axios.post('/api/login', data);
-        
-        if (response.data.code === 200) {
-            if (response.data.user_type === 'admin') {
-                window.location.href = '/admin/dashboard';
-            } else {
-                showAlert('您不是管理员用户', 'danger');
-            }
-        } else {
-            showAlert(response.data.msg || '登录失败', 'danger');
-        }
-    } catch (error) {
-        let message = '登录失败';
-        if (error.response && error.response.data && error.response.data.detail) {
-            message = error.response.data.detail;
-        }
-        showAlert(message, 'danger');
-    } finally {
-        // Hide loading state
-        loginBtn.disabled = false;
-        loginSpinner.classList.add('d-none');
+// 确保页面和 axios 都加载完成后再绑定事件
+document.addEventListener('DOMContentLoaded', function() {
+    // 检查 axios 是否可用
+    if (typeof axios === 'undefined') {
+        console.error('axios 库未加载');
+        showAlert('页面加载错误，请刷新重试', 'danger');
+        return;
     }
+
+    document.getElementById('adminLoginForm').addEventListener('submit', async function(e) {
+        e.preventDefault();
+
+        const loginBtn = document.getElementById('loginBtn');
+        const loginSpinner = document.getElementById('loginSpinner');
+        const alertContainer = document.getElementById('alert-container');
+
+        // Show loading state
+        loginBtn.disabled = true;
+        loginSpinner.classList.remove('d-none');
+
+        // Clear previous alerts
+        alertContainer.innerHTML = '';
+
+        const formData = new FormData(this);
+        const data = {
+            username: formData.get('username'),
+            password: formData.get('password')
+        };
+
+        try {
+            console.log('发送管理员登录请求:', data);
+            const response = await axios.post('/api/login', data);
+            console.log('登录响应:', response.data);
+
+            if (response.data.code === 200) {
+                if (response.data.user_type === 'admin') {
+                    showAlert('登录成功，正在跳转...', 'success');
+                    setTimeout(() => {
+                        window.location.href = '/admin/dashboard';
+                    }, 1000);
+                } else {
+                    showAlert('您不是管理员用户', 'danger');
+                }
+            } else {
+                showAlert(response.data.msg || '登录失败', 'danger');
+            }
+        } catch (error) {
+            console.error('登录错误:', error);
+            let message = '登录失败';
+
+            if (error.response) {
+                console.log('错误响应:', error.response.data);
+                if (error.response.data && error.response.data.detail) {
+                    message = error.response.data.detail;
+                } else if (error.response.data && error.response.data.msg) {
+                    message = error.response.data.msg;
+                }
+            } else if (error.request) {
+                message = '网络连接失败，请检查网络';
+            } else {
+                message = '请求发送失败: ' + error.message;
+            }
+
+            showAlert(message, 'danger');
+        } finally {
+            // Hide loading state
+            loginBtn.disabled = false;
+            loginSpinner.classList.add('d-none');
+        }
+    });
 });
 
 function showAlert(message, type = 'success') {
