@@ -558,9 +558,15 @@ class VideoTrainRequest(BaseModel):
 
 class VideoGenerateRequest(BaseModel):
     task_uuid: str
-    model_uuid: str
+    model_uuid: Optional[str] = None  # 当使用GPT-SoVITS时必需
     video_model_uuid: str
-    content: str
+    content: Optional[str] = None  # 当使用GPT-SoVITS时必需
+    use_uploaded_audio: bool = False  # 是否使用上传的音频文件
+
+class VideoGenerateWithAudioRequest(BaseModel):
+    task_uuid: str
+    video_model_uuid: str
+    use_uploaded_audio: bool = True
 
 # Response models
 
@@ -1268,7 +1274,7 @@ async def video_generate(
     content: str = Form(...),
     db: Session = Depends(get_db_with_pool)
 ):
-    """视频合成接口"""
+    """视频合成接口（使用GPT-SoVITS生成音频）"""
     current_time = int(time.time())
 
     # Find model by UUID
@@ -1307,7 +1313,7 @@ async def video_generate(
     # Update task status to processing
     update_task_status(db, task_uuid, "processing")
 
-    # Start processing task in background
+    # Start processing task in background (使用GPT-SoVITS生成音频)
     asyncio.create_task(
         video_synthesizer.queue_synthesis_task(
             task_id=task_uuid,
@@ -1324,6 +1330,83 @@ async def video_generate(
         time=str(current_time),
         task_id=task_uuid
     )
+
+
+@app.post("/video_gene_with_audio", response_model=StandardResponse)
+async def video_generate_with_audio(
+    task_uuid: str = Form(...),
+    video_file: UploadFile = File(...),
+    audio_file: UploadFile = File(...),
+    db: Session = Depends(get_db_with_pool)
+):
+    """视频合成接口（使用上传的音频文件）"""
+    current_time = int(time.time())
+
+    # Find task by UUID
+    task = db.query(Task).filter(Task.task_uuid == task_uuid).first()
+    if not task:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="任务不存在"
+        )
+
+    # Create temp directory for this task
+    temp_dir = os.path.join("temp", task_uuid)
+    os.makedirs(temp_dir, exist_ok=True)
+
+    try:
+        # Save video file to temp directory
+        video_file_path = os.path.join(temp_dir, "input_video.mp4")
+        with open(video_file_path, "wb") as buffer:
+            shutil.copyfileobj(video_file.file, buffer)
+        logger.info(f"Video file saved to: {video_file_path}")
+
+        # Validate and save audio file
+        if not audio_file.filename:
+            raise HTTPException(status_code=400, detail="未选择音频文件")
+
+        # Check audio file extension
+        audio_extension = os.path.splitext(audio_file.filename)[1].lower()
+        allowed_audio_extensions = ['.wav', '.mp3', '.m4a', '.aac', '.flac']
+        if audio_extension not in allowed_audio_extensions:
+            raise HTTPException(
+                status_code=400,
+                detail=f"不支持的音频格式，请上传 {', '.join(allowed_audio_extensions)} 格式的文件"
+            )
+
+        # Save audio file to temp directory
+        audio_file_path = os.path.join(temp_dir, f"uploaded_audio{audio_extension}")
+        with open(audio_file_path, "wb") as buffer:
+            shutil.copyfileobj(audio_file.file, buffer)
+        logger.info(f"Audio file saved to: {audio_file_path}")
+
+        # Update task status to processing
+        update_task_status(db, task_uuid, "processing")
+
+        # Start processing task in background (使用上传的音频文件)
+        asyncio.create_task(
+            video_synthesizer.queue_synthesis_task(
+                task_id=task_uuid,
+                model_id=None,  # 不需要模型ID
+                video_file_path=video_file_path,
+                audio_file_path=audio_file_path,
+                callback_url=""
+            )
+        )
+
+        return StandardResponse(
+            code=200,
+            msg="ok",
+            time=str(current_time),
+            task_id=task_uuid
+        )
+
+    except Exception as e:
+        logger.error(f"Error in video_generate_with_audio: {str(e)}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"处理失败: {str(e)}"
+        )
 
 # Download endpoints
 

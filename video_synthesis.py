@@ -360,9 +360,20 @@ class VideoSynthesizer:
         """Worker loop for processing synthesis tasks."""
         while True:
             try:
-                task_id, audio_path, video_file_path, model_id, callback_url = self.task_queue.get()
-                self.process_synthesis_task(
-                    task_id, audio_path, video_file_path, model_id, callback_url)
+                # 处理新的队列格式，支持音频生成和视频合成
+                queue_item = self.task_queue.get()
+                
+                if len(queue_item) == 6:
+                    # 新格式：包含content，需要先生成音频
+                    task_id, audio_path, video_file_path, model_id, callback_url, content = queue_item
+                    self.process_synthesis_task_with_audio_generation(
+                        task_id, video_file_path, model_id, callback_url, content)
+                else:
+                    # 旧格式：音频已生成
+                    task_id, audio_path, video_file_path, model_id, callback_url = queue_item
+                    self.process_synthesis_task(
+                        task_id, audio_path, video_file_path, model_id, callback_url)
+                        
             except Exception as e:
                 logger.error(f"Error in worker thread: {str(e)}")
             finally:
@@ -499,15 +510,16 @@ class VideoSynthesizer:
             logger.error(f"Error synthesizing video: {str(e)}")
             return False
 
-    async def queue_synthesis_task(self, task_id: str, model_id: str, video_file_path: str, content: str, callback_url: Optional[str] = None) -> None:
+    async def queue_synthesis_task(self, task_id: str, model_id: str, video_file_path: str, content: str = None, audio_file_path: str = None, callback_url: Optional[str] = None) -> None:
         """
         Queue a video synthesis task.
 
         Args:
             task_id: Task ID
-            model_id: Model ID for the reference video
+            model_id: Model ID for the reference video (可选，当使用上传音频时)
             video_file_path: Path to the uploaded video file
-            content: Text content for audio generation
+            content: Text content for audio generation (可选，当使用GPT-SoVITS时)
+            audio_file_path: Path to uploaded audio file (可选，当直接使用上传音频时)
             callback_url: Optional callback URL
         """
         # Create task directory
@@ -515,15 +527,20 @@ class VideoSynthesizer:
         os.makedirs(task_dir, exist_ok=True)
 
         try:
-            # Generate audio from text using GPT-SoVITS API
-            from management_api import generate_audio_from_text
-            audio_path = await generate_audio_from_text(content, task_id, task_dir, model_id)
+            logger.info(f"Queueing synthesis task {task_id} for processing")
 
-            logger.info(f"Audio generated successfully: {audio_path}")
-
-            # Add task to queue for processing
-            self.task_queue.put(
-                (task_id, audio_path, video_file_path, model_id, callback_url))
+            if audio_file_path:
+                # 使用上传的音频文件，直接进行视频合成
+                logger.info(f"Using uploaded audio file: {audio_file_path}")
+                self.task_queue.put(
+                    (task_id, audio_file_path, video_file_path, model_id, callback_url))
+            elif content and model_id:
+                # 使用GPT-SoVITS生成音频，然后进行视频合成
+                logger.info(f"Using GPT-SoVITS to generate audio from text")
+                self.task_queue.put(
+                    (task_id, None, video_file_path, model_id, callback_url, content))
+            else:
+                raise Exception("必须提供音频文件或者文本内容和模型ID")
 
         except Exception as e:
             logger.error(f"Error queueing task {task_id}: {str(e)}")
@@ -535,6 +552,128 @@ class VideoSynthesizer:
                                    error_reason=f"处理失败: {str(e)}")
             finally:
                 db.close()
+
+    def process_synthesis_task_with_audio_generation(self, task_id: str, video_file_path: str, model_id: str, callback_url: Optional[str] = None, content: str = None) -> None:
+        """
+        Process a video synthesis task with audio generation in consumer.
+
+        Args:
+            task_id: Task ID
+            video_file_path: Path to the uploaded video file
+            model_id: Model ID for reference
+            callback_url: Optional callback URL
+            content: Text content for audio generation
+        """
+        try:
+            logger.info(f"开始处理视频合成任务（包含音频生成）: {task_id}")
+            
+            # 创建任务目录
+            task_dir = os.path.join(TEMP_DIR, task_id)
+            os.makedirs(task_dir, exist_ok=True)
+
+            # 第一步：生成音频（在消费者线程中执行）
+            logger.info(f"开始生成音频，任务ID: {task_id}")
+            
+            # 更新任务状态为音频生成中
+            from database import get_db_with_pool, update_task_status
+            db = next(get_db_with_pool())
+            try:
+                update_task_status(db, task_id, "processing", 
+                                 error_reason="正在生成音频...")
+            finally:
+                db.close()
+
+            # 调用音频生成（同步调用，在消费者线程中执行）
+            import asyncio
+            loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(loop)
+            try:
+                from management_api import generate_audio_from_text
+                audio_path = loop.run_until_complete(
+                    generate_audio_from_text(content, task_id, task_dir, model_id)
+                )
+                logger.info(f"音频生成成功: {audio_path}")
+            finally:
+                loop.close()
+
+            # 第二步：更新任务状态为视频合成中
+            db = next(get_db_with_pool())
+            try:
+                update_task_status(db, task_id, "processing", 
+                                 error_reason="正在合成视频...")
+            finally:
+                db.close()
+
+            # 第三步：进行视频合成
+            logger.info(f"开始视频合成，音频文件: {audio_path}")
+            logger.info(f"视频文件: {video_file_path}")
+
+            # 使用 process_video 方法，它内部调用 self.task.work()
+            output_video_path, msg = self.process_video(
+                audio_file=audio_path,
+                video_file=video_file_path,
+                watermark=False,
+                digital_auth=False,
+                task_id=task_id
+            )
+
+            if output_video_path is None:
+                # 处理失败
+                error_msg = f"视频合成失败: {msg}"
+                logger.error(error_msg)
+
+                # Update task status in database
+                db = next(get_db())
+                try:
+                    update_task_status(db, task_id, "failed",
+                                       error_reason=error_msg)
+                finally:
+                    db.close()
+                return
+
+            # 处理成功
+            logger.info(f"视频合成成功: {output_video_path}")
+
+            # Update task status to completed with download URL
+            download_url = f"/video/{task_id}"
+            db = next(get_db())
+            try:
+                update_task_status(db, task_id, "completed", download_url)
+                logger.info(f"Task {task_id} completed successfully")
+            finally:
+                db.close()
+
+            # Clean up temporary task directory after successful completion
+            try:
+                if os.path.exists(task_dir):
+                    shutil.rmtree(task_dir)
+                    logger.info(f"Cleaned up temporary directory: {task_dir}")
+            except Exception as cleanup_error:
+                logger.warning(
+                    f"Failed to clean up temporary directory {task_dir}: {str(cleanup_error)}")
+
+        except Exception as e:
+            logger.error(
+                f"Error processing synthesis task with audio generation {task_id}: {str(e)}")
+            # Update task status to failed
+            from database import get_db, update_task_status
+            db = next(get_db())
+            try:
+                update_task_status(db, task_id, "failed",
+                                   error_reason=f"处理失败: {str(e)}")
+            finally:
+                db.close()
+
+            # Clean up temporary task directory after failure
+            task_dir = os.path.join(TEMP_DIR, task_id)
+            try:
+                if os.path.exists(task_dir):
+                    shutil.rmtree(task_dir)
+                    logger.info(
+                        f"Cleaned up temporary directory after failure: {task_dir}")
+            except Exception as cleanup_error:
+                logger.warning(
+                    f"Failed to clean up temporary directory {task_dir}: {str(cleanup_error)}")
 
     def process_synthesis_task(self, task_id: str, audio_path: str, video_file_path: str, model_id: str, callback_url: Optional[str] = None) -> None:
         """
