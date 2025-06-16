@@ -277,21 +277,16 @@ async def generate_audio_from_text(content: str, task_id: str, task_dir: str, mo
         logger.info(f"找到参考音频文件: {abs_ref_audio_path}")
 
         # 调用 GPT-SoVITS API
-        url = "http://127.0.0.1:9880/tts"
+        url = "http://0.0.0.0:11996/tts_url"
         params = {
             "text": content,
-            "text_lang": "zh",
-            "ref_audio_path": abs_ref_audio_path,
-            "prompt_lang": "zh",
-            "text_split_method": "cut5",
-            "batch_size": 1,
-            "media_type": "wav"
+            "audio_paths": [ abs_ref_audio_path ]
         }
         logger.info(
             f"API 请求参数: {json.dumps(params, ensure_ascii=False, indent=2)}")
 
         logger.info("发送 API 请求...")
-        response = requests.get(url, params=params)
+        response = requests.post(url, json=params)
         logger.info(f"API 响应状态码: {response.status_code}")
 
         if response.status_code == 200:
@@ -314,7 +309,7 @@ async def generate_audio_from_text(content: str, task_id: str, task_dir: str, mo
     except requests.exceptions.ConnectionError as e:
         error_msg = f"连接 GPT-SoVITS API 失败: {str(e)}"
         logger.error(error_msg)
-        logger.error("请确认 GPT-SoVITS 服务是否在运行于 http://127.0.0.1:9880")
+        logger.error("请确认 GPT-SoVITS 服务是否在运行于 http://0.0.0.0:11996/tts_url")
         raise Exception(error_msg)
     except Exception as e:
         # 如果是我们主动抛出的异常（参考音频不存在），直接重新抛出
@@ -1251,7 +1246,7 @@ async def audio_train(
     try:
         # 模拟训练成功
         download_url = f"/models/{model_uuid}"
-        update_model_status(db, model_uuid, "completed", download_url,"")
+        update_model_status(db, model_uuid, "completed", download_url," ")
         logger.info(f"Model {model_uuid} training completed")
     except Exception as e:
         error_msg = f"训练失败: {str(e)}"
@@ -1777,7 +1772,7 @@ async def video_train_api(
         # Update model with download URL and completed status
         # In a real implementation, you would start actual training here
         # For now, we'll just mark it as completed
-        update_video_model_status(db, model_uuid, "completed", download_url)
+        update_video_model_status(db, model_uuid, "completed", download_url," ")
 
         current_time = int(time.time())
 

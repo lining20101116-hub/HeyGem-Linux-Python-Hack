@@ -638,7 +638,7 @@ class VideoSynthesizer:
             download_url = f"/video/{task_id}"
             db = get_db_session()
             try:
-                update_task_status(db, task_id, "completed", download_url,"")
+                update_task_status(db, task_id, "completed", download_url," ")
                 logger.info(f"Task {task_id} completed successfully")
             finally:
                 db.close()
@@ -723,7 +723,7 @@ class VideoSynthesizer:
             from database import get_db, update_task_status
             db = get_db_session()
             try:
-                update_task_status(db, task_id, "completed", download_url)
+                update_task_status(db, task_id, "completed", download_url," ")
                 logger.info(f"Task {task_id} completed successfully")
             finally:
                 db.close()

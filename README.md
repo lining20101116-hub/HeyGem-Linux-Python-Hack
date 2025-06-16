@@ -98,3 +98,8 @@ ssh -p 12345 -fN -L 0.0.0.0:16753:localhost:9999 root@219.135.666.245
 
 ## License
 参考 heyGem.ai 的协议.
+
+
+
+## tts启动命令
+/mnt/public/index-tts-vllm && VLLM_USE_V1=0 python api_server.py --model_dir /mnt/public/index-tts-vllm/model --port 11996
