@@ -546,7 +546,7 @@ class VideoSynthesizer:
             logger.error(f"Error queueing task {task_id}: {str(e)}")
             # Update task status in database
             from database import get_db, update_task_status
-            db = next(get_db())
+            db = get_db_session()
             try:
                 update_task_status(db, task_id, "failed",
                                    error_reason=f"处理失败: {str(e)}")
@@ -575,8 +575,8 @@ class VideoSynthesizer:
             logger.info(f"开始生成音频，任务ID: {task_id}")
             
             # 更新任务状态为音频生成中
-            from database import get_db_with_pool, update_task_status
-            db = next(get_db_with_pool())
+            from database import get_db_session, update_task_status
+            db = get_db_session()
             try:
                 update_task_status(db, task_id, "processing", 
                                  error_reason="正在生成音频...")
@@ -597,7 +597,7 @@ class VideoSynthesizer:
                 loop.close()
 
             # 第二步：更新任务状态为视频合成中
-            db = next(get_db_with_pool())
+            db = get_db_session()
             try:
                 update_task_status(db, task_id, "processing", 
                                  error_reason="正在合成视频...")
@@ -623,7 +623,7 @@ class VideoSynthesizer:
                 logger.error(error_msg)
 
                 # Update task status in database
-                db = next(get_db())
+                db = get_db_session()
                 try:
                     update_task_status(db, task_id, "failed",
                                        error_reason=error_msg)
@@ -636,9 +636,9 @@ class VideoSynthesizer:
 
             # Update task status to completed with download URL
             download_url = f"/video/{task_id}"
-            db = next(get_db())
+            db = get_db_session()
             try:
-                update_task_status(db, task_id, "completed", download_url)
+                update_task_status(db, task_id, "completed", download_url,"")
                 logger.info(f"Task {task_id} completed successfully")
             finally:
                 db.close()
@@ -657,7 +657,7 @@ class VideoSynthesizer:
                 f"Error processing synthesis task with audio generation {task_id}: {str(e)}")
             # Update task status to failed
             from database import get_db, update_task_status
-            db = next(get_db())
+            db = get_db_session()
             try:
                 update_task_status(db, task_id, "failed",
                                    error_reason=f"处理失败: {str(e)}")
@@ -707,7 +707,7 @@ class VideoSynthesizer:
 
                 # Update task status in database
                 from database import get_db, update_task_status
-                db = next(get_db())
+                db = get_db_session()
                 try:
                     update_task_status(db, task_id, "failed",
                                        error_reason=error_msg)
@@ -721,7 +721,7 @@ class VideoSynthesizer:
             # Update task status to completed with download URL
             download_url = f"/video/{task_id}"
             from database import get_db, update_task_status
-            db = next(get_db())
+            db = get_db_session()
             try:
                 update_task_status(db, task_id, "completed", download_url)
                 logger.info(f"Task {task_id} completed successfully")
@@ -743,7 +743,7 @@ class VideoSynthesizer:
                 f"Error processing synthesis task {task_id}: {str(e)}")
             # Update task status to failed
             from database import get_db, update_task_status
-            db = next(get_db())
+            db = get_db_session()
             try:
                 update_task_status(db, task_id, "failed",
                                    error_reason=f"处理失败: {str(e)}")

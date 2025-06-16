@@ -1251,7 +1251,7 @@ async def audio_train(
     try:
         # 模拟训练成功
         download_url = f"/models/{model_uuid}"
-        update_model_status(db, model_uuid, "completed", download_url)
+        update_model_status(db, model_uuid, "completed", download_url,"")
         logger.info(f"Model {model_uuid} training completed")
     except Exception as e:
         error_msg = f"训练失败: {str(e)}"
@@ -1956,3 +1956,10 @@ if __name__ == "__main__":
     import uvicorn
     # Use single worker to avoid multiprocessing issues
     uvicorn.run(app, host="0.0.0.0", port=8880)
+    # uvicorn.run(
+    #     "management_api:app", 
+    #     host="0.0.0.0", 
+    #     port=8000, 
+    #     workers=2,
+    #     limit_concurrency=20,
+    # )
