@@ -8,7 +8,7 @@
 <div class="card">
     <div class="card-body">
         <div class="row mb-3">
-            <div class="col-md-6">
+            <div class="col-md-4">
                 <div class="input-group">
                     <input type="text" class="form-control" id="searchInput" placeholder="搜索模型名称或用户...">
                     <button class="btn btn-outline-secondary" type="button" onclick="searchModels()">
@@ -16,7 +16,7 @@
                     </button>
                 </div>
             </div>
-            <div class="col-md-6">
+            <div class="col-md-4">
                 <select class="form-select" id="statusFilter" onchange="filterModels()">
                     <option value="">全部状态</option>
                     <option value="new">新建</option>
@@ -24,6 +24,11 @@
                     <option value="completed">已完成</option>
                     <option value="failed">失败</option>
                 </select>
+            </div>
+            <div class="col-md-4">
+                <button type="button" class="btn btn-success" onclick="refreshModels()">
+                    <i class="bi bi-arrow-clockwise"></i> 刷新
+                </button>
             </div>
         </div>
         
@@ -87,9 +92,14 @@ document.addEventListener('DOMContentLoaded', function() {
     setInterval(loadModels, 30000);
 });
 
-async function loadModels() {
+async function loadModels(noCache = false) {
     try {
-        const response = await axios.get('/api/models?limit=1000');
+        let url = '/api/models?limit=1000';
+        if (noCache) {
+            url += '&no_cache=true';
+        }
+
+        const response = await axios.get(url);
         if (response.data.code === 200) {
             allModels = response.data.data;
             filteredModels = [...allModels];
@@ -253,6 +263,27 @@ async function deleteModel(modelId) {
             message = error.response.data.detail;
         }
         showAlert(message, 'danger');
+    }
+}
+
+// 刷新模型列表
+async function refreshModels() {
+    const refreshButton = document.querySelector('[onclick="refreshModels()"]');
+    if (refreshButton) {
+        refreshButton.disabled = true;
+        refreshButton.innerHTML = '<i class="bi bi-arrow-clockwise spin"></i> 刷新中...';
+    }
+
+    try {
+        await loadModels(true); // 使用 no_cache=true 获取最新数据
+        showAlert('模型列表已刷新', 'success');
+    } catch (error) {
+        showAlert('刷新模型列表失败', 'danger');
+    } finally {
+        if (refreshButton) {
+            refreshButton.disabled = false;
+            refreshButton.innerHTML = '<i class="bi bi-arrow-clockwise"></i> 刷新';
+        }
     }
 }
 </script>

@@ -248,6 +248,28 @@ body {
     height: 1rem;
 }
 
+/* Spin animation for refresh buttons */
+.spin {
+    animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+}
+
+/* Clickable text styles */
+.clickable-text {
+    cursor: pointer;
+    color: var(--primary-color);
+    text-decoration: underline;
+    transition: color 0.3s ease;
+}
+
+.clickable-text:hover {
+    color: var(--info-color);
+}
+
 /* Custom Scrollbar */
 ::-webkit-scrollbar {
     width: 8px;

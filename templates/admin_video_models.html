@@ -13,6 +13,30 @@
             <!-- Video Models Table -->
             <div class="card">
                 <div class="card-body">
+                    <div class="row mb-3">
+                        <div class="col-md-4">
+                            <div class="input-group">
+                                <input type="text" class="form-control" id="searchInput" placeholder="搜索形象名称或用户...">
+                                <button class="btn btn-outline-secondary" type="button" onclick="searchVideoModels()">
+                                    <i class="bi bi-search"></i>
+                                </button>
+                            </div>
+                        </div>
+                        <div class="col-md-4">
+                            <select class="form-select" id="statusFilter" onchange="filterVideoModels()">
+                                <option value="">全部状态</option>
+                                <option value="new">新建</option>
+                                <option value="training">训练中</option>
+                                <option value="completed">训练完成</option>
+                                <option value="failed">训练失败</option>
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <button type="button" class="btn btn-success" onclick="refreshVideoModels()">
+                                <i class="bi bi-arrow-clockwise"></i> 刷新
+                            </button>
+                        </div>
+                    </div>
                     <div class="table-responsive">
                         <table class="table table-striped" id="videoModelsTable">
                             <thead>
@@ -73,34 +97,53 @@
 let currentPage = 1;
 const pageSize = 10;
 let totalPages = 1;
+let allVideoModels = [];
+let filteredVideoModels = [];
 
 // Load video models on page load
 document.addEventListener('DOMContentLoaded', function() {
     loadVideoModels();
+
+    // Search input event
+    document.getElementById('searchInput').addEventListener('input', searchVideoModels);
 });
 
 // Load video models
-async function loadVideoModels(page = 1) {
+async function loadVideoModels(page = 1, noCache = false) {
     try {
         const skip = (page - 1) * pageSize;
-        const response = await fetch(`/api/video_models?skip=${skip}&limit=${pageSize}`, {
+        let url = `/api/video_models?skip=${skip}&limit=1000`; // 加载更多数据用于搜索
+        if (noCache) {
+            url += '&no_cache=true';
+        }
+
+        const response = await fetch(url, {
             headers: {
                 'Authorization': `Bearer ${localStorage.getItem('access_token')}`
             }
         });
-        
+
         if (!response.ok) {
             throw new Error('Failed to load video models');
         }
-        
+
         const data = await response.json();
-        displayVideoModels(data.data);
-        updatePagination(data.total, page);
+        allVideoModels = data.data || [];
+        filteredVideoModels = [...allVideoModels];
+        displayVideoModels(getCurrentPageData());
+        updatePagination(filteredVideoModels.length, page);
         currentPage = page;
     } catch (error) {
         console.error('Error loading video models:', error);
         showAlert('加载视频形象列表失败', 'danger');
     }
+}
+
+// Get current page data
+function getCurrentPageData() {
+    const startIndex = (currentPage - 1) * pageSize;
+    const endIndex = startIndex + pageSize;
+    return filteredVideoModels.slice(startIndex, endIndex);
 }
 
 // Display video models in table
@@ -150,31 +193,67 @@ function displayVideoModels(videoModels) {
     });
 }
 
+// Search video models
+function searchVideoModels() {
+    const searchTerm = document.getElementById('searchInput').value.toLowerCase();
+    const statusFilter = document.getElementById('statusFilter').value;
+
+    filteredVideoModels = allVideoModels.filter(videoModel => {
+        const matchesSearch = !searchTerm ||
+            videoModel.model_name.toLowerCase().includes(searchTerm) ||
+            (videoModel.owner && videoModel.owner.toLowerCase().includes(searchTerm)) ||
+            videoModel.model_uuid.toLowerCase().includes(searchTerm);
+
+        const matchesStatus = !statusFilter || videoModel.train_status === statusFilter;
+
+        return matchesSearch && matchesStatus;
+    });
+
+    currentPage = 1; // Reset to first page
+    displayVideoModels(getCurrentPageData());
+    updatePagination(filteredVideoModels.length, currentPage);
+}
+
+// Filter video models
+function filterVideoModels() {
+    searchVideoModels(); // Reuse search logic
+}
+
 // Update pagination
 function updatePagination(total, currentPage) {
     totalPages = Math.ceil(total / pageSize);
     const pagination = document.getElementById('pagination');
     pagination.innerHTML = '';
-    
+
+    if (totalPages <= 1) return; // Don't show pagination if only one page
+
     // Previous button
     const prevLi = document.createElement('li');
     prevLi.className = `page-item ${currentPage === 1 ? 'disabled' : ''}`;
-    prevLi.innerHTML = `<a class="page-link" href="#" onclick="loadVideoModels(${currentPage - 1})">上一页</a>`;
+    prevLi.innerHTML = `<a class="page-link" href="#" onclick="changePage(${currentPage - 1})">上一页</a>`;
     pagination.appendChild(prevLi);
-    
+
     // Page numbers
     for (let i = Math.max(1, currentPage - 2); i <= Math.min(totalPages, currentPage + 2); i++) {
         const li = document.createElement('li');
         li.className = `page-item ${i === currentPage ? 'active' : ''}`;
-        li.innerHTML = `<a class="page-link" href="#" onclick="loadVideoModels(${i})">${i}</a>`;
+        li.innerHTML = `<a class="page-link" href="#" onclick="changePage(${i})">${i}</a>`;
         pagination.appendChild(li);
     }
-    
+
     // Next button
     const nextLi = document.createElement('li');
     nextLi.className = `page-item ${currentPage === totalPages ? 'disabled' : ''}`;
-    nextLi.innerHTML = `<a class="page-link" href="#" onclick="loadVideoModels(${currentPage + 1})">下一页</a>`;
+    nextLi.innerHTML = `<a class="page-link" href="#" onclick="changePage(${currentPage + 1})">下一页</a>`;
     pagination.appendChild(nextLi);
+}
+
+// Change page
+function changePage(page) {
+    if (page < 1 || page > totalPages) return;
+    currentPage = page;
+    displayVideoModels(getCurrentPageData());
+    updatePagination(filteredVideoModels.length, currentPage);
 }
 
 // Show edit modal
@@ -265,6 +344,27 @@ function showAlert(message, type) {
             alertDiv.remove();
         }
     }, 3000);
+}
+
+// Refresh video models
+async function refreshVideoModels() {
+    const refreshButton = document.querySelector('[onclick="refreshVideoModels()"]');
+    if (refreshButton) {
+        refreshButton.disabled = true;
+        refreshButton.innerHTML = '<i class="bi bi-arrow-clockwise spin"></i> 刷新中...';
+    }
+
+    try {
+        await loadVideoModels(1, true); // 使用 no_cache=true 获取最新数据
+        showAlert('视频形象列表已刷新', 'success');
+    } catch (error) {
+        showAlert('刷新视频形象列表失败', 'danger');
+    } finally {
+        if (refreshButton) {
+            refreshButton.disabled = false;
+            refreshButton.innerHTML = '<i class="bi bi-arrow-clockwise"></i> 刷新';
+        }
+    }
 }
 </script>
 {% endblock %}

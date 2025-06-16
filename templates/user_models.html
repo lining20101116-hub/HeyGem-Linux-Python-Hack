@@ -5,6 +5,9 @@
 {% block page_title %}我的模型{% endblock %}
 
 {% block page_actions %}
+<button type="button" class="btn btn-success me-2" onclick="refreshModels()">
+    <i class="bi bi-arrow-clockwise"></i> 刷新
+</button>
 <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#createModelModal">
     <i class="bi bi-plus"></i> 新建模型
 </button>
@@ -131,9 +134,14 @@ document.addEventListener('DOMContentLoaded', function() {
     setInterval(loadModels, 30000);
 });
 
-async function loadModels() {
+async function loadModels(noCache = false) {
     try {
-        const response = await axios.get('/api/models');
+        let url = '/api/models';
+        if (noCache) {
+            url += '?no_cache=true';
+        }
+
+        const response = await axios.get(url);
         if (response.data.code === 200) {
             models = response.data.data;
             renderModelsTable();
@@ -293,6 +301,27 @@ async function deleteModel(modelId) {
         }
     } catch (error) {
         showAlert('删除失败', 'danger');
+    }
+}
+
+// 刷新模型列表
+async function refreshModels() {
+    const refreshButton = document.querySelector('[onclick="refreshModels()"]');
+    if (refreshButton) {
+        refreshButton.disabled = true;
+        refreshButton.innerHTML = '<i class="bi bi-arrow-clockwise spin"></i> 刷新中...';
+    }
+
+    try {
+        await loadModels(true); // 使用 no_cache=true 获取最新数据
+        showAlert('模型列表已刷新', 'success');
+    } catch (error) {
+        showAlert('刷新模型列表失败', 'danger');
+    } finally {
+        if (refreshButton) {
+            refreshButton.disabled = false;
+            refreshButton.innerHTML = '<i class="bi bi-arrow-clockwise"></i> 刷新';
+        }
     }
 }
 </script>

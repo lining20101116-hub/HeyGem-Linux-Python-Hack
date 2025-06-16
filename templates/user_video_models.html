@@ -8,9 +8,14 @@
         <div class="col-md-12">
             <div class="d-flex justify-content-between align-items-center mb-4">
                 <h2>视频形象管理</h2>
-                <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#createVideoModelModal">
-                    <i class="fas fa-plus"></i> 新建形象
-                </button>
+                <div>
+                    <button type="button" class="btn btn-success me-2" onclick="refreshVideoModels()">
+                        <i class="bi bi-arrow-clockwise"></i> 刷新
+                    </button>
+                    <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#createVideoModelModal">
+                        <i class="fas fa-plus"></i> 新建形象
+                    </button>
+                </div>
             </div>
 
             <!-- Video Models Table -->
@@ -135,19 +140,24 @@ document.addEventListener('DOMContentLoaded', function() {
 });
 
 // Load video models
-async function loadVideoModels(page = 1) {
+async function loadVideoModels(page = 1, noCache = false) {
     try {
         const skip = (page - 1) * pageSize;
-        const response = await fetch(`/api/video_models?skip=${skip}&limit=${pageSize}`, {
+        let url = `/api/video_models?skip=${skip}&limit=${pageSize}`;
+        if (noCache) {
+            url += '&no_cache=true';
+        }
+
+        const response = await fetch(url, {
             headers: {
                 'Authorization': `Bearer ${localStorage.getItem('access_token')}`
             }
         });
-        
+
         if (!response.ok) {
             throw new Error('Failed to load video models');
         }
-        
+
         const data = await response.json();
         displayVideoModels(data.data);
         updatePagination(data.total, page);
@@ -408,6 +418,27 @@ function showAlert(message, type) {
             alertDiv.remove();
         }
     }, 3000);
+}
+
+// Refresh video models
+async function refreshVideoModels() {
+    const refreshButton = document.querySelector('[onclick="refreshVideoModels()"]');
+    if (refreshButton) {
+        refreshButton.disabled = true;
+        refreshButton.innerHTML = '<i class="bi bi-arrow-clockwise spin"></i> 刷新中...';
+    }
+
+    try {
+        await loadVideoModels(1, true); // 使用 no_cache=true 获取最新数据
+        showAlert('视频形象列表已刷新', 'success');
+    } catch (error) {
+        showAlert('刷新视频形象列表失败', 'danger');
+    } finally {
+        if (refreshButton) {
+            refreshButton.disabled = false;
+            refreshButton.innerHTML = '<i class="bi bi-arrow-clockwise"></i> 刷新';
+        }
+    }
 }
 </script>
 {% endblock %}

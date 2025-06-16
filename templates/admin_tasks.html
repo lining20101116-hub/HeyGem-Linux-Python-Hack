@@ -8,7 +8,7 @@
 <div class="card">
     <div class="card-body">
         <div class="row mb-3">
-            <div class="col-md-6">
+            <div class="col-md-4">
                 <div class="input-group">
                     <input type="text" class="form-control" id="searchInput" placeholder="搜索任务名称或用户...">
                     <button class="btn btn-outline-secondary" type="button" onclick="searchTasks()">
@@ -16,7 +16,7 @@
                     </button>
                 </div>
             </div>
-            <div class="col-md-6">
+            <div class="col-md-4">
                 <select class="form-select" id="statusFilter" onchange="filterTasks()">
                     <option value="">全部状态</option>
                     <option value="new">新建</option>
@@ -25,21 +25,26 @@
                     <option value="failed">失败</option>
                 </select>
             </div>
+            <div class="col-md-4">
+                <button type="button" class="btn btn-success" onclick="refreshTasks()">
+                    <i class="bi bi-arrow-clockwise"></i> 刷新
+                </button>
+            </div>
         </div>
         
         <div class="table-responsive">
             <table class="table table-hover">
                 <thead>
                     <tr>
-                        <th>ID</th>
-                        <th>任务名称</th>
-                        <th>任务UUID</th>
-                        <th>所属用户</th>
-                        <th>文案内容</th>
-                        <th>任务状态</th>
-                        <th>创建时间</th>
-                        <th>更新时间</th>
-                        <th>操作</th>
+                        <th style="width: 5%;">ID</th>
+                        <th style="width: 15%;">任务名称</th>
+                        <th style="width: 15%;">任务UUID</th>
+                        <th style="width: 10%;">所属用户</th>
+                        <th style="width: 20%;">文案内容</th>
+                        <th style="width: 5%;">任务状态</th>
+                        <th style="width: 12%;">创建时间</th>
+                        <th style="width: 12%;">更新时间</th>
+                        <th style="width: 6%;">操作</th>
                     </tr>
                 </thead>
                 <tbody id="tasksTable">
@@ -63,6 +68,56 @@
             <div class="modal-body">
                 <div id="taskDetailsContent">
                     <!-- Content will be loaded here -->
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">关闭</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 文案内容详情模态框 -->
+<div class="modal fade" id="contentModal" tabindex="-1" aria-labelledby="contentModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="contentModalLabel">文案内容详情</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label class="form-label fw-bold">任务名称：</label>
+                    <p id="modalTaskName" class="mb-3"></p>
+                </div>
+                <div class="form-group">
+                    <label class="form-label fw-bold">完整文案内容：</label>
+                    <div id="modalContent" class="border rounded p-3 bg-light" style="white-space: pre-wrap; max-height: 400px; overflow-y: auto;"></div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">关闭</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 错误原因详情模态框 -->
+<div class="modal fade" id="errorModal" tabindex="-1" aria-labelledby="errorModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="errorModalLabel">错误原因详情</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label class="form-label fw-bold">任务名称：</label>
+                    <p id="errorModalTaskName" class="mb-3"></p>
+                </div>
+                <div class="form-group">
+                    <label class="form-label fw-bold">完整错误原因：</label>
+                    <div id="errorModalContent" class="border rounded p-3 bg-light text-danger" style="white-space: pre-wrap; max-height: 400px; overflow-y: auto;"></div>
                 </div>
             </div>
             <div class="modal-footer">
@@ -123,11 +178,11 @@ function renderTasksTable() {
             <td><code>${task.task_uuid}</code></td>
             <td>${task.owner || '-'}</td>
             <td>
-                ${task.content ? 
-                    (task.content.length > 30 ? 
-                        `<span title="${task.content}">${task.content.substring(0, 30)}...</span>` : 
+                ${task.content ?
+                    (task.content.length > 30 ?
+                        `<span class="text-primary" style="cursor: pointer; text-decoration: underline;" onclick="showContentModal('${task.task_name.replace(/'/g, "\\'")}', '${(task.content || '').replace(/'/g, "\\'").replace(/\n/g, '\\n')}')">${task.content.substring(0, 30)}...</span>` :
                         task.content
-                    ) : 
+                    ) :
                     '-'
                 }
             </td>
@@ -135,7 +190,13 @@ function renderTasksTable() {
                 <span class="badge ${getStatusBadgeClass(task.task_status)} status-badge">
                     ${getStatusText(task.task_status)}
                 </span>
-                ${task.error_reason ? `<br><small class="text-danger">${task.error_reason}</small>` : ''}
+                ${task.error_reason ?
+                    (task.error_reason.length > 20 ?
+                        `<br><small class="text-danger" style="cursor: pointer; text-decoration: underline;" onclick="showErrorModal('${task.task_name.replace(/'/g, "\\'")}', '${task.error_reason.replace(/'/g, "\\'").replace(/\n/g, '\\n')}')">${task.error_reason.substring(0, 20)}...</small>` :
+                        `<br><small class="text-danger">${task.error_reason}</small>`
+                    ) :
+                    ''
+                }
             </td>
             <td>${formatDate(task.created_time)}</td>
             <td>${formatDate(task.updated_time)}</td>
@@ -285,6 +346,41 @@ async function deleteTask(taskId) {
         }
         showAlert(message, 'danger');
     }
+}
+
+// 刷新任务列表
+async function refreshTasks() {
+    const refreshButton = document.querySelector('[onclick="refreshTasks()"]');
+    if (refreshButton) {
+        refreshButton.disabled = true;
+        refreshButton.innerHTML = '<i class="bi bi-arrow-clockwise spin"></i> 刷新中...';
+    }
+
+    try {
+        await loadTasks(true); // 使用 no_cache=true 获取最新数据
+        showAlert('任务列表已刷新', 'success');
+    } catch (error) {
+        showAlert('刷新任务列表失败', 'danger');
+    } finally {
+        if (refreshButton) {
+            refreshButton.disabled = false;
+            refreshButton.innerHTML = '<i class="bi bi-arrow-clockwise"></i> 刷新';
+        }
+    }
+}
+
+// 显示文案内容详情模态框
+function showContentModal(taskName, content) {
+    document.getElementById('modalTaskName').textContent = taskName;
+    document.getElementById('modalContent').textContent = content.replace(/\\n/g, '\n').replace(/\\'/g, "'");
+    new bootstrap.Modal(document.getElementById('contentModal')).show();
+}
+
+// 显示错误原因详情模态框
+function showErrorModal(taskName, errorReason) {
+    document.getElementById('errorModalTaskName').textContent = taskName;
+    document.getElementById('errorModalContent').textContent = errorReason.replace(/\\n/g, '\n').replace(/\\'/g, "'");
+    new bootstrap.Modal(document.getElementById('errorModal')).show();
 }
 </script>
 {% endblock %}

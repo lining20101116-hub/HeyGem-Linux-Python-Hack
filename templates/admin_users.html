@@ -5,6 +5,9 @@
 {% block page_title %}用户管理{% endblock %}
 
 {% block page_actions %}
+<button type="button" class="btn btn-success me-2" onclick="refreshUsers()">
+    <i class="bi bi-arrow-clockwise"></i> 刷新
+</button>
 <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#createUserModal">
     <i class="bi bi-plus"></i> 新建用户
 </button>
@@ -152,9 +155,14 @@ document.addEventListener('DOMContentLoaded', function() {
     setInterval(loadUsers, 60000);
 });
 
-async function loadUsers() {
+async function loadUsers(noCache = false) {
     try {
-        const response = await axios.get('/api/users');
+        let url = '/api/users';
+        if (noCache) {
+            url += '?no_cache=true';
+        }
+
+        const response = await axios.get(url);
         if (response.data.code === 200) {
             users = response.data.data;
             renderUsersTable();
@@ -349,6 +357,27 @@ function formatDateOnly(dateString) {
         month: '2-digit',
         day: '2-digit'
     });
+}
+
+// 刷新用户列表
+async function refreshUsers() {
+    const refreshButton = document.querySelector('[onclick="refreshUsers()"]');
+    if (refreshButton) {
+        refreshButton.disabled = true;
+        refreshButton.innerHTML = '<i class="bi bi-arrow-clockwise spin"></i> 刷新中...';
+    }
+
+    try {
+        await loadUsers(true); // 使用 no_cache=true 获取最新数据
+        showAlert('用户列表已刷新', 'success');
+    } catch (error) {
+        showAlert('刷新用户列表失败', 'danger');
+    } finally {
+        if (refreshButton) {
+            refreshButton.disabled = false;
+            refreshButton.innerHTML = '<i class="bi bi-arrow-clockwise"></i> 刷新';
+        }
+    }
 }
 </script>
 {% endblock %}
