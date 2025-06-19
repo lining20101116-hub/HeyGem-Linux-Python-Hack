@@ -45,6 +45,9 @@ try:
 except ImportError:
     from simple_logger import logger
 
+# Import captcha utilities
+from captcha_utils import captcha_generator
+
 # Import video synthesis components
 try:
     import cv2
@@ -508,6 +511,8 @@ def truncate_audio(input_path: str, output_path: str, target_duration: float) ->
 class LoginRequest(BaseModel):
     username: str
     password: str
+    captcha_id: str
+    captcha_code: str
 
 
 class UserCreateRequest(BaseModel):
@@ -576,9 +581,36 @@ class StandardResponse(BaseModel):
 # Authentication endpoints
 
 
+@app.get("/api/captcha")
+async def get_captcha():
+    """获取验证码"""
+    try:
+        captcha_id, image_data = captcha_generator.generate_captcha()
+        return {
+            "code": 200,
+            "data": {
+                "captcha_id": captcha_id,
+                "image": image_data
+            }
+        }
+    except Exception as e:
+        logger.error(f"生成验证码失败: {str(e)}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="验证码生成失败"
+        )
+
+
 @app.post("/api/login")
 async def login(request: LoginRequest, response: Response, db: Session = Depends(get_db_with_pool)):
     """用户登录"""
+    # 验证验证码
+    if not captcha_generator.verify_captcha(request.captcha_id, request.captcha_code):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="验证码错误或已过期"
+        )
+
     access_token, user = login_user(db, request.username, request.password)
     if not access_token:
         raise HTTPException(
@@ -1489,15 +1521,35 @@ async def index(request: Request, current_user: Optional[User] = Depends(get_opt
 
 
 @app.get("/login")
-async def login_page(request: Request):
+async def login_page(request: Request, current_user: Optional[User] = Depends(get_optional_current_user)):
     """登录页面"""
+    # 如果已经登录，重定向到相应的仪表板
+    if current_user:
+        if current_user.is_admin():
+            return RedirectResponse(url="/admin/dashboard")
+        else:
+            return RedirectResponse(url="/user/dashboard")
+
     return templates.TemplateResponse("login.html", {"request": request})
 
 
 @app.get("/admin/login")
-async def admin_login_page(request: Request):
+async def admin_login_page(request: Request, current_user: Optional[User] = Depends(get_optional_current_user)):
     """管理员登录页面"""
-    return templates.TemplateResponse("admin_login.html", {"request": request})
+    try:
+        # 如果已经是管理员用户，重定向到仪表板
+        if current_user and current_user.is_admin():
+            return RedirectResponse(url="/admin/dashboard")
+
+        # 确保不传递 user 参数，这样 base.html 会显示 login_content 块
+        logger.info("渲染管理员登录页面")
+        response = templates.TemplateResponse("admin_login.html", {"request": request})
+        logger.info("管理员登录页面渲染成功")
+        return response
+    except Exception as e:
+        logger.error(f"管理员登录页面渲染失败: {str(e)}")
+        logger.error(f"错误详情: {traceback.format_exc()}")
+        raise HTTPException(status_code=500, detail=f"页面渲染失败: {str(e)}")
 
 
 

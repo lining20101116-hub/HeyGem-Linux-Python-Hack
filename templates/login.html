@@ -28,6 +28,18 @@
                             <label for="password" class="form-label">密码</label>
                             <input type="password" class="form-control" id="password" name="password" required>
                         </div>
+                        <div class="mb-3">
+                            <label for="captcha" class="form-label">验证码</label>
+                            <div class="row">
+                                <div class="col-7">
+                                    <input type="text" class="form-control" id="captcha" name="captcha" placeholder="请输入验证码" required maxlength="4">
+                                </div>
+                                <div class="col-5">
+                                    <img id="captchaImage" src="" alt="验证码" class="img-fluid border rounded" style="height: 38px; cursor: pointer;" title="点击刷新验证码">
+                                </div>
+                            </div>
+                            <small class="text-muted">点击图片可刷新验证码</small>
+                        </div>
                         <div class="d-grid">
                             <button type="submit" class="btn btn-primary" id="loginBtn">
                                 <span class="spinner-border spinner-border-sm d-none" id="loginSpinner"></span>
@@ -81,6 +93,25 @@ function showAlert(message, type = 'success') {
         }
     }, 5000);
 }
+// 全局变量存储验证码ID
+let currentCaptchaId = null;
+
+// 加载验证码
+async function loadCaptcha() {
+    try {
+        const response = await axios.get('/api/captcha');
+        if (response.data.code === 200) {
+            currentCaptchaId = response.data.data.captcha_id;
+            document.getElementById('captchaImage').src = response.data.data.image;
+        } else {
+            showAlert('验证码加载失败', 'danger');
+        }
+    } catch (error) {
+        console.error('加载验证码失败:', error);
+        showAlert('验证码加载失败，请刷新页面', 'danger');
+    }
+}
+
 // 确保页面和 axios 都加载完成后再绑定事件
 document.addEventListener('DOMContentLoaded', function() {
     // 检查 axios 是否可用
@@ -89,6 +120,14 @@ document.addEventListener('DOMContentLoaded', function() {
         showAlert('页面加载错误，请刷新重试', 'danger');
         return;
     }
+
+    // 加载验证码
+    loadCaptcha();
+
+    // 绑定验证码图片点击事件
+    document.getElementById('captchaImage').addEventListener('click', function() {
+        loadCaptcha();
+    });
 
     document.getElementById('loginForm').addEventListener('submit', async function(e) {
         e.preventDefault();
@@ -105,9 +144,21 @@ document.addEventListener('DOMContentLoaded', function() {
         alertContainer.innerHTML = '';
 
         const formData = new FormData(this);
+        const captchaCode = formData.get('captcha');
+
+        // 验证验证码是否填写
+        if (!captchaCode || !currentCaptchaId) {
+            showAlert('请输入验证码', 'danger');
+            loginBtn.disabled = false;
+            loginSpinner.classList.add('d-none');
+            return;
+        }
+
         const data = {
             username: formData.get('username'),
-            password: formData.get('password')
+            password: formData.get('password'),
+            captcha_id: currentCaptchaId,
+            captcha_code: captchaCode
         };
 
         try {
@@ -127,6 +178,9 @@ document.addEventListener('DOMContentLoaded', function() {
                 }, 1000);
             } else {
                 showAlert(response.data.msg || '登录失败', 'danger');
+                // 登录失败时刷新验证码
+                loadCaptcha();
+                document.getElementById('captcha').value = '';
             }
         } catch (error) {
             console.error('登录错误:', error);
@@ -146,6 +200,9 @@ document.addEventListener('DOMContentLoaded', function() {
             }
 
             showAlert(message, 'danger');
+            // 登录失败时刷新验证码
+            loadCaptcha();
+            document.getElementById('captcha').value = '';
         } finally {
             // Hide loading state
             loginBtn.disabled = false;
