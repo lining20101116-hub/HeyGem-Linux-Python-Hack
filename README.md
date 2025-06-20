@@ -102,4 +102,4 @@ ssh -p 12345 -fN -L 0.0.0.0:16753:localhost:9999 root@219.135.666.245
 
 
 ## tts启动命令
-/mnt/public/index-tts-vllm && VLLM_USE_V1=0 python api_server.py --model_dir /mnt/public/index-tts-vllm/model --port 11996
+cd /mnt/public/index-tts-vllm && VLLM_USE_V1=0 /mnt/public/miniconda3/envs/index-tts-vllm/bin/python api_server.py --model_dir /mnt/public/index-tts-vllm/model --port 11996

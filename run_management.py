@@ -6,6 +6,10 @@ HeyGem Management System Launcher
 
 import os
 import sys
+
+# 设置CUDA内存分配配置 - 必须在导入PyTorch之前设置
+os.environ['PYTORCH_CUDA_ALLOC_CONF'] = 'expandable_segments:True,garbage_collection_threshold:0.8,max_split_size_mb:100'
+
 import uvicorn
 import configparser
 from database import init_database, reset_processing_tasks

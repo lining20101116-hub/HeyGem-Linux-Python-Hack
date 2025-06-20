@@ -1,6 +1,8 @@
 import os
 import sys
-import os
+
+# 设置CUDA内存分配配置 - 必须在导入PyTorch之前设置
+os.environ['PYTORCH_CUDA_ALLOC_CONF'] = 'expandable_segments:True,garbage_collection_threshold:0.8,max_split_size_mb:100'
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import uuid
@@ -11,6 +13,7 @@ import json
 import traceback
 import asyncio
 import requests
+import configparser
 from datetime import datetime
 from typing import Optional, List, Dict, Any
 from contextlib import asynccontextmanager
@@ -21,9 +24,8 @@ from fastapi.templating import Jinja2Templates
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
-from video_synthesis import VideoSynthesizer
+from video_synthesis import get_video_synthesizer, set_video_synthesizer_workers
 import redis
-os.environ['PYTORCH_CUDA_ALLOC_CONF'] = 'expandable_segments:True,garbage_collection_threshold:0.8,max_split_size_mb:100'
 
 # Import our modules
 from database import (
@@ -61,6 +63,47 @@ except ImportError:
 video_synthesizer = None
 start_time = None
 
+# Configuration loading
+def load_config():
+    """加载配置文件"""
+    config = configparser.ConfigParser()
+    config_path = os.path.join("config", "config.ini")
+
+    if os.path.exists(config_path):
+        config.read(config_path, encoding='utf-8')
+        logger.info(f"配置文件加载成功: {config_path}")
+    else:
+        logger.warning(f"配置文件不存在: {config_path}，使用默认配置")
+
+    return config
+
+def get_video_synthesis_config():
+    """获取视频合成相关配置"""
+    config = load_config()
+
+    # 默认配置
+    default_config = {
+        'num_workers': 1,
+        'worker_timeout': 600
+    }
+
+    try:
+        if config.has_section('VIDEO_SYNTHESIS'):
+            num_workers = config.getint('VIDEO_SYNTHESIS', 'num_workers', fallback=default_config['num_workers'])
+            worker_timeout = config.getint('VIDEO_SYNTHESIS', 'worker_timeout', fallback=default_config['worker_timeout'])
+        else:
+            num_workers = default_config['num_workers']
+            worker_timeout = default_config['worker_timeout']
+
+        logger.info(f"视频合成配置: num_workers={num_workers}, worker_timeout={worker_timeout}")
+        return {
+            'num_workers': num_workers,
+            'worker_timeout': worker_timeout
+        }
+    except Exception as e:
+        logger.error(f"读取视频合成配置失败: {str(e)}，使用默认配置")
+        return default_config
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -89,9 +132,15 @@ async def lifespan(app: FastAPI):
     global video_synthesizer
     global start_time
 
-    # 初始化视频合成器（添加错误处理和超时）
+    # 初始化视频合成器（使用新的多线程逻辑）
     try:
-        logger.info("正在初始化视频合成器...")
+        logger.info("正在初始化多线程视频合成器...")
+
+        # 获取配置
+        synthesis_config = get_video_synthesis_config()
+        num_workers = synthesis_config['num_workers']
+
+        logger.info(f"配置的工作线程数量: {num_workers}")
 
         # 检查Redis连接
         redis_client = redis.Redis(
@@ -109,12 +158,12 @@ async def lifespan(app: FastAPI):
                 lock_key, "1", nx=True, ex=lock_timeout)
             if got_lock:
                 try:
-                    logger.info("获得锁，开始初始化视频合成器...")
-                    # Import VideoSynthesizer here to avoid multiprocessing issues
+                    logger.info("获得锁，开始初始化多线程视频合成器...")
 
-                    video_synthesizer = VideoSynthesizer()
+                    # 使用新的多线程视频合成器
+                    video_synthesizer = get_video_synthesizer(num_workers=num_workers)
                     start_time = int(time.time())
-                    logger.info(f"视频合成器初始化成功，时间: {start_time}")
+                    logger.info(f"多线程视频合成器初始化成功，工作线程数: {len(video_synthesizer.workers)}，时间: {start_time}")
                     break
                 except Exception as vs_error:
                     logger.error(f"视频合成器初始化失败: {str(vs_error)}")
@@ -425,23 +474,23 @@ def adjust_audio_duration(input_path: str, output_path: str, target_duration: fl
 
         logger.info(f"原始音频时长: {current_duration:.2f}秒")
 
-        if 3.0 <= current_duration <= 10.0:
+        # if 3.0 <= current_duration <= 10.0:
             # 时长在范围内，直接复制
-            logger.info("音频时长在3-10秒范围内，直接使用")
-            shutil.copy2(input_path, output_path)
-            return True
+        # logger.info("音频时长在3-10秒范围内，直接使用")
+        shutil.copy2(input_path, output_path)
+        return True
 
-        elif current_duration < 3.0:
-            # 时长太短，需要拼接
-            logger.info(
-                f"音频时长{current_duration:.2f}秒太短，需要拼接到{target_duration}秒")
-            return extend_audio(input_path, output_path, target_duration)
+        # elif current_duration < 3.0:
+        #     # 时长太短，需要拼接
+        #     logger.info(
+        #         f"音频时长{current_duration:.2f}秒太短，需要拼接到{target_duration}秒")
+        #     return extend_audio(input_path, output_path, target_duration)
 
-        else:
-            # 时长太长，需要截断
-            logger.info(
-                f"音频时长{current_duration:.2f}秒太长，需要截断到{target_duration}秒")
-            return truncate_audio(input_path, output_path, target_duration)
+        # else:
+        #     # 时长太长，需要截断
+        #     logger.info(
+        #         f"音频时长{current_duration:.2f}秒太长，需要截断到{target_duration}秒")
+        #     return truncate_audio(input_path, output_path, target_duration)
 
     except Exception as e:
         logger.error(f"调整音频时长时发生错误: {str(e)}")
@@ -1340,16 +1389,33 @@ async def video_generate(
     # Update task status to processing
     update_task_status(db, task_uuid, "processing")
 
-    # Start processing task in background (使用GPT-SoVITS生成音频)
-    asyncio.create_task(
-        video_synthesizer.queue_synthesis_task(
-            task_id=task_uuid,
-            model_id=model_uuid,
-            video_file_path=video_file_path,
-            content=content,
-            callback_url=""
+    # Check if video synthesizer is available
+    if video_synthesizer is None:
+        update_task_status(db, task_uuid, "failed", error_reason="视频合成器未初始化")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="视频合成服务暂时不可用"
         )
-    )
+
+    # Start processing task in background (使用GPT-SoVITS生成音频)
+    try:
+        asyncio.create_task(
+            video_synthesizer.queue_synthesis_task(
+                task_id=task_uuid,
+                model_id=model_uuid,
+                video_file_path=video_file_path,
+                content=content,
+                callback_url=""
+            )
+        )
+        logger.info(f"任务 {task_uuid} 已提交到多线程视频合成器")
+    except Exception as e:
+        logger.error(f"提交任务到视频合成器失败: {str(e)}")
+        update_task_status(db, task_uuid, "failed", error_reason=f"任务提交失败: {str(e)}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"任务提交失败: {str(e)}"
+        )
 
     return StandardResponse(
         code=200,
@@ -1410,16 +1476,33 @@ async def video_generate_with_audio(
         # Update task status to processing
         update_task_status(db, task_uuid, "processing")
 
-        # Start processing task in background (使用上传的音频文件)
-        asyncio.create_task(
-            video_synthesizer.queue_synthesis_task(
-                task_id=task_uuid,
-                model_id=None,  # 不需要模型ID
-                video_file_path=video_file_path,
-                audio_file_path=audio_file_path,
-                callback_url=""
+        # Check if video synthesizer is available
+        if video_synthesizer is None:
+            update_task_status(db, task_uuid, "failed", error_reason="视频合成器未初始化")
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="视频合成服务暂时不可用"
             )
-        )
+
+        # Start processing task in background (使用上传的音频文件)
+        try:
+            asyncio.create_task(
+                video_synthesizer.queue_synthesis_task(
+                    task_id=task_uuid,
+                    model_id=None,  # 不需要模型ID
+                    video_file_path=video_file_path,
+                    audio_file_path=audio_file_path,
+                    callback_url=""
+                )
+            )
+            logger.info(f"任务 {task_uuid} 已提交到多线程视频合成器（使用上传音频）")
+        except Exception as e:
+            logger.error(f"提交任务到视频合成器失败: {str(e)}")
+            update_task_status(db, task_uuid, "failed", error_reason=f"任务提交失败: {str(e)}")
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=f"任务提交失败: {str(e)}"
+            )
 
         return StandardResponse(
             code=200,
@@ -1434,6 +1517,88 @@ async def video_generate_with_audio(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"处理失败: {str(e)}"
         )
+
+# Video synthesizer management endpoints
+
+@app.get("/api/video_synthesizer/status")
+async def get_video_synthesizer_status(current_user: User = Depends(require_admin)):
+    """获取视频合成器状态（管理员）"""
+    global video_synthesizer
+
+    if video_synthesizer is None:
+        return {
+            "code": 500,
+            "msg": "视频合成器未初始化",
+            "data": {
+                "status": "not_initialized",
+                "workers": 0,
+                "start_time": start_time
+            }
+        }
+
+    # 获取工作线程状态
+    workers_status = []
+    for i, worker in enumerate(video_synthesizer.workers):
+        worker_status = {
+            "worker_id": worker.worker_id,
+            "queue_size": worker.task_queue.qsize(),
+            "is_alive": worker.worker_thread.is_alive() if worker.worker_thread else False,
+            "running": worker.running
+        }
+        workers_status.append(worker_status)
+
+    return {
+        "code": 200,
+        "msg": "ok",
+        "data": {
+            "status": "running",
+            "num_workers": len(video_synthesizer.workers),
+            "workers": workers_status,
+            "start_time": start_time,
+            "config": get_video_synthesis_config()
+        }
+    }
+
+
+@app.post("/api/video_synthesizer/reconfigure")
+async def reconfigure_video_synthesizer(
+    num_workers: int = Form(...),
+    current_user: User = Depends(require_admin)
+):
+    """重新配置视频合成器工作线程数量（管理员）"""
+    global video_synthesizer
+
+    if num_workers < 1 or num_workers > 32:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="工作线程数量必须在1-32之间"
+        )
+
+    try:
+        logger.info(f"管理员 {current_user.username} 请求重新配置视频合成器，工作线程数: {num_workers}")
+
+        # 重新配置视频合成器
+        set_video_synthesizer_workers(num_workers)
+        video_synthesizer = get_video_synthesizer()
+
+        logger.info(f"视频合成器重新配置成功，当前工作线程数: {len(video_synthesizer.workers)}")
+
+        return {
+            "code": 200,
+            "msg": f"视频合成器重新配置成功，当前工作线程数: {len(video_synthesizer.workers)}",
+            "data": {
+                "num_workers": len(video_synthesizer.workers),
+                "reconfigured_at": int(time.time())
+            }
+        }
+
+    except Exception as e:
+        logger.error(f"重新配置视频合成器失败: {str(e)}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"重新配置失败: {str(e)}"
+        )
+
 
 # Download endpoints
 
@@ -1629,6 +1794,15 @@ async def user_video_models_page(request: Request, current_user: User = Depends(
 async def admin_video_models_page(request: Request, current_user: User = Depends(require_admin)):
     """视频形象管理页面（管理员）"""
     return templates.TemplateResponse("admin_video_models.html", {
+        "request": request,
+        "user": current_user
+    })
+
+
+@app.get("/admin/video_synthesizer")
+async def admin_video_synthesizer_page(request: Request, current_user: User = Depends(require_admin)):
+    """视频合成器管理页面（管理员）"""
+    return templates.TemplateResponse("admin_video_synthesizer.html", {
         "request": request,
         "user": current_user
     })
