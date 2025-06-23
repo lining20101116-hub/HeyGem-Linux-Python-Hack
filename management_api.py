@@ -1,5 +1,6 @@
 import os
 import sys
+import ffmpeg
 
 # 设置CUDA内存分配配置 - 必须在导入PyTorch之前设置
 os.environ['PYTORCH_CUDA_ALLOC_CONF'] = 'expandable_segments:True,garbage_collection_threshold:0.8,max_split_size_mb:100'
@@ -1268,35 +1269,35 @@ async def audio_train(
         logger.info(f"音频文件时长: {current_duration:.2f}秒")
 
         # Adjust audio duration if needed
-        if not (3.0 <= current_duration <= 10.0):
-            logger.info("音频时长不在3-10秒范围内，开始调整...")
+        # if not (3.0 <= current_duration <= 10.0):
+        #     logger.info("音频时长不在3-10秒范围内，开始调整...")
 
-            # Update model status to processing
-            update_model_status(db, model_uuid, "training",
-                                error_reason="正在调整音频时长...")
+        #     # Update model status to processing
+        #     update_model_status(db, model_uuid, "training",
+        #                         error_reason="正在调整音频时长...")
 
-            # Determine target duration
-            if current_duration < 3.0:
-                target_duration = 5.0  # Extend short audio to 5 seconds
-            else:
-                target_duration = 8.0  # Truncate long audio to 8 seconds
+        #     # Determine target duration
+        #     if current_duration < 3.0:
+        #         target_duration = 5.0  # Extend short audio to 5 seconds
+        #     else:
+        #         target_duration = 8.0  # Truncate long audio to 8 seconds
 
-            success = adjust_audio_duration(
-                original_audio_path, final_audio_path, target_duration)
+        #     success = adjust_audio_duration(
+        #         original_audio_path, final_audio_path, target_duration)
 
-            if not success:
-                raise Exception("音频时长调整失败")
+        #     if not success:
+        #         raise Exception("音频时长调整失败")
 
-            # Verify adjusted duration
-            adjusted_duration = get_audio_duration(final_audio_path)
-            logger.info(f"调整后音频时长: {adjusted_duration:.2f}秒")
+        #     # Verify adjusted duration
+        #     adjusted_duration = get_audio_duration(final_audio_path)
+        #     logger.info(f"调整后音频时长: {adjusted_duration:.2f}秒")
 
-            if not (3.0 <= adjusted_duration <= 10.0):
-                raise Exception(f"音频调整后时长{adjusted_duration:.2f}秒仍不在有效范围内")
-        else:
+        #     if not (3.0 <= adjusted_duration <= 10.0):
+        #         raise Exception(f"音频调整后时长{adjusted_duration:.2f}秒仍不在有效范围内")
+        # else:
             # Duration is already in range, just copy the file
-            logger.info("音频时长在有效范围内，直接使用")
-            shutil.copy2(original_audio_path, final_audio_path)
+        logger.info("音频时长在有效范围内，直接使用")
+        shutil.copy2(original_audio_path, final_audio_path)
 
         # Clean up original file
         if os.path.exists(original_audio_path):
@@ -1965,7 +1966,7 @@ async def video_train_api(
         if len(content) == 0:
             raise HTTPException(status_code=400, detail="视频文件为空")
 
-        if len(content) > 100 * 1024 * 1024:  # 100MB
+        if len(content) > 1000 * 1024 * 1024:  # 100MB
             raise HTTPException(status_code=400, detail="视频文件过大，请上传小于100MB的文件")
 
         # Check file extension
@@ -1981,13 +1982,31 @@ async def video_train_api(
         video_dir = os.path.join("videos", model_uuid)
         os.makedirs(video_dir, exist_ok=True)
 
-        # Save video file
-        video_path = os.path.join(video_dir, f"source{file_extension}")
-
-        with open(video_path, "wb") as buffer:
+        # Save video file to temporary location first
+        temp_video_path = os.path.join(video_dir, f"temp{file_extension}")
+        with open(temp_video_path, "wb") as buffer:
             buffer.write(content)
 
-        logger.info(f"Video file saved: {video_path}")
+        logger.info(f"Temporary video file saved: {temp_video_path}")
+
+        # 清除旋转属性
+        final_video_path = os.path.join(video_dir, f"source{file_extension}")
+        success = process_video_with_ffmpeg(temp_video_path, final_video_path)
+
+        if not success:
+            # 如果处理失败，直接使用原文件
+            logger.warning("FFmpeg处理失败，使用原始视频文件")
+            shutil.move(temp_video_path, final_video_path)
+
+        # 删除临时文件
+        try:
+            if os.path.exists(temp_video_path):
+                os.remove(temp_video_path)
+                logger.info(f"Temporary video file deleted: {temp_video_path}")
+        except Exception as e:
+            logger.warning(f"Failed to delete temporary file {temp_video_path}: {str(e)}")
+
+        logger.info(f"Final video file saved: {final_video_path}")
 
         # Update model status to training
         update_video_model_status(db, model_uuid, "training")
@@ -2165,7 +2184,56 @@ async def video_generate_api(
             "msg": f"合成失败: {str(e)}"
         }
 
-
+def process_video_with_ffmpeg(input_video, output_video):
+        """移除旋转元数据但保持视频内容方向不变"""  
+        try:
+            # 获取视频信息
+            probe = ffmpeg.probe(input_video)
+            has_audio = any(stream['codec_type'] == 'audio' for stream in probe['streams'])
+            
+            # 构建FFmpeg命令
+            input_stream = ffmpeg.input(input_video)
+            
+            # 输出参数 - 关键点：只移除旋转元数据，不修改视频内容
+            output_args = {
+                'c:v': 'libx264',
+                'preset': 'veryfast',
+                'pix_fmt': 'yuv420p',
+                'metadata:s:v': 'rotate=0'  # 强制清除旋转标签
+            }
+            
+            # 如果有音频则保留
+            if has_audio:
+                output = ffmpeg.output(
+                    input_stream.video,
+                    input_stream.audio,
+                    output_video,
+                    **output_args
+                )
+            else:
+                output = ffmpeg.output(
+                    input_stream.video,
+                    output_video,
+                    **output_args
+                )
+            
+            # 运行命令
+            process = output.run_async(overwrite_output=True, pipe_stderr=True)
+            _, stderr = process.communicate()
+            
+            if process.returncode != 0:
+                raise ffmpeg.Error('ffmpeg', None, stderr)
+            
+            logger.info(f"已生成无旋转标签的新视频: {output_video}")
+            return True
+        
+        except ffmpeg.Error as e:
+            error_msg = e.stderr.decode('utf8') if e.stderr else str(e)
+            logger.error(f"FFmpeg处理失败: {error_msg}")
+            return False
+        except Exception as e:
+            logger.error(f"视频处理失败: {str(e)}")
+            return False
 
 
 

@@ -503,7 +503,7 @@ function renderTasksTable() {
             <td>
                 ${task.content ?
                     (task.content.length > 30 ?
-                        `<span class="text-primary" style="cursor: pointer; text-decoration: underline;" onclick="showContentModal('${task.task_name.replace(/'/g, "\\'")}', '${(task.content || '').replace(/'/g, "\\'").replace(/\n/g, '\\n')}')">${task.content.substring(0, 30)}...</span>` :
+                        `<span class="text-primary" style="cursor: pointer; text-decoration: underline;" onclick="showContentModal(\`${task.task_name.replace(/`/g, '\\`').replace(/\$/g, '\\$')}\`, \`${(task.content || '').replace(/`/g, '\\`').replace(/\$/g, '\\$')}\`)">${task.content.substring(0, 30)}...</span>` :
                         task.content
                     ) :
                     '-'
@@ -515,7 +515,7 @@ function renderTasksTable() {
                 </span>
                 ${task.error_reason ?
                     (task.error_reason.length > 20 ?
-                        `<br><small class="text-danger" style="cursor: pointer; text-decoration: underline;" onclick="showErrorModal('${task.task_name.replace(/'/g, "\\'")}', '${task.error_reason.replace(/'/g, "\\'").replace(/\n/g, '\\n')}')">${task.error_reason.substring(0, 20)}...</small>` :
+                        `<br><small class="text-danger" style="cursor: pointer; text-decoration: underline;" onclick="showErrorModal(\`${task.task_name.replace(/`/g, '\\`').replace(/\$/g, '\\$')}\`, \`${task.error_reason.replace(/`/g, '\\`').replace(/\$/g, '\\$')}\`)">${task.error_reason.substring(0, 20)}...</small>` :
                         `<br><small class="text-danger">${task.error_reason}</small>`
                     ) :
                     ''
@@ -529,7 +529,7 @@ function renderTasksTable() {
                         <i class="bi bi-pencil"></i>
                     </button>
                     ${task.task_status === 'new' ? `
-                        <button class="btn btn-outline-success" onclick="generateVideo('${task.task_uuid}', '${(task.content || '').replace(/'/g, "\\'")}', '${task.model_uuid || ''}', '${task.video_model_uuid || ''}')">
+                        <button class="btn btn-outline-success" onclick="generateVideo('${task.task_uuid}', \`${(task.content || '').replace(/`/g, '\\`').replace(/\$/g, '\\$')}\`, '${task.model_uuid || ''}', '${task.video_model_uuid || ''}')">
                             <i class="bi bi-play"></i>
                         </button>
                     ` : ''}
@@ -805,14 +805,14 @@ async function refreshTasks() {
 // 显示文案内容详情模态框
 function showContentModal(taskName, content) {
     document.getElementById('modalTaskName').textContent = taskName;
-    document.getElementById('modalContent').textContent = content.replace(/\\n/g, '\n').replace(/\\'/g, "'");
+    document.getElementById('modalContent').textContent = content;
     new bootstrap.Modal(document.getElementById('contentModal')).show();
 }
 
 // 显示错误原因详情模态框
 function showErrorModal(taskName, errorReason) {
     document.getElementById('errorModalTaskName').textContent = taskName;
-    document.getElementById('errorModalContent').textContent = errorReason.replace(/\\n/g, '\n').replace(/\\'/g, "'");
+    document.getElementById('errorModalContent').textContent = errorReason;
     new bootstrap.Modal(document.getElementById('errorModal')).show();
 }
 </script>
