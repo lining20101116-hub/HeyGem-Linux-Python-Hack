@@ -1709,7 +1709,7 @@ async def login_page(request: Request, current_user: Optional[User] = Depends(ge
 
 
 @app.get("/admin/login")
-async def admin_login_page(request: Request, current_user: Optional[User] = Depends(get_optional_current_user)):
+async def admin_login_page(request: Request, current_user: Optional[User] = Depends(get_optional_current_user), db: Session = Depends(get_db_with_pool)):
     """管理员登录页面"""
     try:
         # 如果已经是管理员用户，重定向到仪表板
@@ -1718,7 +1718,8 @@ async def admin_login_page(request: Request, current_user: Optional[User] = Depe
 
         # 确保不传递 user 参数，这样 base.html 会显示 login_content 块
         logger.info("渲染管理员登录页面")
-        response = templates.TemplateResponse("admin_login.html", {"request": request})
+        app_name = get_app_name(db)
+        response = templates.TemplateResponse("admin_login.html", {"request": request, "app_name": app_name})
         logger.info("管理员登录页面渲染成功")
         return response
     except Exception as e:

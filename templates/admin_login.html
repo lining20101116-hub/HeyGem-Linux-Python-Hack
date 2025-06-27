@@ -1,13 +1,13 @@
 {% extends "base.html" %}
 
-{% block title %}管理员登录 - HeyGem 管理系统{% endblock %}
+{% block title %}管理员登录 - {{ app_name or 'HeyGem' }} 管理系统{% endblock %}
 
 {% block login_content %}
 <div class="container-fluid vh-100">
     <div class="row h-100">
         <div class="col-md-6 d-flex align-items-center justify-content-center bg-primary text-white">
             <div class="text-center">
-                <h1 class="display-4 mb-4">HeyGem</h1>
+                <h1 class="display-4 mb-4">{{ app_name or 'HeyGem' }}</h1>
                 <p class="lead">管理员控制台</p>
                 <p>系统管理与监控平台</p>
             </div>
