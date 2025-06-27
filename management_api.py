@@ -1741,74 +1741,90 @@ async def admin_dashboard(request: Request, current_user: User = Depends(require
 
 
 @app.get("/admin/users")
-async def admin_users_page(request: Request, current_user: User = Depends(require_admin)):
+async def admin_users_page(request: Request, current_user: User = Depends(require_admin), db: Session = Depends(get_db_with_pool)):
     """用户管理页面"""
+    app_name = get_app_name(db)
     return templates.TemplateResponse("admin_users.html", {
         "request": request,
-        "user": current_user
+        "user": current_user,
+        "app_name": app_name
     })
 
 
 @app.get("/admin/models")
-async def admin_models_page(request: Request, current_user: User = Depends(require_admin)):
+async def admin_models_page(request: Request, current_user: User = Depends(require_admin), db: Session = Depends(get_db_with_pool)):
     """模型管理页面（管理员）"""
+    app_name = get_app_name(db)
     return templates.TemplateResponse("admin_models.html", {
         "request": request,
-        "user": current_user
+        "user": current_user,
+        "app_name": app_name
     })
 
 
 @app.get("/admin/tasks")
-async def admin_tasks_page(request: Request, current_user: User = Depends(require_admin)):
+async def admin_tasks_page(request: Request, current_user: User = Depends(require_admin), db: Session = Depends(get_db_with_pool)):
     """任务管理页面（管理员）"""
+    app_name = get_app_name(db)
     return templates.TemplateResponse("admin_tasks.html", {
         "request": request,
-        "user": current_user
+        "user": current_user,
+        "app_name": app_name
     })
 
 
 @app.get("/user/dashboard")
-async def user_dashboard(request: Request, current_user: User = Depends(require_login)):
+async def user_dashboard(request: Request, current_user: User = Depends(require_login), db: Session = Depends(get_db_with_pool)):
     """用户仪表板"""
+    app_name = get_app_name(db)
     return templates.TemplateResponse("user_dashboard.html", {
         "request": request,
-        "user": current_user
+        "user": current_user,
+        "app_name": app_name
     })
 
 
 @app.get("/user/models")
-async def user_models_page(request: Request, current_user: User = Depends(require_login)):
+async def user_models_page(request: Request, current_user: User = Depends(require_login), db: Session = Depends(get_db_with_pool)):
     """模型管理页面（用户）"""
+    app_name = get_app_name(db)
     return templates.TemplateResponse("user_models.html", {
         "request": request,
-        "user": current_user
+        "user": current_user,
+        "app_name": app_name
     })
 
 
 @app.get("/user/tasks")
-async def user_tasks_page(request: Request, current_user: User = Depends(require_login)):
+async def user_tasks_page(request: Request, current_user: User = Depends(require_login), db: Session = Depends(get_db_with_pool)):
     """任务管理页面（用户）"""
+    app_name = get_app_name(db)
     return templates.TemplateResponse("user_tasks.html", {
         "request": request,
-        "user": current_user
+        "user": current_user,
+        "app_name": app_name
     })
 
 
 @app.get("/user/video_models")
-async def user_video_models_page(request: Request, current_user: User = Depends(require_login)):
+async def user_video_models_page(request: Request, current_user: User = Depends(require_login), db: Session = Depends(get_db_with_pool)):
     """视频形象管理页面（用户）"""
+    app_name = get_app_name(db)
     return templates.TemplateResponse("user_video_models.html", {
         "request": request,
-        "user": current_user
+        "user": current_user,
+        "app_name": app_name
     })
 
 
 @app.get("/admin/video_models")
-async def admin_video_models_page(request: Request, current_user: User = Depends(require_admin)):
+async def admin_video_models_page(request: Request, current_user: User = Depends(require_admin), db: Session = Depends(get_db_with_pool)):
     """视频形象管理页面（管理员）"""
+    app_name = get_app_name(db)
     return templates.TemplateResponse("admin_video_models.html", {
         "request": request,
-        "user": current_user
+        "user": current_user,
+        "app_name": app_name
     })
 
 
