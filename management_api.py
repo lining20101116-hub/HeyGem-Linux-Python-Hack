@@ -31,13 +31,14 @@ import redis
 # Import our modules
 from database import (
     get_db, get_db_session, init_database, reset_processing_tasks,
-    User, Model, Task, VideoModel,
+    User, Model, Task, VideoModel, SystemSetting,
     get_user_by_username, create_user, update_user, get_models_by_user, get_all_models,
     create_model, get_tasks_by_user, get_all_tasks, get_tasks_count_by_user, get_all_tasks_count, create_task,
     update_model_status, update_task_status, get_completed_models_by_user, get_all_completed_models,
     get_video_models_by_user, get_all_video_models, get_completed_video_models_by_user, get_all_completed_video_models,
     get_video_models_count_by_user, get_all_video_models_count, create_video_model, get_video_model_by_uuid,
-    update_video_model_status, update_video_model_name, delete_video_model
+    update_video_model_status, update_video_model_name, delete_video_model,
+    get_system_setting, get_all_system_settings, create_or_update_system_setting, delete_system_setting
 )
 from auth import (
     login_user, get_current_user, get_current_admin_user, get_optional_current_user,
@@ -617,6 +618,13 @@ class VideoGenerateWithAudioRequest(BaseModel):
     task_uuid: str
     video_model_uuid: str
     use_uploaded_audio: bool = True
+
+
+class SystemSettingRequest(BaseModel):
+    setting_key: str = Field(..., description="设置键名")
+    setting_value: str = Field(..., description="设置值")
+    setting_type: str = Field(default="text", description="设置类型")
+    description: Optional[str] = Field(None, description="设置描述")
 
 # Response models
 
@@ -1687,7 +1695,7 @@ async def index(request: Request, current_user: Optional[User] = Depends(get_opt
 
 
 @app.get("/login")
-async def login_page(request: Request, current_user: Optional[User] = Depends(get_optional_current_user)):
+async def login_page(request: Request, current_user: Optional[User] = Depends(get_optional_current_user), db: Session = Depends(get_db_with_pool)):
     """登录页面"""
     # 如果已经登录，重定向到相应的仪表板
     if current_user:
@@ -1696,7 +1704,8 @@ async def login_page(request: Request, current_user: Optional[User] = Depends(ge
         else:
             return RedirectResponse(url="/user/dashboard")
 
-    return templates.TemplateResponse("login.html", {"request": request})
+    app_name = get_app_name(db)
+    return templates.TemplateResponse("login.html", {"request": request, "app_name": app_name})
 
 
 @app.get("/admin/login")
@@ -1720,11 +1729,13 @@ async def admin_login_page(request: Request, current_user: Optional[User] = Depe
 
 
 @app.get("/admin/dashboard")
-async def admin_dashboard(request: Request, current_user: User = Depends(require_admin)):
+async def admin_dashboard(request: Request, current_user: User = Depends(require_admin), db: Session = Depends(get_db_with_pool)):
     """管理员仪表板"""
+    app_name = get_app_name(db)
     return templates.TemplateResponse("admin_dashboard.html", {
         "request": request,
-        "user": current_user
+        "user": current_user,
+        "app_name": app_name
     })
 
 
@@ -1800,6 +1811,17 @@ async def admin_video_models_page(request: Request, current_user: User = Depends
     })
 
 
+@app.get("/admin/system_settings")
+async def admin_system_settings_page(request: Request, current_user: User = Depends(require_admin), db: Session = Depends(get_db_with_pool)):
+    """系统设置管理页面（管理员）"""
+    app_name = get_app_name(db)
+    return templates.TemplateResponse("admin_system_settings.html", {
+        "request": request,
+        "user": current_user,
+        "app_name": app_name
+    })
+
+
 @app.get("/admin/video_synthesizer")
 async def admin_video_synthesizer_page(request: Request, current_user: User = Depends(require_admin)):
     """视频合成器管理页面（管理员）"""
@@ -1840,7 +1862,8 @@ async def get_video_models(
                 "error_reason": video_model.error_reason,
                 "created_time": video_model.created_time.isoformat(),
                 "updated_time": video_model.updated_time.isoformat(),
-                "owner": video_model.owner.nickname if current_user.user_type == "admin" else None
+                "owner": video_model.owner.nickname if current_user.user_type == "admin" else None,
+                "preview_url": f"/video_models/{video_model.model_uuid}/preview" if video_model.train_status == "completed" else None
             }
             for video_model in video_models
         ],
@@ -2008,6 +2031,27 @@ async def video_train_api(
 
         logger.info(f"Final video file saved: {final_video_path}")
 
+        # 提取视频帧保存为 view.png
+        view_image_path = os.path.join(video_dir, "view.png")
+        try:
+            import cv2
+            # 打开视频文件
+            cap = cv2.VideoCapture(final_video_path)
+            if cap.isOpened():
+                # 读取第一帧
+                ret, frame = cap.read()
+                if ret:
+                    # 保存为 view.png
+                    cv2.imwrite(view_image_path, frame)
+                    logger.info(f"视频帧已提取并保存为: {view_image_path}")
+                else:
+                    logger.warning("无法读取视频帧")
+                cap.release()
+            else:
+                logger.warning(f"无法打开视频文件: {final_video_path}")
+        except Exception as e:
+            logger.error(f"提取视频帧失败: {str(e)}")
+
         # Update model status to training
         update_video_model_status(db, model_uuid, "training")
 
@@ -2065,6 +2109,30 @@ async def download_video_model(model_uuid: str, db: Session = Depends(get_db_wit
         video_path,
         media_type="video/mp4",
         filename=f"{video_model.model_name}.mp4"
+    )
+
+
+@app.get("/video_models/{model_uuid}/preview")
+async def get_video_model_preview(model_uuid: str, db: Session = Depends(get_db_with_pool)):
+    """获取视频形象预览图片"""
+    video_model = get_video_model_by_uuid(db, model_uuid)
+    if not video_model:
+        raise HTTPException(status_code=404, detail="视频形象不存在")
+
+    if video_model.train_status != "completed":
+        raise HTTPException(status_code=400, detail="视频形象训练未完成")
+
+    # 查找预览图片文件
+    video_dir = os.path.join("videos", model_uuid)
+    preview_path = os.path.join(video_dir, "view.png")
+
+    if not os.path.exists(preview_path):
+        raise HTTPException(status_code=404, detail="预览图片不存在")
+
+    return FileResponse(
+        path=preview_path,
+        filename=f"{video_model.model_name}_preview.png",
+        media_type='image/png'
     )
 
 
@@ -2184,8 +2252,14 @@ async def video_generate_api(
             "msg": f"合成失败: {str(e)}"
         }
 
+def get_app_name(db: Session) -> str:
+    """获取应用名称"""
+    setting = get_system_setting(db, "app_name")
+    return setting.setting_value if setting else "HeyGem"
+
+
 def process_video_with_ffmpeg(input_video, output_video):
-        """移除旋转元数据但保持视频内容方向不变"""  
+        """移除旋转元数据但保持视频内容方向不变"""
         try:
             # 获取视频信息
             probe = ffmpeg.probe(input_video)
@@ -2235,6 +2309,96 @@ def process_video_with_ffmpeg(input_video, output_video):
             logger.error(f"视频处理失败: {str(e)}")
             return False
 
+
+# System Settings API
+@app.get("/api/system_settings")
+async def get_system_settings(
+    current_user: User = Depends(require_admin),
+    db: Session = Depends(get_db_with_pool)
+):
+    """获取所有系统设置（管理员）"""
+    settings = get_all_system_settings(db)
+    return {
+        "code": 200,
+        "msg": "ok",
+        "data": [
+            {
+                "setting_key": setting.setting_key,
+                "setting_value": setting.setting_value,
+                "setting_type": setting.setting_type,
+                "description": setting.description,
+                "created_time": setting.created_time.isoformat(),
+                "updated_time": setting.updated_time.isoformat()
+            }
+            for setting in settings
+        ]
+    }
+
+
+@app.get("/api/system_settings/{setting_key}")
+async def get_system_setting_by_key(
+    setting_key: str,
+    db: Session = Depends(get_db_with_pool)
+):
+    """获取指定的系统设置（公开接口）"""
+    setting = get_system_setting(db, setting_key)
+    if not setting:
+        raise HTTPException(status_code=404, detail="设置不存在")
+
+    return {
+        "code": 200,
+        "msg": "ok",
+        "data": {
+            "setting_key": setting.setting_key,
+            "setting_value": setting.setting_value,
+            "setting_type": setting.setting_type,
+            "description": setting.description
+        }
+    }
+
+
+@app.post("/api/system_settings")
+async def create_or_update_system_setting_api(
+    request: SystemSettingRequest,
+    current_user: User = Depends(require_admin),
+    db: Session = Depends(get_db_with_pool)
+):
+    """创建或更新系统设置（管理员）"""
+    setting = create_or_update_system_setting(
+        db,
+        request.setting_key,
+        request.setting_value,
+        request.setting_type,
+        request.description
+    )
+
+    return {
+        "code": 200,
+        "msg": "设置保存成功",
+        "data": {
+            "setting_key": setting.setting_key,
+            "setting_value": setting.setting_value,
+            "setting_type": setting.setting_type,
+            "description": setting.description
+        }
+    }
+
+
+@app.delete("/api/system_settings/{setting_key}")
+async def delete_system_setting_api(
+    setting_key: str,
+    current_user: User = Depends(require_admin),
+    db: Session = Depends(get_db_with_pool)
+):
+    """删除系统设置（管理员）"""
+    success = delete_system_setting(db, setting_key)
+    if not success:
+        raise HTTPException(status_code=404, detail="设置不存在")
+
+    return {
+        "code": 200,
+        "msg": "设置删除成功"
+    }
 
 
 # if __name__ == "__main__":

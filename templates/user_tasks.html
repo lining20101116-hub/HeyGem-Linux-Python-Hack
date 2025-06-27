@@ -126,6 +126,10 @@
                             </button>
                         </div>
                         <div class="form-text">只能选择训练完成的视频形象</div>
+                        <!-- 视频形象预览 -->
+                        <div id="taskVideoModelPreview" class="mt-2" style="display: none;">
+                            <img id="taskVideoModelPreviewImg" src="" alt="视频形象预览" class="img-thumbnail" style="max-width: 200px; max-height: 150px;">
+                        </div>
                     </div>
                     <div class="mb-3">
                         <label for="taskContent" class="form-label">文案内容</label>
@@ -201,6 +205,10 @@
                             <button class="btn btn-outline-secondary" type="button" id="refreshGenerateVideoModels" onclick="refreshVideoModels()">
                                 <i class="bi bi-arrow-clockwise"></i>
                             </button>
+                        </div>
+                        <!-- 视频形象预览 -->
+                        <div id="generateVideoModelPreview" class="mt-2" style="display: none;">
+                            <img id="generateVideoModelPreviewImg" src="" alt="视频形象预览" class="img-thumbnail" style="max-width: 200px; max-height: 150px;">
                         </div>
                     </div>
                     <div class="mb-3">
@@ -452,11 +460,41 @@ function updateTaskVideoModelSelect() {
         const option = document.createElement('option');
         option.value = videoModel.model_uuid;
         option.textContent = videoModel.model_name + (videoModel.owner ? ` (${videoModel.owner})` : '');
+        // 添加预览图片URL作为数据属性
+        if (videoModel.preview_url) {
+            option.setAttribute('data-preview-url', videoModel.preview_url);
+        }
         fragment.appendChild(option);
     });
 
     select.innerHTML = '';
     select.appendChild(fragment);
+
+    // 添加选择变化事件监听器
+    select.addEventListener('change', function() {
+        showTaskVideoModelPreview(this.value);
+    });
+}
+
+function showTaskVideoModelPreview(modelUuid) {
+    const previewDiv = document.getElementById('taskVideoModelPreview');
+    const previewImg = document.getElementById('taskVideoModelPreviewImg');
+
+    if (!modelUuid) {
+        previewDiv.style.display = 'none';
+        return;
+    }
+
+    const select = document.getElementById('taskVideoModelSelect');
+    const selectedOption = select.querySelector(`option[value="${modelUuid}"]`);
+    const previewUrl = selectedOption ? selectedOption.getAttribute('data-preview-url') : null;
+
+    if (previewUrl) {
+        previewImg.src = previewUrl;
+        previewDiv.style.display = 'block';
+    } else {
+        previewDiv.style.display = 'none';
+    }
 }
 
 function updateGenerateVideoModelSelect() {
@@ -481,11 +519,41 @@ function updateGenerateVideoModelSelect() {
         const option = document.createElement('option');
         option.value = videoModel.model_uuid;
         option.textContent = videoModel.model_name + (videoModel.owner ? ` (${videoModel.owner})` : '');
+        // 添加预览图片URL作为数据属性
+        if (videoModel.preview_url) {
+            option.setAttribute('data-preview-url', videoModel.preview_url);
+        }
         fragment.appendChild(option);
     });
 
     select.innerHTML = '';
     select.appendChild(fragment);
+
+    // 添加选择变化事件监听器
+    select.addEventListener('change', function() {
+        showGenerateVideoModelPreview(this.value);
+    });
+}
+
+function showGenerateVideoModelPreview(modelUuid) {
+    const previewDiv = document.getElementById('generateVideoModelPreview');
+    const previewImg = document.getElementById('generateVideoModelPreviewImg');
+
+    if (!modelUuid) {
+        previewDiv.style.display = 'none';
+        return;
+    }
+
+    const select = document.getElementById('videoModelSelect');
+    const selectedOption = select.querySelector(`option[value="${modelUuid}"]`);
+    const previewUrl = selectedOption ? selectedOption.getAttribute('data-preview-url') : null;
+
+    if (previewUrl) {
+        previewImg.src = previewUrl;
+        previewDiv.style.display = 'block';
+    } else {
+        previewDiv.style.display = 'none';
+    }
 }
 
 function renderTasksTable() {
@@ -655,6 +723,8 @@ function generateVideo(taskUuid, content, modelUuid, videoModelUuid) {
                 if (videoModelUuid && videoModelSelect) {
                     videoModelSelect.value = videoModelUuid;
                     console.log('Video model selected (after load):', videoModelSelect.value);
+                    // 显示预览图片
+                    showGenerateVideoModelPreview(videoModelUuid);
                 }
             }, 100);
         });
@@ -666,6 +736,8 @@ function generateVideo(taskUuid, content, modelUuid, videoModelUuid) {
             if (videoModelUuid && videoModelSelect) {
                 videoModelSelect.value = videoModelUuid;
                 console.log('Video model selected (already loaded):', videoModelSelect.value);
+                // 显示预览图片
+                showGenerateVideoModelPreview(videoModelUuid);
             }
         }, 50);
     }

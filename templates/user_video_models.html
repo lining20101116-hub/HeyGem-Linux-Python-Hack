@@ -25,6 +25,7 @@
                         <table class="table table-striped" id="videoModelsTable">
                             <thead>
                                 <tr>
+                                    <th>预览</th>
                                     <th>形象名称</th>
                                     <th>序列号</th>
                                     <th>训练状态</th>
@@ -129,6 +130,24 @@
     </div>
 </div>
 
+<!-- Preview Modal -->
+<div class="modal fade" id="previewModal" tabindex="-1" aria-labelledby="previewModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="previewModalLabel">视频形象预览</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body text-center">
+                <img id="previewImage" src="" alt="视频预览" class="img-fluid" style="max-height: 500px;">
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">关闭</button>
+            </div>
+        </div>
+    </div>
+</div>
+
 <script>
 let currentPage = 1;
 const pageSize = 10;
@@ -203,8 +222,23 @@ function displayVideoModels(videoModels) {
         }
         actions += `<button class="btn btn-sm btn-primary me-1" onclick="showEditModal('${videoModel.model_uuid}', \`${videoModel.model_name.replace(/`/g, '\\`').replace(/\$/g, '\\$')}\`)">编辑</button>`;
         actions += `<button class="btn btn-sm btn-danger" onclick="deleteVideoModel('${videoModel.model_uuid}')">删除</button>`;
-        
+
+        // Preview image
+        let previewHtml = '';
+        if (videoModel.train_status === 'completed' && videoModel.preview_url) {
+            previewHtml = `
+                <img src="${videoModel.preview_url}"
+                     alt="视频预览"
+                     class="img-thumbnail video-preview-thumb"
+                     style="width: 80px; height: 60px; object-fit: cover; cursor: pointer;"
+                     onclick="showPreviewModal('${videoModel.preview_url}', '${videoModel.model_name}')">
+            `;
+        } else {
+            previewHtml = '<span class="text-muted">暂无预览</span>';
+        }
+
         row.innerHTML = `
+            <td>${previewHtml}</td>
             <td>${videoModel.model_name}</td>
             <td><code>${videoModel.model_uuid}</code></td>
             <td>${statusBadge}</td>
@@ -439,6 +473,18 @@ async function refreshVideoModels() {
             refreshButton.innerHTML = '<i class="bi bi-arrow-clockwise"></i> 刷新';
         }
     }
+}
+
+// Show preview modal
+function showPreviewModal(previewUrl, modelName) {
+    const modal = new bootstrap.Modal(document.getElementById('previewModal'));
+    const previewImage = document.getElementById('previewImage');
+    const modalTitle = document.getElementById('previewModalLabel');
+
+    previewImage.src = previewUrl;
+    modalTitle.textContent = `${modelName} - 视频形象预览`;
+
+    modal.show();
 }
 </script>
 {% endblock %}

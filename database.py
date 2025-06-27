@@ -140,6 +140,18 @@ class VideoModel(Base):
     owner = relationship("User", back_populates="video_models")
 
 
+class SystemSetting(Base):
+    __tablename__ = "system_settings"
+
+    id = Column(Integer, primary_key=True, index=True)
+    setting_key = Column(String(100), unique=True, nullable=False, index=True)
+    setting_value = Column(Text, nullable=True)
+    setting_type = Column(String(50), nullable=False, default='text')  # text, image, json
+    description = Column(String(500), nullable=True)
+    created_time = Column(DateTime, default=datetime.now)
+    updated_time = Column(DateTime, default=datetime.now, onupdate=datetime.now)
+
+
 class Task(Base):
     __tablename__ = "tasks"
 
@@ -481,6 +493,54 @@ def delete_video_model(db: Session, model_uuid: str) -> bool:
         VideoModel.model_uuid == model_uuid).first()
     if video_model:
         db.delete(video_model)
+        db.commit()
+        return True
+    return False
+
+
+# System Settings related functions
+def get_system_setting(db: Session, setting_key: str) -> Optional[SystemSetting]:
+    """获取系统设置"""
+    return db.query(SystemSetting).filter(SystemSetting.setting_key == setting_key).first()
+
+
+def get_all_system_settings(db: Session) -> List[SystemSetting]:
+    """获取所有系统设置"""
+    return db.query(SystemSetting).order_by(SystemSetting.setting_key).all()
+
+
+def create_or_update_system_setting(db: Session, setting_key: str, setting_value: str,
+                                   setting_type: str = 'text', description: str = None) -> SystemSetting:
+    """创建或更新系统设置"""
+    setting = db.query(SystemSetting).filter(SystemSetting.setting_key == setting_key).first()
+
+    if setting:
+        # 更新现有设置
+        setting.setting_value = setting_value
+        setting.setting_type = setting_type
+        if description is not None:
+            setting.description = description
+        setting.updated_time = datetime.now()
+    else:
+        # 创建新设置
+        setting = SystemSetting(
+            setting_key=setting_key,
+            setting_value=setting_value,
+            setting_type=setting_type,
+            description=description
+        )
+        db.add(setting)
+
+    db.commit()
+    db.refresh(setting)
+    return setting
+
+
+def delete_system_setting(db: Session, setting_key: str) -> bool:
+    """删除系统设置"""
+    setting = db.query(SystemSetting).filter(SystemSetting.setting_key == setting_key).first()
+    if setting:
+        db.delete(setting)
         db.commit()
         return True
     return False
