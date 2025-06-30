@@ -27,6 +27,7 @@ ENV/
 
 # Project specific
 models/
+videos/
 result/
 temp/
 log/
