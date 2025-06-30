@@ -571,7 +571,7 @@ function renderTasksTable() {
             <td>
                 ${task.content ?
                     (task.content.length > 30 ?
-                        `<span class="text-primary" style="cursor: pointer; text-decoration: underline;" onclick="showContentModal(\`${task.task_name.replace(/`/g, '\\`').replace(/\$/g, '\\$')}\`, \`${(task.content || '').replace(/`/g, '\\`').replace(/\$/g, '\\$')}\`)">${task.content.substring(0, 30)}...</span>` :
+                        `<span class="text-primary" style="cursor: pointer; text-decoration: underline;" onclick="showContentModal(${JSON.stringify(task.task_name)}, ${JSON.stringify(task.content || '')})">${task.content.substring(0, 30)}...</span>` :
                         task.content
                     ) :
                     '-'
@@ -583,7 +583,7 @@ function renderTasksTable() {
                 </span>
                 ${task.error_reason ?
                     (task.error_reason.length > 20 ?
-                        `<br><small class="text-danger" style="cursor: pointer; text-decoration: underline;" onclick="showErrorModal(\`${task.task_name.replace(/`/g, '\\`').replace(/\$/g, '\\$')}\`, \`${task.error_reason.replace(/`/g, '\\`').replace(/\$/g, '\\$')}\`)">${task.error_reason.substring(0, 20)}...</small>` :
+                        `<br><small class="text-danger" style="cursor: pointer; text-decoration: underline;" onclick="showErrorModal(${JSON.stringify(task.task_name)}, ${JSON.stringify(task.error_reason)})">${task.error_reason.substring(0, 20)}...</small>` :
                         `<br><small class="text-danger">${task.error_reason}</small>`
                     ) :
                     ''
@@ -597,7 +597,12 @@ function renderTasksTable() {
                         <i class="bi bi-pencil"></i>
                     </button>
                     ${task.task_status === 'new' ? `
-                        <button class="btn btn-outline-success" onclick="generateVideo('${task.task_uuid}', \`${(task.content || '').replace(/`/g, '\\`').replace(/\$/g, '\\$')}\`, '${task.model_uuid || ''}', '${task.video_model_uuid || ''}')">
+                        <button class="btn btn-outline-success"
+                                data-task-uuid="${task.task_uuid}"
+                                data-content="${(task.content || '').replace(/"/g, '&quot;').replace(/'/g, '&#39;')}"
+                                data-model-uuid="${task.model_uuid || ''}"
+                                data-video-model-uuid="${task.video_model_uuid || ''}"
+                                onclick="generateVideoFromButton(this)">
                             <i class="bi bi-play"></i>
                         </button>
                     ` : ''}
@@ -679,6 +684,15 @@ async function handleEditTask(e) {
     } catch (error) {
         showAlert('更新失败', 'danger');
     }
+}
+
+function generateVideoFromButton(button) {
+    const taskUuid = button.getAttribute('data-task-uuid');
+    const content = button.getAttribute('data-content').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+    const modelUuid = button.getAttribute('data-model-uuid');
+    const videoModelUuid = button.getAttribute('data-video-model-uuid');
+
+    generateVideo(taskUuid, content, modelUuid, videoModelUuid);
 }
 
 function generateVideo(taskUuid, content, modelUuid, videoModelUuid) {
