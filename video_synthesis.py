@@ -1,3 +1,4 @@
+import json
 import os
 import sys
 
@@ -34,7 +35,108 @@ MODELS_BASE_DIR = "models"
 TEMP_DIR = "temp"
 # 文件名标准化函数
 
+def generate_audio(content: str, task_id: str, task_dir: str, video_path: str) -> str:
+    """
+    使用 GPT-SoVITS API 生成音频
 
+    Args:
+        content: 要生成音频的文本内容
+        task_id: 任务ID
+        task_dir: 任务目录路径 (temp/[task_id])
+        video_path: 视频模型路径，用于获取参考音频
+
+    Returns:
+        str: 生成的音频文件路径
+
+    Raises:
+        Exception: 当参考音频文件不存在时抛出异常
+    """
+    try:
+        logger.info(f"开始调用 GPT-SoVITS API 生成音频...")
+        logger.info(f"输入文本: {content}")
+        logger.info(f"任务ID: {task_id}")
+        logger.info(f"任务目录: {task_dir}")
+        logger.info(f"视频模型路径: {video_path}")
+
+        # 获取模型的参考音频路径 - 与训练时保持一致的路径
+        audio_dir = directory = os.path.dirname(video_path)
+        ref_audio_path = None
+
+        # 查找已训练的音频文件（与 audio_train 方法保持一致）
+        if os.path.exists(audio_dir):
+            for file in os.listdir(audio_dir):
+                if file.startswith("audio."):
+                    ref_audio_path = os.path.join(audio_dir, file)
+                    break
+
+        # 如果参考音频不存在，抛出异常并更新任务状态
+        if not ref_audio_path or not os.path.exists(ref_audio_path):
+            error_msg = f"模型 {audio_dir} 的参考音频文件不存在，请先完成模型训练"
+            logger.error(error_msg)
+
+            # 更新任务状态为失败
+            from database import get_db, update_task_status
+            db = next(get_db())
+            try:
+                update_task_status(db, task_id, "failed",
+                                   error_reason=error_msg)
+                logger.info(f"已更新任务 {task_id} 状态为失败")
+            except Exception as db_error:
+                logger.error(f"更新任务状态失败: {str(db_error)}")
+            finally:
+                db.close()
+
+            raise Exception(error_msg)
+
+        # 确保使用绝对路径
+        abs_ref_audio_path = os.path.abspath(ref_audio_path)
+        logger.info(f"找到参考音频文件: {abs_ref_audio_path}")
+
+        # 调用 GPT-SoVITS API
+        url = "http://0.0.0.0:11996/tts_url"
+        params = {
+            "text": content,
+            "audio_paths": [ abs_ref_audio_path ]
+        }
+        logger.info(
+            f"API 请求参数: {json.dumps(params, ensure_ascii=False, indent=2)}")
+
+        logger.info("发送 API 请求...")
+        response = requests.post(url, json=params)
+        logger.info(f"API 响应状态码: {response.status_code}")
+
+        if response.status_code == 200:
+            # 保存生成的音频文件到任务目录
+            audio_path = os.path.abspath(
+                os.path.join(task_dir, "generated_audio.wav"))
+
+            logger.info(f"保存生成的音频到: {audio_path}")
+
+            with open(audio_path, "wb") as f:
+                f.write(response.content)
+
+            logger.info("音频文件保存成功")
+            return audio_path
+        else:
+            error_msg = f"GPT-SoVITS API 调用失败: 状态码 {response.status_code}, 响应内容: {response.text}"
+            logger.error(error_msg)
+            raise Exception(error_msg)
+
+    except requests.exceptions.ConnectionError as e:
+        error_msg = f"连接 GPT-SoVITS API 失败: {str(e)}"
+        logger.error(error_msg)
+        logger.error("请确认 GPT-SoVITS 服务是否在运行于 http://0.0.0.0:11996/tts_url")
+        raise Exception(error_msg)
+    except Exception as e:
+        # 如果是我们主动抛出的异常（参考音频不存在），直接重新抛出
+        if "参考音频文件不存在" in str(e):
+            raise e
+
+        error_msg = f"生成音频过程中发生错误: {str(e)}"
+        logger.error(error_msg)
+        logger.error(f"错误详情: {traceback.format_exc()}")
+        raise Exception(error_msg)
+    
 def sanitize_filename(filename):
     """
     标准化文件名，移除特殊字符并保留扩展名。
@@ -459,11 +561,14 @@ class VideoSynthesizerWorker:
             loop = asyncio.new_event_loop()
             asyncio.set_event_loop(loop)
             try:
-                from management_api import generate_audio_from_text
-                audio_path = loop.run_until_complete(
-                    generate_audio_from_text(content, task_id, task_dir, model_id)
-                )
-                logger.info(f"Worker {self.worker_id} 音频生成成功: {audio_path}")
+                if not model_id :
+                    audio_path = generate_audio(content, task_id, task_dir, video_file_path)
+                else:   
+                    from management_api import generate_audio_from_text
+                    audio_path = loop.run_until_complete(
+                        generate_audio_from_text(content, task_id, task_dir, model_id)
+                    )
+                    logger.info(f"Worker {self.worker_id} 音频生成成功: {audio_path}")
             finally:
                 loop.close()
 
@@ -701,7 +806,7 @@ class VideoSynthesizer:
                 logger.info(f"Using uploaded audio file: {audio_file_path}, assigned to worker {worker.worker_id}")
                 worker.task_queue.put(
                     (task_id, audio_file_path, video_file_path, model_id, callback_url))
-            elif content and model_id:
+            elif content :
                 # 使用GPT-SoVITS生成音频，然后进行视频合成
                 logger.info(f"Using GPT-SoVITS to generate audio from text, assigned to worker {worker.worker_id}")
                 worker.task_queue.put(

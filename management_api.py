@@ -15,6 +15,7 @@ import traceback
 import asyncio
 import requests
 import configparser
+import subprocess
 from datetime import datetime
 from typing import Optional, List, Dict, Any
 from contextlib import asynccontextmanager
@@ -453,6 +454,62 @@ def get_audio_duration(audio_path: str) -> float:
     except Exception as e:
         logger.error(f"Error getting audio duration: {str(e)}")
         return 0.0
+
+
+def extract_audio_from_video(video_path: str, output_dir: str, max_duration: float = 10.0) -> str:
+    """
+    从视频中提取音频，如果视频长度超过max_duration秒则只提取前max_duration秒
+
+    Args:
+        video_path: 视频文件路径
+        output_dir: 输出目录
+        max_duration: 最大音频长度（秒），默认10秒
+
+    Returns:
+        提取的音频文件路径
+    """
+    try:
+        logger.info(f"开始从视频提取音频: {video_path}")
+
+        # 首先获取视频时长
+        probe_cmd = f'ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 "{video_path}"'
+        duration = float(subprocess.check_output(probe_cmd, shell=True).decode().strip())
+        logger.info(f"视频总时长: {duration}秒")
+
+        # 生成输出音频文件路径
+        audio_path = os.path.join(output_dir, "audio.mp3")
+
+        # 如果视频时长超过max_duration秒，只提取前max_duration秒
+        if duration > max_duration:
+            logger.info(f"视频时长超过{max_duration}秒，将只提取前{max_duration}秒音频")
+            command = f'ffmpeg -y -i "{video_path}" -t {max_duration} -vn -acodec mp3 -ab 128k "{audio_path}"'
+        else:
+            logger.info(f"视频时长在{max_duration}秒内，提取完整音频")
+            command = f'ffmpeg -y -i "{video_path}" -vn -acodec mp3 -ab 128k "{audio_path}"'
+
+        logger.info(f"执行命令: {command}")
+        result = subprocess.run(command, shell=True, capture_output=True, text=True)
+
+        if result.returncode != 0:
+            error_msg = f"音频提取失败: {result.stderr}"
+            logger.error(error_msg)
+            raise Exception(error_msg)
+
+        # 验证生成的音频文件是否存在
+        if not os.path.exists(audio_path):
+            raise Exception(f"音频文件未生成: {audio_path}")
+
+        # 验证生成的音频时长
+        extracted_duration = get_audio_duration(audio_path)
+        logger.info(f"提取的音频时长: {extracted_duration}秒")
+
+        logger.info(f"音频提取成功，保存至: {audio_path}")
+        return audio_path
+
+    except Exception as e:
+        error_msg = f"从视频提取音频时发生错误: {str(e)}"
+        logger.error(error_msg)
+        raise Exception(error_msg)
 
 
 def adjust_audio_duration(input_path: str, output_path: str, target_duration: float = 5.0) -> bool:
@@ -2069,6 +2126,14 @@ async def video_train_api(
         except Exception as e:
             logger.error(f"提取视频帧失败: {str(e)}")
 
+        # 提取音频保存为 audio.mp3
+        try:
+            audio_path = extract_audio_from_video(final_video_path, video_dir, max_duration=10.0)
+            logger.info(f"音频已提取并保存为: {audio_path}")
+        except Exception as e:
+            logger.error(f"提取音频失败: {str(e)}")
+            # 音频提取失败不影响整个流程，继续执行
+
         # Update model status to training
         update_video_model_status(db, model_uuid, "training")
 
@@ -2183,14 +2248,16 @@ async def video_generate_api(
                 "msg": f"任务状态不正确，当前状态: {task.task_status}"
             }
 
-        # Check if audio model exists
-        audio_model = db.query(Model).filter(
-            Model.model_uuid == request.model_uuid).first()
-        if not audio_model:
-            return {
-                "code": 404,
-                "msg": "音频模型不存在"
-            }
+        # Check if audio model exists (only if provided)
+        audio_model = None
+        if request.model_uuid:
+            audio_model = db.query(Model).filter(
+                Model.model_uuid == request.model_uuid).first()
+            if not audio_model:
+                return {
+                    "code": 404,
+                    "msg": "音频模型不存在"
+                }
 
         # Check if video model exists
         video_model = get_video_model_by_uuid(db, request.video_model_uuid)
@@ -2209,7 +2276,7 @@ async def video_generate_api(
 
         # Check permissions
         if current_user.user_type != "admin":
-            if audio_model.user_id != current_user.id:
+            if audio_model and audio_model.user_id != current_user.id:
                 return {
                     "code": 403,
                     "msg": "无权限使用此音频模型"
@@ -2240,7 +2307,7 @@ async def video_generate_api(
         # Update task status to processing immediately
         update_task_status(db, task.task_uuid, "processing")
 
-        # Queue video synthesis task asynchronously (fire and forget)
+    
         asyncio.create_task(
             video_synthesizer.queue_synthesis_task(
                 task_id=task.task_uuid,

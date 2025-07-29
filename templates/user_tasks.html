@@ -106,7 +106,7 @@
                     <div class="mb-3">
                         <label for="taskModelSelect" class="form-label">选择音频模型</label>
                         <div class="input-group">
-                            <select class="form-select" id="taskModelSelect" name="model_uuid" required>
+                            <select class="form-select" id="taskModelSelect" name="model_uuid" >
                                 <option value="">请选择已训练完成的音频模型</option>
                             </select>
                             <button class="btn btn-outline-secondary" type="button" id="refreshTaskModels" onclick="refreshModels()">
@@ -188,7 +188,7 @@
                     <div class="mb-3">
                         <label for="modelSelect" class="form-label">选择音频模型</label>
                         <div class="input-group">
-                            <select class="form-select" id="modelSelect" name="model_uuid" required>
+                            <select class="form-select" id="modelSelect" name="model_uuid" >
                                 <option value="">请选择音频模型</option>
                             </select>
                             <button class="btn btn-outline-secondary" type="button" id="refreshGenerateModels" onclick="refreshModels()">
