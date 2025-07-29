@@ -56,3 +56,4 @@ audio_task_data/
 *.log
 *.c
 *.h
+*.png

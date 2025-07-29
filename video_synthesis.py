@@ -398,7 +398,7 @@ class VideoSynthesizerWorker:
 
             # 调用核心的视频合成逻辑
             logger.info(f"Worker {self.worker_id} 调用 self.task.work() 开始视频合成...")
-            self.task.work(audio_file, video_file, code, 0, 0, 0, 0)
+            self.task.work(audio_file, video_file, code, 0, 0, 0, 1)
 
             logger.info(f"Worker {self.worker_id} {code} 任务处理返回结果{self.task.task_dic[code]}")
 

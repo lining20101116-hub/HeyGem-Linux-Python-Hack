@@ -2235,7 +2235,7 @@ async def video_generate_api(
                 "msg": "视频源文件不存在"
             }
 
-        video_file_path = os.path.join(video_dir, source_files[0])
+        video_file_path = os.path.abspath(os.path.join(video_dir, source_files[0]))
 
         # Update task status to processing immediately
         update_task_status(db, task.task_uuid, "processing")
