@@ -100,6 +100,10 @@ ssh -p 12345 -fN -L 0.0.0.0:16753:localhost:9999 root@219.135.666.245
 参考 heyGem.ai 的协议.
 
 
+## mysql启动
+sudo mysqld_safe --user=mysql &
+## redis 启动
+/etc/init.d/redis-server restart
 
 ## tts启动命令
 cd /mnt/public/index-tts-vllm && VLLM_USE_V1=0 /mnt/public/miniconda3/envs/index-tts-vllm/bin/python api_server.py --model_dir /mnt/public/index-tts-vllm/model --port 11996
