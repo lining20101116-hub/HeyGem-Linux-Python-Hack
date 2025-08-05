@@ -3,7 +3,7 @@ import re
 import math
 import os
 
-def generate_subtitle(original_text, duration, output_path, font_size=24, font_color="白"):
+def generate_subtitle(original_text, duration, output_path):
     """
     生成SRT字幕文件的通用方法
     
@@ -11,18 +11,11 @@ def generate_subtitle(original_text, duration, output_path, font_size=24, font_c
     original_text (str): 原始文案内容
     duration (float): 视频总时长(秒)
     output_path (str): 输出文件的绝对路径
-    font_size (int): 字体大小（默认24）
-    font_color (str): 字体颜色，支持"黑"或"白"（默认"白"）
     
     返回:
     bool: 生成成功返回True，失败返回False
     """
     try:
-        # 验证颜色参数
-        if font_color not in ["黑", "白"]:
-            print(f"警告：不支持的颜色 '{font_color}'，将使用默认白色")
-            font_color = "白"
-        
         # 预处理：移除换行符，保留所有字符
         clean_text = original_text.replace('\n', '')
         
@@ -32,20 +25,18 @@ def generate_subtitle(original_text, duration, output_path, font_size=24, font_c
         # 字符平均显示时间（秒/字符）
         time_per_char = duration / total_chars
         
-        # 按标点符号拆分句子（保留标点符号）
-        pattern = r'([，。：；！？——])'  # 包含中文破折号
+        # 按标点符号拆分句子（但不在字幕中显示标点）
+        # 使用正则表达式分割文本，但只保留非标点部分
+        pattern = r'[，。：；！？——]'  # 包含中文破折号
         segments = re.split(pattern, clean_text)
-        segments = [s for s in segments if s.strip()]  # 移除空片段
+        segments = [s.strip() for s in segments if s.strip()]  # 移除空片段和空白
         
         # 生成SRT字幕内容
         srt_content = []
         current_time = 0.0
         segment_index = 1
         
-        # 添加字体样式信息（作为第一段字幕的样式）
-        color_code = "000000" if font_color == "黑" else "FFFFFF"
-        srt_content.append(f"1\n00:00:00,000 --> 00:00:00,001\n<font size=\"{font_size}\" color=\"#{color_code}\"> </font>")
-        
+        # 计算每个片段的持续时间
         for segment in segments:
             # 计算当前片段时间长度
             seg_duration = len(segment) * time_per_char
@@ -66,11 +57,8 @@ def generate_subtitle(original_text, duration, output_path, font_size=24, font_c
             start_str = f"{start_h:02d}:{start_m:02d}:{start_s:02d},{start_ms:03d}"
             end_str = f"{end_h:02d}:{end_m:02d}:{end_s:02d},{end_ms:03d}"
             
-            # 添加字体样式标签
-            styled_segment = f"<font size=\"{font_size}\" color=\"#{color_code}\">{segment}</font>"
-            
             # 添加到SRT内容
-            srt_content.append(f"{segment_index + 1}\n{start_str} --> {end_str}\n{styled_segment}\n")
+            srt_content.append(f"{segment_index}\n{start_str} --> {end_str}\n{segment}\n")
             
             # 更新索引和时间
             segment_index += 1
@@ -86,9 +74,8 @@ def generate_subtitle(original_text, duration, output_path, font_size=24, font_c
             f.write("\n".join(srt_content))
         
         print(f"字幕文件已生成: {output_path}")
-        print(f"字体大小: {font_size}px")
-        print(f"字体颜色: {font_color} ({color_code})")
         print(f"总字符数: {total_chars} 字符")
+        print(f"有效字符数: {sum(len(s) for s in segments)} 字符")
         print(f"视频时长: {duration:.6f} 秒")
         print(f"字幕分段数: {len(segments)} 段")
         
@@ -109,12 +96,8 @@ if __name__ == "__main__":
     # 输出文件路径（使用绝对路径）
     output_path = "/path/to/your/subtitle.srt"  # 请替换为实际路径
     
-    # 字体参数
-    font_size = 28  # 字体大小
-    font_color = "白"  # 字体颜色："黑"或"白"
-    
     # 调用函数生成字幕
-    success = generate_subtitle(original_text, duration, output_path, font_size, font_color)
+    success = generate_subtitle(original_text, duration, output_path)
     
     if success:
         print("字幕生成成功！")

@@ -59,7 +59,7 @@ def generate_audio(content: str, task_id: str, task_dir: str, video_path: str) -
         logger.info(f"视频模型路径: {video_path}")
 
         # 获取模型的参考音频路径 - 与训练时保持一致的路径
-        audio_dir = directory = os.path.dirname(video_path)
+        audio_dir = os.path.dirname(video_path)
         ref_audio_path = None
 
         # 查找已训练的音频文件（与 audio_train 方法保持一致）
@@ -405,7 +405,7 @@ def write_video(
         else:
             if has_subtitle:
                 # 添加字幕的命令
-                command = "ffmpeg -loglevel warning -y -threads 0 -i {} -i {} -vf \"subtitles={}\" -c:a aac -c:v libx264 -preset fast -crf 18 -movflags +faststart {}".format(
+                command = "ffmpeg -loglevel warning -y -threads 0 -i {} -i {} -vf  \"subtitles={}:force_style='FontName=WenQuanYi Zen Hei'\" -c:a aac -c:v libx264 -preset fast -crf 18 -movflags +faststart {}".format(
                     audio_path, output_mp4, subtitle_path.replace('\\', '/'), result_path
                 )
                 logger.info("Custom command with subtitle:{}".format(command))
