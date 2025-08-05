@@ -61,24 +61,44 @@ def migrate_database():
                 
                 # 检查并添加 tasks.model_uuid 列
                 cursor.execute("""
-                    SELECT COUNT(*) 
-                    FROM information_schema.columns 
-                    WHERE table_schema = %s 
-                    AND table_name = 'tasks' 
+                    SELECT COUNT(*)
+                    FROM information_schema.columns
+                    WHERE table_schema = %s
+                    AND table_name = 'tasks'
                     AND column_name = 'model_uuid'
                 """, (database,))
-                
+
                 if cursor.fetchone()[0] == 0:
                     print("📝 添加 tasks.model_uuid 列...")
                     cursor.execute("""
-                        ALTER TABLE tasks 
-                        ADD COLUMN model_uuid CHAR(36) NULL 
+                        ALTER TABLE tasks
+                        ADD COLUMN model_uuid CHAR(36) NULL
                         AFTER user_id
                     """)
                     print("✅ tasks.model_uuid 列添加成功")
                 else:
                     print("ℹ️  tasks.model_uuid 列已存在")
-                
+
+                # 检查并添加 tasks.subtitle_option 列
+                cursor.execute("""
+                    SELECT COUNT(*)
+                    FROM information_schema.columns
+                    WHERE table_schema = %s
+                    AND table_name = 'tasks'
+                    AND column_name = 'subtitle_option'
+                """, (database,))
+
+                if cursor.fetchone()[0] == 0:
+                    print("📝 添加 tasks.subtitle_option 列...")
+                    cursor.execute("""
+                        ALTER TABLE tasks
+                        ADD COLUMN subtitle_option ENUM('无', '白', '黑') DEFAULT '无'
+                        AFTER content
+                    """)
+                    print("✅ tasks.subtitle_option 列添加成功")
+                else:
+                    print("ℹ️  tasks.subtitle_option 列已存在")
+
             connection.commit()
             print("🎉 数据库迁移完成！")
             return True

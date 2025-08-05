@@ -294,61 +294,127 @@ def write_video(
             if video_write is not None and video_write.isOpened():
                 video_write.release()
 
+        # 检查是否有字幕文件
+        subtitle_path = os.path.join(os.path.dirname(audio_path), "subtitle.srt")
+        has_subtitle = os.path.exists(subtitle_path)
+
+        if has_subtitle:
+            logger.info(f"Custom VideoWriter [{work_id}] 发现字幕文件: {subtitle_path}")
+
         # Optimize FFmpeg commands for better performance
         if watermark_switch == 1 and digital_auth == 1:
             logger.info(
                 "Custom VideoWriter [{}]任务需要水印和数字人标识".format(work_id)
             )
-            if width > height:
-                command = 'ffmpeg -loglevel warning -y -threads 0 -i {} -i {} -i {} -i {} -filter_complex "overlay=(main_w-overlay_w)-10:(main_h-overlay_h)-10,overlay=(main_w-overlay_w)-10:10" -c:a aac -c:v libx264 -preset fast -crf 18 -movflags +faststart {}'.format(
-                    audio_path,
-                    output_mp4,
-                    GlobalConfig.instance().watermark_path,
-                    GlobalConfig.instance().digital_auth_path,
-                    result_path,
-                )
-                logger.info("command:{}".format(command))
+            if has_subtitle:
+                # 有字幕、水印和数字人标识的命令
+                if width > height:
+                    command = 'ffmpeg -loglevel warning -y -threads 0 -i {} -i {} -i {} -i {} -filter_complex "[1:v]subtitles={}[v1];[v1][2:v]overlay=(main_w-overlay_w)-10:(main_h-overlay_h)-10[v2];[v2][3:v]overlay=(main_w-overlay_w)-10:10" -c:a aac -c:v libx264 -preset fast -crf 18 -movflags +faststart {}'.format(
+                        audio_path,
+                        output_mp4,
+                        GlobalConfig.instance().watermark_path,
+                        GlobalConfig.instance().digital_auth_path,
+                        subtitle_path.replace('\\', '/'),
+                        result_path,
+                    )
+                else:
+                    command = 'ffmpeg -loglevel warning -y -threads 0 -i {} -i {} -i {} -i {} -filter_complex "[1:v]subtitles={}[v1];[v1][2:v]overlay=(main_w-overlay_w)-10:(main_h-overlay_h)-10[v2];[v2][3:v]overlay=(main_w-overlay_w)-10:10" -c:a aac -c:v libx264 -preset fast -crf 18 -movflags +faststart {}'.format(
+                        audio_path,
+                        output_mp4,
+                        GlobalConfig.instance().watermark_path,
+                        GlobalConfig.instance().digital_auth_path,
+                        subtitle_path.replace('\\', '/'),
+                        result_path,
+                    )
             else:
-                command = 'ffmpeg -loglevel warning -y -threads 0 -i {} -i {} -i {} -i {} -filter_complex "overlay=(main_w-overlay_w)-10:(main_h-overlay_h)-10,overlay=(main_w-overlay_w)-10:10" -c:a aac -c:v libx264 -preset fast -crf 18 -movflags +faststart {}'.format(
-                    audio_path,
-                    output_mp4,
-                    GlobalConfig.instance().watermark_path,
-                    GlobalConfig.instance().digital_auth_path,
-                    result_path,
-                )
-                logger.info("command:{}".format(command))
+                # 只有水印和数字人标识的原始命令
+                if width > height:
+                    command = 'ffmpeg -loglevel warning -y -threads 0 -i {} -i {} -i {} -i {} -filter_complex "overlay=(main_w-overlay_w)-10:(main_h-overlay_h)-10,overlay=(main_w-overlay_w)-10:10" -c:a aac -c:v libx264 -preset fast -crf 18 -movflags +faststart {}'.format(
+                        audio_path,
+                        output_mp4,
+                        GlobalConfig.instance().watermark_path,
+                        GlobalConfig.instance().digital_auth_path,
+                        result_path,
+                    )
+                else:
+                    command = 'ffmpeg -loglevel warning -y -threads 0 -i {} -i {} -i {} -i {} -filter_complex "overlay=(main_w-overlay_w)-10:(main_h-overlay_h)-10,overlay=(main_w-overlay_w)-10:10" -c:a aac -c:v libx264 -preset fast -crf 18 -movflags +faststart {}'.format(
+                        audio_path,
+                        output_mp4,
+                        GlobalConfig.instance().watermark_path,
+                        GlobalConfig.instance().digital_auth_path,
+                        result_path,
+                    )
+            logger.info("command:{}".format(command))
         elif watermark_switch == 1 and digital_auth == 0:
             logger.info("Custom VideoWriter [{}]任务需要水印".format(work_id))
-            command = 'ffmpeg -loglevel warning -y -threads 0 -i {} -i {} -i {} -filter_complex "overlay=(main_w-overlay_w)-10:(main_h-overlay_h)-10" -c:a aac -c:v libx264 -preset fast -crf 18 -movflags +faststart {}'.format(
-                audio_path,
-                output_mp4,
-                GlobalConfig.instance().watermark_path,
-                result_path,
-            )
+            if has_subtitle:
+                # 有字幕和水印的命令
+                command = 'ffmpeg -loglevel warning -y -threads 0 -i {} -i {} -i {} -filter_complex "[1:v]subtitles={}[v1];[v1][2:v]overlay=(main_w-overlay_w)-10:(main_h-overlay_h)-10" -c:a aac -c:v libx264 -preset fast -crf 18 -movflags +faststart {}'.format(
+                    audio_path,
+                    output_mp4,
+                    GlobalConfig.instance().watermark_path,
+                    subtitle_path.replace('\\', '/'),
+                    result_path,
+                )
+            else:
+                # 只有水印的原始命令
+                command = 'ffmpeg -loglevel warning -y -threads 0 -i {} -i {} -i {} -filter_complex "overlay=(main_w-overlay_w)-10:(main_h-overlay_h)-10" -c:a aac -c:v libx264 -preset fast -crf 18 -movflags +faststart {}'.format(
+                    audio_path,
+                    output_mp4,
+                    GlobalConfig.instance().watermark_path,
+                    result_path,
+                )
             logger.info("command:{}".format(command))
         elif watermark_switch == 0 and digital_auth == 1:
             logger.info("Custom VideoWriter [{}]任务需要数字人标识".format(work_id))
-            if width > height:
-                command = 'ffmpeg -loglevel warning -y -threads 0 -i {} -i {} -i {} -filter_complex "overlay=(main_w-overlay_w)-10:10" -c:a aac -c:v libx264 -preset fast -crf 18 -movflags +faststart {}'.format(
-                    audio_path,
-                    output_mp4,
-                    GlobalConfig.instance().digital_auth_path,
-                    result_path,
-                )
-                logger.info("command:{}".format(command))
+            if has_subtitle:
+                # 有字幕和数字人标识的命令
+                if width > height:
+                    command = 'ffmpeg -loglevel warning -y -threads 0 -i {} -i {} -i {} -filter_complex "[1:v]subtitles={}[v1];[v1][2:v]overlay=(main_w-overlay_w)-10:10" -c:a aac -c:v libx264 -preset fast -crf 18 -movflags +faststart {}'.format(
+                        audio_path,
+                        output_mp4,
+                        GlobalConfig.instance().digital_auth_path,
+                        subtitle_path.replace('\\', '/'),
+                        result_path,
+                    )
+                else:
+                    command = 'ffmpeg -loglevel warning -y -threads 0 -i {} -i {} -i {} -filter_complex "[1:v]subtitles={}[v1];[v1][2:v]overlay=(main_w-overlay_w)-10:10" -c:a aac -c:v libx264 -preset fast -crf 18 -movflags +faststart {}'.format(
+                        audio_path,
+                        output_mp4,
+                        GlobalConfig.instance().digital_auth_path,
+                        subtitle_path.replace('\\', '/'),
+                        result_path,
+                    )
             else:
-                command = 'ffmpeg -loglevel warning -y -threads 0 -i {} -i {} -i {} -filter_complex "overlay=(main_w-overlay_w)-10:10" -c:a aac -c:v libx264 -preset fast -crf 18 -movflags +faststart {}'.format(
-                    audio_path,
-                    output_mp4,
-                    GlobalConfig.instance().digital_auth_path,
-                    result_path,
-                )
-                logger.info("command:{}".format(command))
+                # 只有数字人标识的原始命令
+                if width > height:
+                    command = 'ffmpeg -loglevel warning -y -threads 0 -i {} -i {} -i {} -filter_complex "overlay=(main_w-overlay_w)-10:10" -c:a aac -c:v libx264 -preset fast -crf 18 -movflags +faststart {}'.format(
+                        audio_path,
+                        output_mp4,
+                        GlobalConfig.instance().digital_auth_path,
+                        result_path,
+                    )
+                else:
+                    command = 'ffmpeg -loglevel warning -y -threads 0 -i {} -i {} -i {} -filter_complex "overlay=(main_w-overlay_w)-10:10" -c:a aac -c:v libx264 -preset fast -crf 18 -movflags +faststart {}'.format(
+                        audio_path,
+                        output_mp4,
+                        GlobalConfig.instance().digital_auth_path,
+                        result_path,
+                    )
+            logger.info("command:{}".format(command))
         else:
-            command = "ffmpeg -loglevel warning -y -threads 0 -i {} -i {} -c:a aac -c:v libx264 -preset fast -crf 18 -movflags +faststart {}".format(
-                audio_path, output_mp4, result_path
-            )
-            logger.info("Custom command:{}".format(command))
+            if has_subtitle:
+                # 添加字幕的命令
+                command = "ffmpeg -loglevel warning -y -threads 0 -i {} -i {} -vf \"subtitles={}\" -c:a aac -c:v libx264 -preset fast -crf 18 -movflags +faststart {}".format(
+                    audio_path, output_mp4, subtitle_path.replace('\\', '/'), result_path
+                )
+                logger.info("Custom command with subtitle:{}".format(command))
+            else:
+                # 无字幕的原始命令
+                command = "ffmpeg -loglevel warning -y -threads 0 -i {} -i {} -c:a aac -c:v libx264 -preset fast -crf 18 -movflags +faststart {}".format(
+                    audio_path, output_mp4, result_path
+                )
+                logger.info("Custom command:{}".format(command))
 
         # Use subprocess.run for better error handling and performance
         result = subprocess.run(command, shell=True,
@@ -572,9 +638,45 @@ class VideoSynthesizerWorker:
             finally:
                 loop.close()
 
-            # 第二步：更新任务状态为视频合成中
+            # 第二步：检查是否需要生成字幕
             db = get_db_session()
             try:
+                from database import Task
+                task = db.query(Task).filter(Task.task_uuid == task_id).first()
+                if task and task.subtitle_option and task.subtitle_option != '无':
+                    logger.info(f"Worker {self.worker_id} 开始生成字幕，选项: {task.subtitle_option}")
+
+                    # 生成字幕文件
+                    subtitle_path = os.path.join(os.path.dirname(audio_path), "subtitle.srt")
+
+                    # 获取音频时长
+                    import subprocess
+                    try:
+                        result = subprocess.run([
+                            'ffprobe', '-v', 'quiet', '-show_entries', 'format=duration',
+                            '-of', 'default=noprint_wrappers=1:nokey=1', audio_path
+                        ], capture_output=True, text=True, check=True)
+                        duration = float(result.stdout.strip())
+
+                        # 调用字幕生成函数
+                        from zm.zm import generate_subtitle
+                        success = generate_subtitle(
+                            original_text=content,
+                            duration=duration,
+                            output_path=subtitle_path,
+                            font_size=24,
+                            font_color=task.subtitle_option
+                        )
+
+                        if success:
+                            logger.info(f"Worker {self.worker_id} 字幕生成成功: {subtitle_path}")
+                        else:
+                            logger.warning(f"Worker {self.worker_id} 字幕生成失败")
+
+                    except Exception as e:
+                        logger.error(f"Worker {self.worker_id} 字幕生成过程出错: {str(e)}")
+
+                # 更新任务状态为视频合成中
                 update_task_status(db, task_id, "processing",
                                  error_reason="正在合成视频...")
             finally:

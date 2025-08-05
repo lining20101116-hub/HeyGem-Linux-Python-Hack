@@ -135,6 +135,15 @@
                         <label for="taskContent" class="form-label">文案内容</label>
                         <textarea class="form-control" id="taskContent" name="content" rows="3"></textarea>
                     </div>
+                    <div class="mb-3">
+                        <label for="taskSubtitleOption" class="form-label">生成字幕</label>
+                        <select class="form-select" id="taskSubtitleOption" name="subtitle_option">
+                            <option value="无">无</option>
+                            <option value="白">白</option>
+                            <option value="黑">黑</option>
+                        </select>
+                        <div class="form-text">选择字幕颜色，无表示不生成字幕</div>
+                    </div>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
@@ -163,6 +172,15 @@
                     <div class="mb-3">
                         <label for="editTaskContent" class="form-label">文案内容</label>
                         <textarea class="form-control" id="editTaskContent" name="content" rows="3"></textarea>
+                    </div>
+                    <div class="mb-3">
+                        <label for="editTaskSubtitleOption" class="form-label">生成字幕</label>
+                        <select class="form-select" id="editTaskSubtitleOption" name="subtitle_option">
+                            <option value="无">无</option>
+                            <option value="白">白</option>
+                            <option value="黑">黑</option>
+                        </select>
+                        <div class="form-text">选择字幕颜色，无表示不生成字幕</div>
                     </div>
                 </div>
                 <div class="modal-footer">
@@ -628,7 +646,8 @@ async function handleCreateTask(e) {
         task_name: formData.get('task_name'),
         content: formData.get('content'),
         model_uuid: formData.get('model_uuid'),
-        video_model_uuid: formData.get('video_model_uuid')
+        video_model_uuid: formData.get('video_model_uuid'),
+        subtitle_option: formData.get('subtitle_option')
     };
 
     try {
@@ -657,6 +676,7 @@ function editTask(taskId) {
         document.getElementById('editTaskId').value = task.id;
         document.getElementById('editTaskName').value = task.task_name;
         document.getElementById('editTaskContent').value = task.content || '';
+        document.getElementById('editTaskSubtitleOption').value = task.subtitle_option || '无';
         new bootstrap.Modal(document.getElementById('editTaskModal')).show();
     }
 }
@@ -668,7 +688,8 @@ async function handleEditTask(e) {
     const taskId = formData.get('task_id');
     const data = {
         task_name: formData.get('task_name'),
-        content: formData.get('content')
+        content: formData.get('content'),
+        subtitle_option: formData.get('subtitle_option')
     };
 
     try {

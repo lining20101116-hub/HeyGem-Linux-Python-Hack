@@ -161,6 +161,8 @@ class Task(Base):
     video_model_uuid = Column(CHAR(36), nullable=True)  # 关联的视频形象UUID
     task_name = Column(String(200), nullable=False)
     content = Column(Text, nullable=True)  # 文案内容
+    subtitle_option = Column(Enum('无', '白', '黑', name='subtitle_option_enum'),
+                           nullable=False, default='无')  # 字幕选项
     download_url = Column(String(500), nullable=True)
     task_uuid = Column(CHAR(36), unique=True, index=True,
                        nullable=False, default=lambda: str(uuid.uuid4()))
@@ -388,14 +390,15 @@ def get_all_tasks_count(db: Session) -> int:
 
 
 def create_task(db: Session, user_id: int, task_name: str, content: str = None,
-                model_uuid: str = None, video_model_uuid: str = None) -> Task:
+                model_uuid: str = None, video_model_uuid: str = None, subtitle_option: str = '无') -> Task:
     """创建任务"""
     task = Task(
         user_id=user_id,
         task_name=task_name,
         content=content,
         model_uuid=model_uuid,
-        video_model_uuid=video_model_uuid
+        video_model_uuid=video_model_uuid,
+        subtitle_option=subtitle_option
     )
     db.add(task)
     db.commit()

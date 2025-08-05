@@ -646,6 +646,7 @@ class TaskCreateRequest(BaseModel):
     content: Optional[str] = None
     model_uuid: Optional[str] = None
     video_model_uuid: Optional[str] = None
+    subtitle_option: Optional[str] = '无'  # 字幕选项：无、白、黑
 
 
 class AudioTrainRequest(BaseModel):
@@ -1076,6 +1077,7 @@ def _get_tasks_data_direct(user_id: int, is_admin: bool, skip: int, limit: int, 
                 "content": task.content,
                 "model_uuid": task.model_uuid,
                 "video_model_uuid": task.video_model_uuid,
+                "subtitle_option": task.subtitle_option,
                 "task_status": task.task_status,
                 "download_url": task.download_url,
                 "error_reason": task.error_reason,
@@ -1096,6 +1098,7 @@ def _get_tasks_data_direct(user_id: int, is_admin: bool, skip: int, limit: int, 
                 "content": task.content,
                 "model_uuid": task.model_uuid,
                 "video_model_uuid": task.video_model_uuid,
+                "subtitle_option": task.subtitle_option,
                 "task_status": task.task_status,
                 "download_url": task.download_url,
                 "error_reason": task.error_reason,
@@ -1187,7 +1190,7 @@ async def create_task_api(
             )
 
     task = create_task(db, current_user.id, request.task_name,
-                       request.content, request.model_uuid, request.video_model_uuid)
+                       request.content, request.model_uuid, request.video_model_uuid, request.subtitle_option)
 
     return {
         "code": 200,
@@ -1226,6 +1229,8 @@ async def update_task(
     task.task_name = request.task_name
     if request.content is not None:
         task.content = request.content
+    if request.subtitle_option is not None:
+        task.subtitle_option = request.subtitle_option
     task.updated_time = datetime.now()
     db.commit()
 
