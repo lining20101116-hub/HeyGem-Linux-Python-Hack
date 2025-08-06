@@ -8,9 +8,26 @@
 <button type="button" class="btn btn-success me-2" onclick="refreshTasks()">
     <i class="bi bi-arrow-clockwise"></i> 刷新
 </button>
-<button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#createTaskModal">
+<button type="button" class="btn btn-primary me-2" data-bs-toggle="modal" data-bs-target="#createTaskModal">
     <i class="bi bi-plus"></i> 新建任务
 </button>
+<div class="btn-group">
+    <button type="button" class="btn btn-info dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false">
+        <i class="bi bi-file-earmark-excel"></i> 批量操作
+    </button>
+    <ul class="dropdown-menu">
+        <li><a class="dropdown-item" href="#" onclick="downloadExcelTemplate()">
+            <i class="bi bi-download"></i> 下载Excel模板
+        </a></li>
+        <li><a class="dropdown-item" href="#" onclick="selectExcelFile()">
+            <i class="bi bi-file-earmark-arrow-up"></i> 选择本地Excel文件
+        </a></li>
+        <li><hr class="dropdown-divider"></li>
+        <li><a class="dropdown-item" href="#" onclick="batchSubmitTasks()">
+            <i class="bi bi-upload"></i> 批量提交并开始合成
+        </a></li>
+    </ul>
+</div>
 {% endblock %}
 
 {% block content %}
@@ -239,6 +256,55 @@
                     <button type="submit" class="btn btn-success">开始合成</button>
                 </div>
             </form>
+        </div>
+    </div>
+</div>
+
+<!-- Hidden file input for Excel upload -->
+<input type="file" id="excelFileInput" accept=".xlsx,.xls" style="display: none;">
+
+<!-- Batch Upload Progress Modal -->
+<div class="modal fade" id="batchUploadModal" tabindex="-1" aria-labelledby="batchUploadModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="batchUploadModalLabel">批量上传进度</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div id="batchProgress" class="mb-3">
+                    <div class="progress">
+                        <div id="batchProgressBar" class="progress-bar" role="progressbar" style="width: 0%" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100">0%</div>
+                    </div>
+                </div>
+                <div id="batchResults" style="max-height: 300px; overflow-y: auto;">
+                    <!-- 批量处理结果将显示在这里 -->
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">关闭</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Batch Error Modal -->
+<div class="modal fade" id="batchErrorModal" tabindex="-1" aria-labelledby="batchErrorModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="batchErrorModalLabel">批量上传错误</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div id="batchErrorContent" class="alert alert-danger" style="max-height: 400px; overflow-y: auto; white-space: pre-wrap;">
+                    <!-- 错误信息将显示在这里 -->
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">关闭</button>
+                <button type="button" class="btn btn-warning" onclick="retryBatchUpload()">重新提交</button>
+            </div>
         </div>
     </div>
 </div>
@@ -922,5 +988,264 @@ function showErrorModal(taskName, errorReason) {
     document.getElementById('errorModalContent').textContent = errorReason;
     new bootstrap.Modal(document.getElementById('errorModal')).show();
 }
+
+// 全局变量存储选中的Excel文件数据
+let selectedExcelData = null;
+let batchErrorTimer = null;
+
+// 下载Excel模板
+async function downloadExcelTemplate() {
+    try {
+        showAlert('正在生成Excel模板，请稍候...', 'info');
+        
+        const response = await axios.get('/api/download_excel_template', {
+            responseType: 'blob'
+        });
+        
+        if (response.status === 200) {
+            // 创建下载链接
+            const blob = new Blob([response.data], {
+                type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+            });
+            const url = window.URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = '任务批量导入模板.xlsx';
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            window.URL.revokeObjectURL(url);
+            
+            showAlert('Excel模板下载成功', 'success');
+        } else {
+            showAlert('模板生成失败，请稍后重试', 'danger');
+        }
+    } catch (error) {
+        console.error('下载模板失败:', error);
+        let message = '模板下载失败';
+        if (error.response && error.response.data && error.response.data.msg) {
+            message = error.response.data.msg;
+        }
+        showAlert(message, 'danger');
+    }
+}
+
+// 选择Excel文件
+function selectExcelFile() {
+    document.getElementById('excelFileInput').click();
+}
+
+// 监听文件选择
+document.getElementById('excelFileInput').addEventListener('change', function(e) {
+    const file = e.target.files[0];
+    if (file) {
+        if (!file.name.match(/\.(xlsx|xls)$/)) {
+            showAlert('请选择Excel文件(.xlsx或.xls格式)', 'warning');
+            return;
+        }
+        
+        // 使用FileReader读取文件
+        const reader = new FileReader();
+        reader.onload = function(event) {
+            try {
+                // 使用SheetJS解析Excel
+                const data = new Uint8Array(event.target.result);
+                const workbook = XLSX.read(data, {type: 'array'});
+                const sheetName = workbook.SheetNames[0];
+                const worksheet = workbook.Sheets[sheetName];
+                const jsonData = XLSX.utils.sheet_to_json(worksheet, {header: 1});
+                
+                // 验证Excel结构
+                if (jsonData.length < 2) {
+                    showAlert('Excel文件格式错误：文件为空或只有标题行', 'warning');
+                    return;
+                }
+                
+                // 检查标题行
+                const headers = jsonData[0];
+                const expectedHeaders = ['视频形象', '声音模型', '字幕', '文案'];
+                const isValidFormat = expectedHeaders.every((header, index) => 
+                    headers[index] === header
+                );
+                
+                if (!isValidFormat) {
+                    showAlert('Excel文件格式错误：标题行应为：视频形象、声音模型、字幕、文案', 'warning');
+                    return;
+                }
+                
+                // 转换数据格式
+                selectedExcelData = jsonData.slice(1).map((row, index) => ({
+                    rowIndex: index + 2, // Excel行号
+                    video_model_name: row[0] || '',
+                    voice_model_name: row[1] || '',
+                    subtitle: row[2] || '',
+                    content: row[3] || ''
+                })).filter(row => 
+                    row.video_model_name || row.voice_model_name || row.content
+                );
+                
+                if (selectedExcelData.length === 0) {
+                    showAlert('Excel文件中没有有效数据行', 'warning');
+                    return;
+                }
+                
+                showAlert(`Excel文件解析成功，共读取到 ${selectedExcelData.length} 行有效数据`, 'success');
+                
+            } catch (error) {
+                console.error('Excel解析失败:', error);
+                showAlert('Excel文件解析失败，请检查文件格式', 'danger');
+            }
+        };
+        reader.readAsArrayBuffer(file);
+    }
+});
+
+// 批量提交任务
+async function batchSubmitTasks() {
+    if (!selectedExcelData || selectedExcelData.length === 0) {
+        showAlert('请先选择Excel文件', 'warning');
+        return;
+    }
+    
+    if (!confirm(`确定要批量创建 ${selectedExcelData.length} 个任务吗？`)) {
+        return;
+    }
+    
+    // 显示进度模态框
+    const modal = new bootstrap.Modal(document.getElementById('batchUploadModal'));
+    modal.show();
+    
+    // 重置进度
+    updateBatchProgress(0, selectedExcelData.length);
+    document.getElementById('batchResults').innerHTML = '';
+    
+    try {
+        // 提交批量数据到服务器
+        const response = await axios.post('/api/batch_create_tasks', {
+            tasks: selectedExcelData
+        }, {
+            headers: {
+                'Content-Type': 'application/json'
+            }
+        });
+        
+        if (response.data.code === 200) {
+            // 处理成功结果
+            const results = response.data.data;
+            displayBatchResults(results);
+            
+            // 刷新任务列表
+            loadTasks(true);
+            
+            // 清除选中的文件
+            selectedExcelData = null;
+            document.getElementById('excelFileInput').value = '';
+            
+        } else {
+            // 显示错误
+            showBatchError(response.data.msg || '批量创建失败', response.data.errors || []);
+        }
+        
+    } catch (error) {
+        console.error('批量提交失败:', error);
+        let errorMessage = '批量提交失败';
+        let errors = [];
+        
+        if (error.response && error.response.data) {
+            errorMessage = error.response.data.msg || errorMessage;
+            errors = error.response.data.errors || [];
+        }
+        
+        showBatchError(errorMessage, errors);
+    }
+}
+
+// 更新批量上传进度
+function updateBatchProgress(current, total) {
+    const percent = Math.round((current / total) * 100);
+    const progressBar = document.getElementById('batchProgressBar');
+    progressBar.style.width = percent + '%';
+    progressBar.setAttribute('aria-valuenow', percent);
+    progressBar.textContent = percent + '%';
+}
+
+// 显示批量处理结果
+function displayBatchResults(results) {
+    const resultsDiv = document.getElementById('batchResults');
+    let html = '<div class="alert alert-info"><h6>批量处理完成</h6></div>';
+    
+    if (results.success && results.success.length > 0) {
+        html += '<div class="alert alert-success"><h6>成功创建的任务：</h6><ul class="mb-0">';
+        results.success.forEach(item => {
+            html += `<li>第${item.row}行：${item.task_name}</li>`;
+        });
+        html += '</ul></div>';
+    }
+    
+    if (results.errors && results.errors.length > 0) {
+        html += '<div class="alert alert-warning"><h6>创建失败的任务：</h6><ul class="mb-0">';
+        results.errors.forEach(error => {
+            html += `<li>第${error.row}行：${error.message}</li>`;
+        });
+        html += '</ul></div>';
+    }
+    
+    resultsDiv.innerHTML = html;
+}
+
+// 显示批量错误
+function showBatchError(message, errors) {
+    // 隐藏进度模态框
+    const progressModal = bootstrap.Modal.getInstance(document.getElementById('batchUploadModal'));
+    if (progressModal) {
+        progressModal.hide();
+    }
+    
+    // 构建错误信息
+    let errorContent = message + '\n\n';
+    if (errors && errors.length > 0) {
+        errorContent += '详细错误信息：\n';
+        errors.forEach((error, index) => {
+            errorContent += `${index + 1}. 第${error.row}行：${error.message}\n`;
+        });
+    }
+    
+    // 显示错误模态框
+    document.getElementById('batchErrorContent').textContent = errorContent;
+    const errorModal = new bootstrap.Modal(document.getElementById('batchErrorModal'));
+    errorModal.show();
+    
+    // 设置1分钟后自动关闭
+    if (batchErrorTimer) {
+        clearTimeout(batchErrorTimer);
+    }
+    batchErrorTimer = setTimeout(() => {
+        const modal = bootstrap.Modal.getInstance(document.getElementById('batchErrorModal'));
+        if (modal) {
+            modal.hide();
+        }
+    }, 60000);
+}
+
+// 重新提交批量任务
+function retryBatchUpload() {
+    // 关闭错误模态框
+    const errorModal = bootstrap.Modal.getInstance(document.getElementById('batchErrorModal'));
+    if (errorModal) {
+        errorModal.hide();
+    }
+    
+    // 清除定时器
+    if (batchErrorTimer) {
+        clearTimeout(batchErrorTimer);
+        batchErrorTimer = null;
+    }
+    
+    // 重新提交
+    batchSubmitTasks();
+}
 </script>
+
+<!-- 引入SheetJS库用于Excel解析 -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 {% endblock %}

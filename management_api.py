@@ -985,6 +985,15 @@ async def create_model_api(
     db: Session = Depends(get_db_with_pool)
 ):
     """创建模型"""
+    # 检查模型名称唯一性
+    existing_models = get_models_by_user(db, current_user.id)
+    existing_model_names = {model.model_name for model in existing_models}
+    if request.model_name in existing_model_names:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="模型名称已存在，请使用不同的名称"
+        )
+    
     model = create_model(db, current_user.id, request.model_name)
 
     return {
@@ -1189,6 +1198,41 @@ async def create_task_api(
                 detail="只能选择训练完成的模型"
             )
 
+    # Validate video model if provided
+    if request.video_model_uuid:
+        video_model = get_video_model_by_uuid(db, request.video_model_uuid)
+        if not video_model:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="指定的视频形象不存在"
+            )
+
+        # Check if user has permission to use this video model
+        if not current_user.is_admin() and video_model.user_id != current_user.id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="无权限使用此视频形象"
+            )
+
+        # Check if video model is completed
+        if video_model.train_status != 'completed':
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="只能选择训练完成的视频形象"
+            )
+
+    # Check for uniqueness constraints
+    existing_tasks = get_tasks_by_user(db, current_user.id)
+    
+    # Check task name uniqueness
+    existing_task_names = {task.task_name for task in existing_tasks}
+    if request.task_name in existing_task_names:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="任务名称已存在，请使用不同的名称"
+        )
+    
+
     task = create_task(db, current_user.id, request.task_name,
                        request.content, request.model_uuid, request.video_model_uuid, request.subtitle_option)
 
@@ -1224,6 +1268,15 @@ async def update_task(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="无权限操作此任务"
+        )
+
+    # Check task name uniqueness (exclude current task)
+    existing_tasks = get_tasks_by_user(db, current_user.id)
+    existing_task_names = {t.task_name for t in existing_tasks if t.id != task_id}
+    if request.task_name in existing_task_names:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="任务名称已存在，请使用不同的名称"
         )
 
     task.task_name = request.task_name
@@ -1957,6 +2010,15 @@ async def create_video_model_api(
     db: Session = Depends(get_db_with_pool)
 ):
     """创建视频形象"""
+    # 检查视频形象名称唯一性
+    existing_video_models = get_video_models_by_user(db, current_user.id)
+    existing_video_model_names = {vm.model_name for vm in existing_video_models}
+    if request.model_name in existing_video_model_names:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="视频形象名称已存在，请使用不同的名称"
+        )
+    
     video_model = create_video_model(db, current_user.id, request.model_name)
 
     return {
@@ -1987,6 +2049,15 @@ async def update_video_model_api(
     # Check permission
     if current_user.user_type != "admin" and video_model.user_id != current_user.id:
         raise HTTPException(status_code=403, detail="无权限操作此视频形象")
+
+    # 检查视频形象名称唯一性（排除当前模型）
+    existing_video_models = get_video_models_by_user(db, video_model.user_id)
+    existing_video_model_names = {vm.model_name for vm in existing_video_models if vm.model_uuid != model_uuid}
+    if request.model_name in existing_video_model_names:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="视频形象名称已存在，请使用不同的名称"
+        )
 
     updated_video_model = update_video_model_name(
         db, model_uuid, request.model_name)
@@ -2397,6 +2468,285 @@ def process_video_with_ffmpeg(input_video, output_video):
         except Exception as e:
             logger.error(f"视频处理失败: {str(e)}")
             return False
+
+
+# Excel Template and Batch Processing APIs
+@app.get("/api/download_excel_template")
+async def download_excel_template(
+    current_user: User = Depends(require_login),
+    db: Session = Depends(get_db_with_pool)
+):
+    """下载Excel模板文件"""
+    try:
+        import openpyxl
+        from openpyxl.styles import Font, Alignment
+        from openpyxl.worksheet.datavalidation import DataValidation
+        import io
+        
+        # 创建工作簿和工作表
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "任务导入模板"
+        
+        # 设置标题行
+        headers = ['视频形象', '声音模型', '字幕', '文案']
+        for col, header in enumerate(headers, 1):
+            cell = ws.cell(row=1, column=col, value=header)
+            cell.font = Font(bold=True)
+            cell.alignment = Alignment(horizontal='center')
+        
+        # 获取当前用户的视频形象和声音模型
+        completed_video_models = get_completed_video_models_by_user(db, current_user.id)
+        completed_voice_models = get_completed_models_by_user(db, current_user.id)
+        
+        # 准备下拉选项数据
+        video_model_names = [vm.model_name for vm in completed_video_models]
+        voice_model_names = [vm.model_name for vm in completed_voice_models]
+        subtitle_options = ['无', '白', '黑']
+        
+        # 添加数据验证（下拉列表）
+        if video_model_names:
+            # 视频形象下拉列表
+            video_dv = DataValidation(type="list", formula1=f'"{",".join(video_model_names)}"')
+            video_dv.error = '请选择有效的视频形象'
+            video_dv.errorTitle = '输入错误'
+            ws.add_data_validation(video_dv)
+            video_dv.add('A2:A1000')
+        
+        if voice_model_names:
+            # 声音模型下拉列表（允许空值）
+            voice_options = [''] + voice_model_names  # 添加空选项
+            voice_dv = DataValidation(type="list", formula1=f'"{",".join(voice_options)}"')
+            voice_dv.error = '请选择有效的声音模型或留空'
+            voice_dv.errorTitle = '输入错误'
+            voice_dv.allow_blank = True  # 允许空白
+            ws.add_data_validation(voice_dv)
+            voice_dv.add('B2:B1000')
+        
+        # 字幕下拉列表
+        subtitle_dv = DataValidation(type="list", formula1=f'"{",".join(subtitle_options)}"')
+        subtitle_dv.error = '请选择有效的字幕选项'
+        subtitle_dv.errorTitle = '输入错误'
+        ws.add_data_validation(subtitle_dv)
+        subtitle_dv.add('C2:C1000')
+        
+        # 设置列宽
+        ws.column_dimensions['A'].width = 15
+        ws.column_dimensions['B'].width = 15
+        ws.column_dimensions['C'].width = 10
+        ws.column_dimensions['D'].width = 50
+        
+        # 添加示例数据
+        if video_model_names and voice_model_names:
+            ws.cell(row=2, column=1, value=video_model_names[0] if video_model_names else '')
+            ws.cell(row=2, column=2, value=voice_model_names[0] if voice_model_names else '')
+            ws.cell(row=2, column=3, value='无')
+            ws.cell(row=2, column=4, value='请在此输入文案内容，这是示例行')
+        
+        # 创建文件流
+        file_stream = io.BytesIO()
+        wb.save(file_stream)
+        file_stream.seek(0)
+        
+        from fastapi.responses import StreamingResponse
+        
+        return StreamingResponse(
+            io.BytesIO(file_stream.getvalue()),
+            media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            headers={'Content-Disposition': 'attachment; filename="任务批量导入模板.xlsx"'}
+        )
+        
+    except ImportError:
+        return {
+            "code": 500,
+            "msg": "缺少openpyxl依赖，请先安装: pip install openpyxl"
+        }
+    except Exception as e:
+        logger.error(f"生成Excel模板失败: {str(e)}")
+        return {
+            "code": 500,
+            "msg": f"生成模板失败: {str(e)}"
+        }
+
+
+class BatchTaskRequest(BaseModel):
+    tasks: List[dict] = Field(..., description="批量任务数据")
+
+
+@app.post("/api/batch_create_tasks")
+async def batch_create_tasks(
+    request: BatchTaskRequest,
+    current_user: User = Depends(require_login),
+    db: Session = Depends(get_db_with_pool)
+):
+    """批量创建任务"""
+    try:
+        # 获取用户的已完成模型
+        completed_video_models = get_completed_video_models_by_user(db, current_user.id)
+        completed_voice_models = get_completed_models_by_user(db, current_user.id)
+        
+        # 构建模型名称映射
+        video_model_map = {vm.model_name: vm.model_uuid for vm in completed_video_models}
+        voice_model_map = {vm.model_name: vm.model_uuid for vm in completed_voice_models}
+        
+        # 获取现有任务名称（用于检查重复）
+        existing_tasks = get_tasks_by_user(db, current_user.id)
+        existing_task_names = {task.task_name for task in existing_tasks}
+        
+        # 注释掉组合重复检查，因为组合可以重复
+        # existing_combinations = set()
+        # for task in existing_tasks:
+        #     if task.model_uuid and task.video_model_uuid:
+        #         existing_combinations.add((task.model_uuid, task.video_model_uuid))
+        
+        results = {'success': [], 'errors': []}
+        valid_subtitle_options = {'无', '白', '黑'}
+        
+        for i, task_data in enumerate(request.tasks):
+            row_num = task_data.get('rowIndex', i + 2)
+            
+            try:
+                # 验证必填字段
+                video_model_name = task_data.get('video_model_name', '').strip()
+                content = task_data.get('content', '').strip()
+                
+                if not video_model_name:
+                    results['errors'].append({
+                        'row': row_num,
+                        'message': '视频形象不能为空'
+                    })
+                    continue
+                    
+                if not content:
+                    results['errors'].append({
+                        'row': row_num,
+                        'message': '文案内容不能为空'
+                    })
+                    continue
+                
+                # 验证视频形象
+                if video_model_name not in video_model_map:
+                    results['errors'].append({
+                        'row': row_num,
+                        'message': f'视频形象"{video_model_name}"不存在或未完成训练'
+                    })
+                    continue
+                
+                # 验证声音模型（可选）
+                voice_model_name = task_data.get('voice_model_name', '').strip()
+                voice_model_uuid = None
+                if voice_model_name:
+                    if voice_model_name not in voice_model_map:
+                        results['errors'].append({
+                            'row': row_num,
+                            'message': f'声音模型"{voice_model_name}"不存在或未完成训练'
+                        })
+                        continue
+                    voice_model_uuid = voice_model_map[voice_model_name]
+                
+                # 验证字幕选项
+                subtitle = task_data.get('subtitle', '无').strip()
+                if subtitle not in valid_subtitle_options:
+                    results['errors'].append({
+                        'row': row_num,
+                        'message': f'字幕选项"{subtitle}"无效，应为：无、白、黑'
+                    })
+                    continue
+                
+                # 生成任务名称（文案前10个字符）
+                task_name = content[:10] + ('...' if len(content) > 10 else '')
+                
+                # 检查任务名称唯一性
+                if task_name in existing_task_names:
+                    # 如果重复，添加后缀
+                    counter = 1
+                    original_name = task_name
+                    while task_name in existing_task_names:
+                        task_name = f"{original_name}_{counter}"
+                        counter += 1
+                
+                # 移除组合重复检查，因为组合可以重复
+                video_model_uuid = video_model_map[video_model_name]
+                # if voice_model_uuid and (voice_model_uuid, video_model_uuid) in existing_combinations:
+                #     results['errors'].append({
+                #         'row': row_num,
+                #         'message': f'声音模型"{voice_model_name}"和视频形象"{video_model_name}"的组合已存在'
+                #     })
+                #     continue
+                
+                # 验证文案长度
+                if len(content) > 5000:
+                    results['errors'].append({
+                        'row': row_num,
+                        'message': '文案内容过长，最大支持5000个字符'
+                    })
+                    continue
+                
+                # 创建任务
+                task = create_task(
+                    db=db,
+                    task_name=task_name,
+                    content=content,
+                    user_id=current_user.id,
+                    model_uuid=voice_model_uuid,
+                    video_model_uuid=video_model_uuid,
+                    subtitle_option=subtitle
+                )
+                
+                # 记录成功
+                results['success'].append({
+                    'row': row_num,
+                    'task_name': task_name,
+                    'task_uuid': task.task_uuid
+                })
+                
+                # 更新现有记录以避免后续重复
+                existing_task_names.add(task_name)
+                # 移除组合记录，因为组合可以重复
+                # if voice_model_uuid:
+                #     existing_combinations.add((voice_model_uuid, video_model_uuid))
+                
+                # 提交视频合成任务
+                try:
+                    # 获取视频模型
+                    video_model = get_video_model_by_uuid(db, video_model_uuid)
+                    if video_model and video_model.video_file_path:
+                        # 更新任务状态为处理中
+                        #update_task_status(db, task.task_uuid, "processing")
+                        
+                        # 提交合成任务
+                        asyncio.create_task(
+                            video_synthesizer.queue_synthesis_task(
+                                task_id=task.task_uuid,
+                                model_id=voice_model_uuid,
+                                video_file_path=video_model.video_file_path,
+                                content=content,
+                                callback_url=""
+                            )
+                        )
+                except Exception as e:
+                    logger.error(f"提交合成任务失败 (任务 {task.task_uuid}): {str(e)}")
+                    # 不中断批量处理，但记录错误
+                
+            except Exception as e:
+                logger.error(f"创建任务失败 (第{row_num}行): {str(e)}")
+                results['errors'].append({
+                    'row': row_num,
+                    'message': f'创建失败: {str(e)}'
+                })
+        
+        return {
+            "code": 200,
+            "msg": f"批量处理完成，成功: {len(results['success'])}, 失败: {len(results['errors'])}",
+            "data": results
+        }
+        
+    except Exception as e:
+        logger.error(f"批量创建任务失败: {str(e)}")
+        return {
+            "code": 500,
+            "msg": f"批量处理失败: {str(e)}"
+        }
 
 
 # System Settings API
