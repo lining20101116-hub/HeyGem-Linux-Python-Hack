@@ -117,7 +117,7 @@ class BaseTaskManager:
         """清理项目根目录下 result 子目录中昨日及更早的文件"""
         try:
             current_time = time.time()
-            yesterday_timestamp = current_time - 86400  # 24小时之前
+            yesterday_timestamp = current_time - 8*86400  # 3*24小时之前
             result_dir = os.path.join(os.getcwd(), 'result')
             if not os.path.exists(result_dir) or not os.path.isdir(result_dir):
                 logger.info("result 目录不存在，无需清理")
