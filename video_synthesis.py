@@ -663,9 +663,7 @@ class VideoSynthesizerWorker:
                         success = generate_subtitle(
                             original_text=content,
                             duration=duration,
-                            output_path=subtitle_path,
-                            font_size=24,
-                            font_color=task.subtitle_option
+                            output_path=subtitle_path
                         )
 
                         if success:

@@ -2724,7 +2724,11 @@ async def batch_create_tasks(
                 try:
                     # 获取视频模型
                     video_model = get_video_model_by_uuid(db, video_model_uuid)
-                    if video_model and video_model.video_file_path:
+                    if video_model :
+                        video_dir = os.path.join("videos", video_model_uuid)
+                        source_files = [f for f in os.listdir(video_dir) if f.startswith("source.")]
+                        video_file_path = os.path.abspath(os.path.join(video_dir, source_files[0]))
+
                         # 更新任务状态为处理中
                         #update_task_status(db, task.task_uuid, "processing")
                         
@@ -2733,7 +2737,7 @@ async def batch_create_tasks(
                             video_synthesizer.queue_synthesis_task(
                                 task_id=task.task_uuid,
                                 model_id=voice_model_uuid,
-                                video_file_path=video_model.video_file_path,
+                                video_file_path=video_file_path,
                                 content=content,
                                 callback_url=""
                             )
