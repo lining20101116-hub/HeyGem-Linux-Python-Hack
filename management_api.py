@@ -2505,21 +2505,32 @@ async def download_excel_template(
         subtitle_options = ['无', '白', '黑']
         
         # 添加数据验证（下拉列表）
+        # 使用单元格引用方法创建下拉列表，避免在公式中直接使用中文字符
+        # 为视频形象创建隐藏的选项表
         if video_model_names:
-            # 视频形象下拉列表
-            video_dv = DataValidation(type="list", formula1=f'"{",".join(video_model_names)}"')
+            # 在隐藏的工作表中创建选项列表
+            option_sheet = wb.create_sheet(title="选项")
+            for i, name in enumerate(video_model_names, 1):
+                option_sheet.cell(row=i, column=1, value=name)
+            
+            # 使用单元格引用创建数据验证
+            video_dv = DataValidation(type="list", formula1="选项!$A$1:$A$" + str(len(video_model_names)))
             video_dv.error = '请选择有效的视频形象'
             video_dv.errorTitle = '输入错误'
             ws.add_data_validation(video_dv)
-            video_dv.add('A2:A1000')
-        
-        if voice_model_names:
-            # 声音模型下拉列表（允许空值）
-            voice_options = [''] + voice_model_names  # 添加空选项
-            voice_dv = DataValidation(type="list", formula1=f'"{",".join(voice_options)}"')
+            video_dv.add('A2:A5000')
+            
+            # 为声音模型创建选项
+            # 添加空选项
+            option_sheet.cell(row=len(video_model_names) + 1, column=2, value="")
+            for i, name in enumerate(voice_model_names, 1):
+                option_sheet.cell(row=i + len(video_model_names) + 1, column=2, value=name)
+            
+            # 使用单元格引用创建数据验证
+            voice_dv = DataValidation(type="list", formula1="选项!$B$" + str(len(video_model_names) + 1) + ":$B$" + str(len(video_model_names) + 1 + len(voice_model_names)))
             voice_dv.error = '请选择有效的声音模型或留空'
             voice_dv.errorTitle = '输入错误'
-            voice_dv.allow_blank = True  # 允许空白
+            voice_dv.allow_blank = True
             ws.add_data_validation(voice_dv)
             voice_dv.add('B2:B1000')
         
@@ -2550,10 +2561,13 @@ async def download_excel_template(
         
         from fastapi.responses import StreamingResponse
         
+        # 使用RFC 5987规范处理非ASCII字符的文件名
+        import urllib.parse
+        filename = urllib.parse.quote("任务批量导入模板.xlsx")
         return StreamingResponse(
             io.BytesIO(file_stream.getvalue()),
             media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-            headers={'Content-Disposition': 'attachment; filename="任务批量导入模板.xlsx"'}
+            headers={'Content-Disposition': f'attachment; filename="{filename}"; filename*=UTF-8\'\'{filename}'}
         )
         
     except ImportError:
