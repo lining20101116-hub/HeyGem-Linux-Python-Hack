@@ -22,7 +22,7 @@ import queue
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from task_manager import video_task_manager
 import service.trans_dh_service
-
+from queue import Empty, Full
 from h_utils.custom import CustomError
 from y_utils.config import GlobalConfig
 from y_utils.logger import logger
@@ -444,8 +444,121 @@ def write_video(
         )
     finally:
         logger.info("Custom VideoWriter 后处理进程结束")
+def drivered_video_pn(code, drivered_queue, drivered_path, audio_wenet_feature, batch_size, wh=0):
+    try:
+        logger.info(f'[{code}]任务视频驱动队列启动 batch_size:{batch_size}')
+        drivered_list = []
+        wenet_feature_list = []
+        count_f = 0
+        current_idx = 0
+        _max_flag = False
+        _flag = True
 
+        while current_idx != len(audio_wenet_feature):
+            print('in template video function')
+            if _flag:
+                if count_f == 0:
+                    cap = cv2.VideoCapture(drivered_path)
+                    logger.info('drivered_video >>>>>>>>>>>>>>>>>>>> 开始第一次循环')
+                    while cap.isOpened():
+                        ret, frame = cap.read()
+                        if not ret:
+                            cap.release()
+                            break
+                        
+                        drivered_list.append(frame)
+                        wenet_feature_list.append(audio_wenet_feature[current_idx])
+                        current_idx += 1
+                        
+                        if not _max_flag:
+                            count_f += 1
+                            cv2.imwrite(os.path.join(GlobalConfig.instance().temp_dir,code, f'{count_f}.png'), frame)
+                        
+                        if current_idx % batch_size == 0:
+                            drivered_queue.put([drivered_list, wenet_feature_list, code, wh, current_idx], block=True, timeout=60)
+                            logger.info(f'drivered_video >>>>>>>>>>>>>>>>>>>> 发送数据大小:[{len(drivered_list)}]')
+                            drivered_list = []
+                            wenet_feature_list = []
+                        
+                        if current_idx == len(audio_wenet_feature):
+                            if len(drivered_list) > 0 and len(wenet_feature_list) > 0:
+                                drivered_queue.put([drivered_list, wenet_feature_list, code, wh, current_idx], block=True, timeout=60)
+                                drivered_list = []
+                                wenet_feature_list = []
+                            logger.info('append imgs over')
+                            cap.release()
+                            break
+                    
+                    if current_idx == len(audio_wenet_feature):
+                        cap.release()
+                        cap = cv2.VideoCapture(drivered_path)
+                    
+                    _flag = False
+                    if not _max_flag:
+                        _max_flag = True
+                        continue
+                else:
+                    logger.info('drivered_video >>>>>>>>>>>>>>>>>>>> 开始正循环')
+                    for frame_re_index in range(1, count_f + 1):
+                        logger.info(f'frame_re_index: {frame_re_index}')
+                        frame = cv2.imread(os.path.join(GlobalConfig.instance().temp_dir,code, f'{frame_re_index}.png'))
+                        drivered_list.append(frame)
+                        wenet_feature_list.append(audio_wenet_feature[current_idx])
+                        current_idx += 1
+                        
+                        if current_idx % batch_size == 0:
+                            drivered_queue.put([drivered_list, wenet_feature_list, code, wh, current_idx], block=True, timeout=60)
+                            logger.info(f'drivered_video >>>>>>>>>>>>>>>>>>>> 发送数据大小:[{len(drivered_list)}]')
+                            drivered_list = []
+                            wenet_feature_list = []
+                        
+                        if current_idx == len(audio_wenet_feature):
+                            if len(drivered_list) > 0 and len(wenet_feature_list) > 0:
+                                drivered_queue.put([drivered_list, wenet_feature_list, code, wh, current_idx], block=True, timeout=60)
+                                drivered_list = []
+                                wenet_feature_list = []
+                            logger.info('append imgs over')
+                            cap.release()
+                            break
+                    _flag = False
+            else:
+                logger.info('drivered_video >>>>>>>>>>>>>>>>>>>> 开始倒循环')
+                for frame_re_index in range(count_f, 0, -1):
+                    logger.info(f'frame_re_index: {frame_re_index}')
+                    frame = cv2.imread(os.path.join(GlobalConfig.instance().temp_dir, f'{frame_re_index}.png'))
+                    drivered_list.append(frame)
+                    wenet_feature_list.append(audio_wenet_feature[current_idx])
+                    current_idx += 1
+                    
+                    if current_idx % batch_size == 0:
+                        drivered_queue.put([drivered_list, wenet_feature_list, code, wh, current_idx], block=True, timeout=60)
+                        logger.info(f'drivered_video >>>>>>>>>>>>>>>>>>>> 发送数据大小:[{len(drivered_list)}]')
+                        drivered_list = []
+                        wenet_feature_list = []
+                    
+                    if current_idx == len(audio_wenet_feature):
+                        if len(drivered_list) > 0 and len(wenet_feature_list) > 0:
+                            drivered_queue.put([drivered_list, wenet_feature_list, code, wh, current_idx], block=True, timeout=60)
+                            drivered_list = []
+                            wenet_feature_list = []
+                        logger.info('append imgs over')
+                        cap.release()
+                        break
+                _flag = True
 
+        logger.info('drivered_video >>>>>>>>>>>>>>>>>>>> 发送数据结束')
+        drivered_queue.put([True, 'success', code])
+        logger.info(f'[{code}]任务预处理进程结束')
+
+    except Full:
+        logger.error(f'[{code}]任务视频驱动队列满，严重阻塞，下游队列异常')
+        drivered_queue.put([False, f'任务视频驱动队列满，严重阻塞，下游队列异常', code])
+    except Exception as e:
+        traceback.format_exc()
+        logger.error(f'[{code}]任务视频驱动队列异常，异常信息:[{e.__str__()}]')
+        drivered_queue.put([False, f'[{code}]任务视频驱动队列异常，异常信息:[{e.__str__()}]', code])
+
+service.trans_dh_service.drivered_video_pn =drivered_video_pn
 service.trans_dh_service.write_video = write_video
 
 
@@ -458,6 +571,7 @@ class VideoSynthesizerWorker:
         """Initialize a single video synthesizer worker."""
         self.worker_id = worker_id
         self.task = service.trans_dh_service.TransDhTask()
+        time.sleep(5) 
         self.task_queue = queue.Queue()
         self.worker_thread = None
         self.running = False
