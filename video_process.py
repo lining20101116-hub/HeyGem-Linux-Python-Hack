@@ -37,6 +37,37 @@ def sanitize_filename(filename):
     sanitized_name = re.sub(r"[^a-zA-Z0-9_-]", "_", name)
     # 返回标准化后的文件名
     return f"{sanitized_name}{ext}"
+
+def get_subtitle_color_style(work_id: str) -> str:
+    """
+    根据work_id查询数据库获取字幕颜色配置
+
+    Args:
+        work_id: 任务ID
+
+    Returns:
+        str: 字幕颜色样式字符串，如果不需要颜色则返回空字符串
+    """
+    try:
+        from database import get_db_session, Task
+        db = get_db_session()
+        try:
+            task = db.query(Task).filter(Task.task_uuid == work_id).first()
+            if task and task.subtitle_option:
+                if task.subtitle_option == '黑':
+                    return ":force_style='FontName=WenQuanYi Zen Hei,PrimaryColour=&H000000&'"
+                elif task.subtitle_option == '白':
+                    return ":force_style='FontName=WenQuanYi Zen Hei,PrimaryColour=&HFFFFFF&'"
+                else:  # '无' 或其他值
+                    return ":force_style='FontName=WenQuanYi Zen Hei'"
+            else:
+                return ":force_style='FontName=WenQuanYi Zen Hei'"
+        finally:
+            db.close()
+    except Exception as e:
+        logger.error(f"获取字幕颜色配置失败: {str(e)}")
+        # 默认返回只有字体的配置
+        return ":force_style='FontName=WenQuanYi Zen Hei'"
 def write_video(
     output_imgs_queue,
     temp_dir,

@@ -35,6 +35,37 @@ MODELS_BASE_DIR = "models"
 TEMP_DIR = "temp"
 # 文件名标准化函数
 
+def get_subtitle_color_style(work_id: str) -> str:
+    """
+    根据work_id查询数据库获取字幕颜色配置
+
+    Args:
+        work_id: 任务ID
+
+    Returns:
+        str: 字幕颜色样式字符串，如果不需要颜色则返回空字符串
+    """
+    try:
+        from database import get_db_session, Task
+        db = get_db_session()
+        try:
+            task = db.query(Task).filter(Task.task_uuid == work_id).first()
+            if task and task.subtitle_option:
+                if task.subtitle_option == '黑':
+                    return ":force_style='FontName=WenQuanYi Zen Hei,PrimaryColour=&H000000&'"
+                elif task.subtitle_option == '白':
+                    return ":force_style='FontName=WenQuanYi Zen Hei,PrimaryColour=&HFFFFFF&'"
+                else:  # '无' 或其他值
+                    return ""
+            else:
+                return ""
+        finally:
+            db.close()
+    except Exception as e:
+        logger.error(f"获取字幕颜色配置失败: {str(e)}")
+        # 默认返回只有字体的配置
+        return ""
+
 def generate_audio(content: str, task_id: str, task_dir: str, video_path: str) -> str:
     """
     使用 GPT-SoVITS API 生成音频
@@ -308,22 +339,25 @@ def write_video(
             )
             if has_subtitle:
                 # 有字幕、水印和数字人标识的命令
+                subtitle_style = get_subtitle_color_style(work_id)
                 if width > height:
-                    command = 'ffmpeg -loglevel warning -y -threads 0 -i {} -i {} -i {} -i {} -filter_complex "[1:v]subtitles={}[v1];[v1][2:v]overlay=(main_w-overlay_w)-10:(main_h-overlay_h)-10[v2];[v2][3:v]overlay=(main_w-overlay_w)-10:10" -c:a aac -c:v libx264 -preset fast -crf 18 -movflags +faststart {}'.format(
+                    command = 'ffmpeg -loglevel warning -y -threads 0 -i {} -i {} -i {} -i {} -filter_complex "[1:v]subtitles={}{} [v1];[v1][2:v]overlay=(main_w-overlay_w)-10:(main_h-overlay_h)-10[v2];[v2][3:v]overlay=(main_w-overlay_w)-10:10" -c:a aac -c:v libx264 -preset fast -crf 18 -movflags +faststart {}'.format(
                         audio_path,
                         output_mp4,
                         GlobalConfig.instance().watermark_path,
                         GlobalConfig.instance().digital_auth_path,
                         subtitle_path.replace('\\', '/'),
+                        subtitle_style,
                         result_path,
                     )
                 else:
-                    command = 'ffmpeg -loglevel warning -y -threads 0 -i {} -i {} -i {} -i {} -filter_complex "[1:v]subtitles={}[v1];[v1][2:v]overlay=(main_w-overlay_w)-10:(main_h-overlay_h)-10[v2];[v2][3:v]overlay=(main_w-overlay_w)-10:10" -c:a aac -c:v libx264 -preset fast -crf 18 -movflags +faststart {}'.format(
+                    command = 'ffmpeg -loglevel warning -y -threads 0 -i {} -i {} -i {} -i {} -filter_complex "[1:v]subtitles={}{} [v1];[v1][2:v]overlay=(main_w-overlay_w)-10:(main_h-overlay_h)-10[v2];[v2][3:v]overlay=(main_w-overlay_w)-10:10" -c:a aac -c:v libx264 -preset fast -crf 18 -movflags +faststart {}'.format(
                         audio_path,
                         output_mp4,
                         GlobalConfig.instance().watermark_path,
                         GlobalConfig.instance().digital_auth_path,
                         subtitle_path.replace('\\', '/'),
+                        subtitle_style,
                         result_path,
                     )
             else:
@@ -349,11 +383,13 @@ def write_video(
             logger.info("Custom VideoWriter [{}]任务需要水印".format(work_id))
             if has_subtitle:
                 # 有字幕和水印的命令
-                command = 'ffmpeg -loglevel warning -y -threads 0 -i {} -i {} -i {} -filter_complex "[1:v]subtitles={}[v1];[v1][2:v]overlay=(main_w-overlay_w)-10:(main_h-overlay_h)-10" -c:a aac -c:v libx264 -preset fast -crf 18 -movflags +faststart {}'.format(
+                subtitle_style = get_subtitle_color_style(work_id)
+                command = 'ffmpeg -loglevel warning -y -threads 0 -i {} -i {} -i {} -filter_complex "[1:v]subtitles={}{} [v1];[v1][2:v]overlay=(main_w-overlay_w)-10:(main_h-overlay_h)-10" -c:a aac -c:v libx264 -preset fast -crf 18 -movflags +faststart {}'.format(
                     audio_path,
                     output_mp4,
                     GlobalConfig.instance().watermark_path,
                     subtitle_path.replace('\\', '/'),
+                    subtitle_style,
                     result_path,
                 )
             else:
@@ -369,20 +405,23 @@ def write_video(
             logger.info("Custom VideoWriter [{}]任务需要数字人标识".format(work_id))
             if has_subtitle:
                 # 有字幕和数字人标识的命令
+                subtitle_style = get_subtitle_color_style(work_id)
                 if width > height:
-                    command = 'ffmpeg -loglevel warning -y -threads 0 -i {} -i {} -i {} -filter_complex "[1:v]subtitles={}[v1];[v1][2:v]overlay=(main_w-overlay_w)-10:10" -c:a aac -c:v libx264 -preset fast -crf 18 -movflags +faststart {}'.format(
+                    command = 'ffmpeg -loglevel warning -y -threads 0 -i {} -i {} -i {} -filter_complex "[1:v]subtitles={}{} [v1];[v1][2:v]overlay=(main_w-overlay_w)-10:10" -c:a aac -c:v libx264 -preset fast -crf 18 -movflags +faststart {}'.format(
                         audio_path,
                         output_mp4,
                         GlobalConfig.instance().digital_auth_path,
                         subtitle_path.replace('\\', '/'),
+                        subtitle_style,
                         result_path,
                     )
                 else:
-                    command = 'ffmpeg -loglevel warning -y -threads 0 -i {} -i {} -i {} -filter_complex "[1:v]subtitles={}[v1];[v1][2:v]overlay=(main_w-overlay_w)-10:10" -c:a aac -c:v libx264 -preset fast -crf 18 -movflags +faststart {}'.format(
+                    command = 'ffmpeg -loglevel warning -y -threads 0 -i {} -i {} -i {} -filter_complex "[1:v]subtitles={}{} [v1];[v1][2:v]overlay=(main_w-overlay_w)-10:10" -c:a aac -c:v libx264 -preset fast -crf 18 -movflags +faststart {}'.format(
                         audio_path,
                         output_mp4,
                         GlobalConfig.instance().digital_auth_path,
                         subtitle_path.replace('\\', '/'),
+                        subtitle_style,
                         result_path,
                     )
             else:
@@ -405,8 +444,9 @@ def write_video(
         else:
             if has_subtitle:
                 # 添加字幕的命令
-                command = "ffmpeg -loglevel warning -y -threads 0 -i {} -i {} -vf  \"subtitles={}:force_style='FontName=WenQuanYi Zen Hei'\" -c:a aac -c:v libx264 -preset fast -crf 18 -movflags +faststart {}".format(
-                    audio_path, output_mp4, subtitle_path.replace('\\', '/'), result_path
+                subtitle_style = get_subtitle_color_style(work_id)
+                command = "ffmpeg -loglevel warning -y -threads 0 -i {} -i {} -vf  \"subtitles={}{}\" -c:a aac -c:v libx264 -preset fast -crf 18 -movflags +faststart {}".format(
+                    audio_path, output_mp4, subtitle_path.replace('\\', '/'), subtitle_style, result_path
                 )
                 logger.info("Custom command with subtitle:{}".format(command))
             else:
