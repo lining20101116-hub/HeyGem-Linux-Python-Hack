@@ -1320,6 +1320,10 @@ async def update_task(
     task.task_name = request.task_name
     if request.content is not None:
         task.content = request.content
+    if request.model_uuid is not None:
+        task.model_uuid = request.model_uuid
+    if request.video_model_uuid is not None:
+        task.video_model_uuid = request.video_model_uuid
     if request.subtitle_option is not None:
         task.subtitle_option = request.subtitle_option
     task.updated_time = datetime.now()

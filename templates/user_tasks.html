@@ -194,6 +194,34 @@
                         <input type="text" class="form-control" id="editTaskName" name="task_name" required>
                     </div>
                     <div class="mb-3">
+                        <label for="editTaskModelSelect" class="form-label">选择音频模型</label>
+                        <div class="input-group">
+                            <select class="form-select" id="editTaskModelSelect" name="model_uuid">
+                                <option value="">请选择已训练完成的音频模型</option>
+                            </select>
+                            <button class="btn btn-outline-secondary" type="button" onclick="refreshModels()">
+                                <i class="bi bi-arrow-clockwise"></i>
+                            </button>
+                        </div>
+                        <div class="form-text">只能选择训练完成的音频模型</div>
+                    </div>
+                    <div class="mb-3">
+                        <label for="editTaskVideoModelSelect" class="form-label">选择视频形象</label>
+                        <div class="input-group">
+                            <select class="form-select" id="editTaskVideoModelSelect" name="video_model_uuid" required>
+                                <option value="">请选择已训练完成的视频形象</option>
+                            </select>
+                            <button class="btn btn-outline-secondary" type="button" onclick="refreshVideoModels()">
+                                <i class="bi bi-arrow-clockwise"></i>
+                            </button>
+                        </div>
+                        <div class="form-text">只能选择训练完成的视频形象</div>
+                        <!-- 视频形象预览 -->
+                        <div id="editTaskVideoModelPreview" class="mt-2" style="display: none;">
+                            <img id="editTaskVideoModelPreviewImg" src="" alt="视频形象预览" class="img-thumbnail" style="max-width: 200px; max-height: 150px;">
+                        </div>
+                    </div>
+                    <div class="mb-3">
                         <label for="editTaskContent" class="form-label">文案内容</label>
                         <textarea class="form-control" id="editTaskContent" name="content" rows="3"></textarea>
                     </div>
@@ -360,6 +388,22 @@ document.addEventListener('DOMContentLoaded', function() {
     // 减少自动刷新频率以降低服务器负载
     setInterval(() => loadTasks(currentPage), 60000); // 改为60秒
     // 移除模型的自动刷新，只在用户操作时刷新
+
+    // 添加编辑任务模态框关闭事件监听器
+    const editTaskModal = document.getElementById('editTaskModal');
+    if (editTaskModal) {
+        editTaskModal.addEventListener('hidden.bs.modal', function() {
+            // 清空预览图
+            const previewDiv = document.getElementById('editTaskVideoModelPreview');
+            const previewImg = document.getElementById('editTaskVideoModelPreviewImg');
+            if (previewDiv) {
+                previewDiv.style.display = 'none';
+            }
+            if (previewImg) {
+                previewImg.src = '';
+            }
+        });
+    }
 });
 
 async function loadTasks(page = 1, noCache = false) {
@@ -484,31 +528,59 @@ async function loadCompletedVideoModels() {
 
 function updateTaskModelSelect() {
     const select = document.getElementById('taskModelSelect');
-    if (!select) return;
+    const editSelect = document.getElementById('editTaskModelSelect');
 
-    select.disabled = false;
+    // 更新新建任务的模型选择
+    if (select) {
+        select.disabled = false;
 
-    if (models.length === 0) {
-        select.innerHTML = '<option value="">暂无可用模型</option>';
-        return;
+        if (models.length === 0) {
+            select.innerHTML = '<option value="">暂无可用模型</option>';
+        } else {
+            // 使用文档片段提高性能
+            const fragment = document.createDocumentFragment();
+            const defaultOption = document.createElement('option');
+            defaultOption.value = '';
+            defaultOption.textContent = '请选择已训练完成的模型';
+            fragment.appendChild(defaultOption);
+
+            models.forEach(model => {
+                const option = document.createElement('option');
+                option.value = model.model_uuid;
+                option.textContent = model.model_name + (model.owner ? ` (${model.owner})` : '');
+                fragment.appendChild(option);
+            });
+
+            select.innerHTML = '';
+            select.appendChild(fragment);
+        }
     }
 
-    // 使用文档片段提高性能
-    const fragment = document.createDocumentFragment();
-    const defaultOption = document.createElement('option');
-    defaultOption.value = '';
-    defaultOption.textContent = '请选择已训练完成的模型';
-    fragment.appendChild(defaultOption);
+    // 更新编辑任务的模型选择
+    if (editSelect) {
+        editSelect.disabled = false;
 
-    models.forEach(model => {
-        const option = document.createElement('option');
-        option.value = model.model_uuid;
-        option.textContent = model.model_name + (model.owner ? ` (${model.owner})` : '');
-        fragment.appendChild(option);
-    });
+        if (models.length === 0) {
+            editSelect.innerHTML = '<option value="">暂无可用模型</option>';
+        } else {
+            // 使用文档片段提高性能
+            const editFragment = document.createDocumentFragment();
+            const editDefaultOption = document.createElement('option');
+            editDefaultOption.value = '';
+            editDefaultOption.textContent = '请选择已训练完成的模型';
+            editFragment.appendChild(editDefaultOption);
 
-    select.innerHTML = '';
-    select.appendChild(fragment);
+            models.forEach(model => {
+                const option = document.createElement('option');
+                option.value = model.model_uuid;
+                option.textContent = model.model_name + (model.owner ? ` (${model.owner})` : '');
+                editFragment.appendChild(option);
+            });
+
+            editSelect.innerHTML = '';
+            editSelect.appendChild(editFragment);
+        }
+    }
 }
 
 function updateGenerateModelSelect() {
@@ -542,40 +614,77 @@ function updateGenerateModelSelect() {
 
 function updateTaskVideoModelSelect() {
     const select = document.getElementById('taskVideoModelSelect');
-    if (!select) return;
+    const editSelect = document.getElementById('editTaskVideoModelSelect');
 
-    select.disabled = false;
+    // 更新新建任务的视频形象选择
+    if (select) {
+        select.disabled = false;
 
-    if (videoModels.length === 0) {
-        select.innerHTML = '<option value="">暂无可用视频形象</option>';
-        return;
+        if (videoModels.length === 0) {
+            select.innerHTML = '<option value="">暂无可用视频形象</option>';
+        } else {
+            // 使用文档片段提高性能
+            const fragment = document.createDocumentFragment();
+            const defaultOption = document.createElement('option');
+            defaultOption.value = '';
+            defaultOption.textContent = '请选择已训练完成的视频形象';
+            fragment.appendChild(defaultOption);
+
+            videoModels.forEach(videoModel => {
+                const option = document.createElement('option');
+                option.value = videoModel.model_uuid;
+                option.textContent = videoModel.model_name + (videoModel.owner ? ` (${videoModel.owner})` : '');
+                // 添加预览图片URL作为数据属性
+                if (videoModel.preview_url) {
+                    option.setAttribute('data-preview-url', videoModel.preview_url);
+                }
+                fragment.appendChild(option);
+            });
+
+            select.innerHTML = '';
+            select.appendChild(fragment);
+
+            // 添加选择变化事件监听器
+            select.addEventListener('change', function() {
+                showTaskVideoModelPreview(this.value);
+            });
+        }
     }
 
-    // 使用文档片段提高性能
-    const fragment = document.createDocumentFragment();
-    const defaultOption = document.createElement('option');
-    defaultOption.value = '';
-    defaultOption.textContent = '请选择已训练完成的视频形象';
-    fragment.appendChild(defaultOption);
+    // 更新编辑任务的视频形象选择
+    if (editSelect) {
+        editSelect.disabled = false;
 
-    videoModels.forEach(videoModel => {
-        const option = document.createElement('option');
-        option.value = videoModel.model_uuid;
-        option.textContent = videoModel.model_name + (videoModel.owner ? ` (${videoModel.owner})` : '');
-        // 添加预览图片URL作为数据属性
-        if (videoModel.preview_url) {
-            option.setAttribute('data-preview-url', videoModel.preview_url);
+        if (videoModels.length === 0) {
+            editSelect.innerHTML = '<option value="">暂无可用视频形象</option>';
+        } else {
+            // 使用文档片段提高性能
+            const editFragment = document.createDocumentFragment();
+            const editDefaultOption = document.createElement('option');
+            editDefaultOption.value = '';
+            editDefaultOption.textContent = '请选择已训练完成的视频形象';
+            editFragment.appendChild(editDefaultOption);
+
+            videoModels.forEach(videoModel => {
+                const option = document.createElement('option');
+                option.value = videoModel.model_uuid;
+                option.textContent = videoModel.model_name + (videoModel.owner ? ` (${videoModel.owner})` : '');
+                // 添加预览图片URL作为数据属性
+                if (videoModel.preview_url) {
+                    option.setAttribute('data-preview-url', videoModel.preview_url);
+                }
+                editFragment.appendChild(option);
+            });
+
+            editSelect.innerHTML = '';
+            editSelect.appendChild(editFragment);
+
+            // 添加选择变化事件监听器
+            editSelect.addEventListener('change', function() {
+                showEditTaskVideoModelPreview(this.value);
+            });
         }
-        fragment.appendChild(option);
-    });
-
-    select.innerHTML = '';
-    select.appendChild(fragment);
-
-    // 添加选择变化事件监听器
-    select.addEventListener('change', function() {
-        showTaskVideoModelPreview(this.value);
-    });
+    }
 }
 
 function showTaskVideoModelPreview(modelUuid) {
@@ -647,6 +756,27 @@ function showGenerateVideoModelPreview(modelUuid) {
     }
 
     const select = document.getElementById('videoModelSelect');
+    const selectedOption = select.querySelector(`option[value="${modelUuid}"]`);
+    const previewUrl = selectedOption ? selectedOption.getAttribute('data-preview-url') : null;
+
+    if (previewUrl) {
+        previewImg.src = previewUrl;
+        previewDiv.style.display = 'block';
+    } else {
+        previewDiv.style.display = 'none';
+    }
+}
+
+function showEditTaskVideoModelPreview(modelUuid) {
+    const previewDiv = document.getElementById('editTaskVideoModelPreview');
+    const previewImg = document.getElementById('editTaskVideoModelPreviewImg');
+
+    if (!modelUuid) {
+        previewDiv.style.display = 'none';
+        return;
+    }
+
+    const select = document.getElementById('editTaskVideoModelSelect');
     const selectedOption = select.querySelector(`option[value="${modelUuid}"]`);
     const previewUrl = selectedOption ? selectedOption.getAttribute('data-preview-url') : null;
 
@@ -757,11 +887,56 @@ async function handleCreateTask(e) {
 function editTask(taskId) {
     const task = tasks.find(t => t.id === taskId);
     if (task) {
+        // 清空预览图
+        const previewDiv = document.getElementById('editTaskVideoModelPreview');
+        const previewImg = document.getElementById('editTaskVideoModelPreviewImg');
+        if (previewDiv) {
+            previewDiv.style.display = 'none';
+        }
+        if (previewImg) {
+            previewImg.src = '';
+        }
+
+        // 设置基本信息
         document.getElementById('editTaskId').value = task.id;
         document.getElementById('editTaskName').value = task.task_name;
         document.getElementById('editTaskContent').value = task.content || '';
         document.getElementById('editTaskSubtitleOption').value = task.subtitle_option || '无';
-        new bootstrap.Modal(document.getElementById('editTaskModal')).show();
+
+        // 确保模型数据已加载
+        if (models.length === 0 || videoModels.length === 0) {
+            // 如果模型数据未加载，先加载模型数据
+            Promise.all([
+                loadCompletedModels(),
+                loadCompletedVideoModels()
+            ]).then(() => {
+                // 设置模型选择
+                setEditTaskModelSelections(task);
+                // 显示模态框
+                new bootstrap.Modal(document.getElementById('editTaskModal')).show();
+            });
+        } else {
+            // 模型数据已加载，直接设置选择
+            setEditTaskModelSelections(task);
+            // 显示模态框
+            new bootstrap.Modal(document.getElementById('editTaskModal')).show();
+        }
+    }
+}
+
+function setEditTaskModelSelections(task) {
+    // 设置音频模型选择
+    const modelSelect = document.getElementById('editTaskModelSelect');
+    if (modelSelect && task.model_uuid) {
+        modelSelect.value = task.model_uuid;
+    }
+
+    // 设置视频形象选择
+    const videoModelSelect = document.getElementById('editTaskVideoModelSelect');
+    if (videoModelSelect && task.video_model_uuid) {
+        videoModelSelect.value = task.video_model_uuid;
+        // 显示预览图
+        showEditTaskVideoModelPreview(task.video_model_uuid);
     }
 }
 
@@ -773,6 +948,8 @@ async function handleEditTask(e) {
     const data = {
         task_name: formData.get('task_name'),
         content: formData.get('content'),
+        model_uuid: formData.get('model_uuid') || null,
+        video_model_uuid: formData.get('video_model_uuid') || null,
         subtitle_option: formData.get('subtitle_option')
     };
 
@@ -781,8 +958,13 @@ async function handleEditTask(e) {
         if (response.data.code === 200) {
             showAlert('任务更新成功');
             bootstrap.Modal.getInstance(document.getElementById('editTaskModal')).hide();
-            // 使用 no_cache=true 参数获取最新数据
-            loadTasks(true);
+            // 清空预览图
+            const previewDiv = document.getElementById('editTaskVideoModelPreview');
+            if (previewDiv) {
+                previewDiv.style.display = 'none';
+            }
+            // 使用当前页面重新加载任务
+            loadTasks(currentPage, true);
         } else {
             showAlert(response.data.msg || '更新失败', 'danger');
         }
