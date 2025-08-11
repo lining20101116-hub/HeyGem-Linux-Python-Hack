@@ -437,6 +437,21 @@ document.addEventListener('DOMContentLoaded', function() {
             }
         });
     }
+
+    // 添加内容链接点击事件监听器（使用事件委托）
+    document.addEventListener('click', function(e) {
+        if (e.target.classList.contains('content-link')) {
+            const taskName = e.target.getAttribute('data-task-name');
+            const content = e.target.getAttribute('data-content');
+            showContentModal(taskName, content);
+        }
+
+        if (e.target.classList.contains('error-link')) {
+            const taskName = e.target.getAttribute('data-task-name');
+            const errorReason = e.target.getAttribute('data-error-reason');
+            showErrorModal(taskName, errorReason);
+        }
+    });
 });
 
 async function loadTasks(page = 1, noCache = false) {
@@ -836,15 +851,17 @@ function renderTasksTable() {
             <td>
                 ${task.content ?
                     (task.content.length > 30 ?
-                        `<span class="text-primary" style="cursor: pointer; text-decoration: underline;" onclick="showContentModal('${task.task_name.replace(/'/g, "\\'")}', '${(task.content || '').replace(/'/g, "\\'")}')">${task.content.substring(0, 30)}...</span>` :
+                        `<span class="text-primary content-link" style="cursor: pointer; text-decoration: underline;"
+                               data-task-name="${task.task_name.replace(/"/g, '&quot;')}"
+                               data-content="${task.content.replace(/"/g, '&quot;')}">${task.content.substring(0, 30)}...</span>` :
                         task.content
                     ) :
                     '-'
                 }
             </td>
             <td>
-                <span class="badge ${getStatusBadgeClass(task.task_status)} status-badge ${task.task_status === 'failed' ? 'clickable-status' : ''}"
-                      ${task.task_status === 'failed' && task.error_reason ? `style="cursor: pointer;" onclick="showErrorModal('${task.task_name.replace(/'/g, "\\'")}', '${task.error_reason.replace(/'/g, "\\'")}')"` : ''}>
+                <span class="badge ${getStatusBadgeClass(task.task_status)} status-badge ${task.task_status === 'failed' && task.error_reason ? 'clickable-status error-link' : ''}"
+                      ${task.task_status === 'failed' && task.error_reason ? `style="cursor: pointer;" data-task-name="${task.task_name.replace(/"/g, '&quot;')}" data-error-reason="${task.error_reason.replace(/"/g, '&quot;')}"` : ''}>
                     ${getStatusText(task.task_status)}
                 </span>
             </td>
