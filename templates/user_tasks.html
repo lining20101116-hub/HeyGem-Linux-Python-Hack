@@ -691,7 +691,7 @@ function renderTasksTable() {
                         </button>
                     ` : ''}
                     ${task.task_status === 'completed' && task.download_url ? `
-                        <a href="${task.download_url}" class="btn btn-outline-info" download>
+                        <a href="${task.download_url}" target="_black"  class="btn btn-outline-info" download>
                             <i class="bi bi-download"></i>
                         </a>
                     ` : ''}

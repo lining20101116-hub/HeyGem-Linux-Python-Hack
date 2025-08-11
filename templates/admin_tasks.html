@@ -206,7 +206,7 @@ function renderTasksTable() {
                         <i class="bi bi-eye"></i>
                     </button>
                     ${task.task_status === 'completed' && task.download_url ? `
-                        <a href="${task.download_url}" class="btn btn-outline-success" download title="下载视频">
+                        <a href="${task.download_url}" target="_black" class="btn btn-outline-success" download title="下载视频">
                             <i class="bi bi-download"></i>
                         </a>
                     ` : ''}
@@ -283,7 +283,7 @@ function viewTaskDetails(taskId) {
                     <dt class="col-sm-4">下载链接</dt>
                     <dd class="col-sm-8">
                         ${task.download_url ? 
-                            `<a href="${task.download_url}" class="btn btn-sm btn-outline-success" download>
+                            `<a href="${task.download_url}" target="_black" class="btn btn-sm btn-outline-success" download>
                                 <i class="bi bi-download"></i> 下载
                             </a>` : 
                             '<span class="text-muted">暂无</span>'

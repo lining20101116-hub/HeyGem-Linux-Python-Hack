@@ -139,7 +139,7 @@ function renderModelsTable() {
                         <i class="bi bi-eye"></i>
                     </button>
                     ${model.train_status === 'completed' && model.download_url ? `
-                        <a href="${model.download_url}" class="btn btn-outline-success" download title="下载模型">
+                        <a href="${model.download_url}" target="_black" class="btn btn-outline-success" download title="下载模型">
                             <i class="bi bi-download"></i>
                         </a>
                     ` : ''}
@@ -215,7 +215,7 @@ function viewModelDetails(modelId) {
                     <dt class="col-sm-4">下载链接</dt>
                     <dd class="col-sm-8">
                         ${model.download_url ? 
-                            `<a href="${model.download_url}" class="btn btn-sm btn-outline-success" download>
+                            `<a href="${model.download_url}" target="_black" class="btn btn-sm btn-outline-success" download>
                                 <i class="bi bi-download"></i> 下载
                             </a>` : 
                             '<span class="text-muted">暂无</span>'

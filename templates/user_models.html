@@ -183,7 +183,7 @@ function renderModelsTable() {
                         </button>
                     ` : ''}
                     ${model.train_status === 'completed' && model.download_url ? `
-                        <a href="${model.download_url}" class="btn btn-outline-success" download>
+                        <a href="${model.download_url}" target="_black" class="btn btn-outline-success" download>
                             <i class="bi bi-download"></i>
                         </a>
                     ` : ''}

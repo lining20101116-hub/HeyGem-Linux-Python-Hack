@@ -218,7 +218,7 @@ function displayVideoModels(videoModels) {
             actions += `<button class="btn btn-sm btn-warning me-1" onclick="showUploadModal('${videoModel.model_uuid}')">上传视频</button>`;
         }
         if (videoModel.train_status === 'completed') {
-            actions += `<a href="/video_models/${videoModel.model_uuid}" class="btn btn-sm btn-success me-1" target="_blank">下载</a>`;
+            actions += `<a href="${videoModel.download_url}" target="_black" class="btn btn-sm btn-success me-1" target="_blank">下载</a>`;
         }
         actions += `<button class="btn btn-sm btn-primary me-1" onclick="showEditModal('${videoModel.model_uuid}', \`${videoModel.model_name.replace(/`/g, '\\`').replace(/\$/g, '\\$')}\`)">编辑</button>`;
         actions += `<button class="btn btn-sm btn-danger" onclick="deleteVideoModel('${videoModel.model_uuid}')">删除</button>`;
