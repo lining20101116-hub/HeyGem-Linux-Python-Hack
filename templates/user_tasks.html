@@ -53,6 +53,13 @@
                 </tbody>
             </table>
         </div>
+
+        <!-- 分页组件 -->
+        <nav aria-label="任务列表分页" class="mt-3">
+            <ul class="pagination justify-content-center" id="pagination">
+                <!-- 分页按钮将通过JavaScript动态生成 -->
+            </ul>
+        </nav>
     </div>
 </div>
 
@@ -315,6 +322,10 @@
 let tasks = [];
 let models = [];
 let videoModels = [];
+let currentPage = 1;
+const pageSize = 50;
+let totalPages = 1;
+let totalTasks = 0;
 
 document.addEventListener('DOMContentLoaded', function() {
     // 优先加载任务列表
@@ -347,18 +358,19 @@ document.addEventListener('DOMContentLoaded', function() {
     document.getElementById('generateVideoForm').addEventListener('submit', handleGenerateVideo);
 
     // 减少自动刷新频率以降低服务器负载
-    setInterval(loadTasks, 60000); // 改为60秒
+    setInterval(() => loadTasks(currentPage), 60000); // 改为60秒
     // 移除模型的自动刷新，只在用户操作时刷新
 });
 
-async function loadTasks(noCache = false) {
+async function loadTasks(page = 1, noCache = false) {
     try {
         // 显示加载状态
         const tbody = document.getElementById('tasksTable');
         tbody.innerHTML = '<tr><td colspan="7" class="text-center"><div class="spinner-border spinner-border-sm" role="status"><span class="visually-hidden">加载中...</span></div> 加载中...</td></tr>';
 
         // 构建请求URL，根据noCache参数决定是否禁用缓存
-        let url = '/api/tasks?limit=50';
+        const skip = (page - 1) * pageSize;
+        let url = `/api/tasks?skip=${skip}&limit=${pageSize}`;
         if (noCache) {
             url += '&no_cache=true';
         }
@@ -366,7 +378,13 @@ async function loadTasks(noCache = false) {
         const response = await axios.get(url);
         if (response.data.code === 200) {
             tasks = response.data.data;
+            if (response.data.pagination) {
+                totalTasks = response.data.pagination.total;
+                totalPages = Math.ceil(totalTasks / pageSize);
+            }
+            currentPage = page;
             renderTasksTable();
+            updatePagination();
         }
     } catch (error) {
         console.error('Error loading tasks:', error);
@@ -691,7 +709,7 @@ function renderTasksTable() {
                         </button>
                     ` : ''}
                     ${task.task_status === 'completed' && task.download_url ? `
-                        <a href="${task.download_url}" class="btn btn-outline-info" download>
+                        <a href="${task.download_url}" target="_black"  class="btn btn-outline-info" download>
                             <i class="bi bi-download"></i>
                         </a>
                     ` : ''}
@@ -954,6 +972,40 @@ async function refreshVideoModels() {
     }
 }
 
+// 更新分页组件
+function updatePagination() {
+    const pagination = document.getElementById('pagination');
+    pagination.innerHTML = '';
+
+    if (totalPages <= 1) return; // 只有一页时不显示分页
+
+    // 上一页按钮
+    const prevLi = document.createElement('li');
+    prevLi.className = `page-item ${currentPage === 1 ? 'disabled' : ''}`;
+    prevLi.innerHTML = `<a class="page-link" href="#" onclick="changePage(${currentPage - 1})">上一页</a>`;
+    pagination.appendChild(prevLi);
+
+    // 页码按钮
+    for (let i = Math.max(1, currentPage - 2); i <= Math.min(totalPages, currentPage + 2); i++) {
+        const li = document.createElement('li');
+        li.className = `page-item ${i === currentPage ? 'active' : ''}`;
+        li.innerHTML = `<a class="page-link" href="#" onclick="changePage(${i})">${i}</a>`;
+        pagination.appendChild(li);
+    }
+
+    // 下一页按钮
+    const nextLi = document.createElement('li');
+    nextLi.className = `page-item ${currentPage === totalPages ? 'disabled' : ''}`;
+    nextLi.innerHTML = `<a class="page-link" href="#" onclick="changePage(${currentPage + 1})">下一页</a>`;
+    pagination.appendChild(nextLi);
+}
+
+// 切换页面
+function changePage(page) {
+    if (page < 1 || page > totalPages) return;
+    loadTasks(page);
+}
+
 // 刷新任务列表
 async function refreshTasks() {
     const refreshButton = document.querySelector('[onclick="refreshTasks()"]');
@@ -963,7 +1015,7 @@ async function refreshTasks() {
     }
 
     try {
-        await loadTasks(true); // 使用 no_cache=true 获取最新数据
+        await loadTasks(currentPage, true); // 使用 no_cache=true 获取最新数据
         showAlert('任务列表已刷新', 'success');
     } catch (error) {
         showAlert('刷新任务列表失败', 'danger');

@@ -54,6 +54,13 @@
                 </tbody>
             </table>
         </div>
+
+        <!-- 分页组件 -->
+        <nav aria-label="任务列表分页" class="mt-3">
+            <ul class="pagination justify-content-center" id="pagination">
+                <!-- 分页按钮将通过JavaScript动态生成 -->
+            </ul>
+        </nav>
     </div>
 </div>
 
@@ -132,21 +139,28 @@
 <script>
 let allTasks = [];
 let filteredTasks = [];
+let currentPage = 1;
+const pageSize = 50;
+let totalPages = 1;
+let totalTasks = 0;
+let searchTerm = '';
+let statusFilter = '';
 
 document.addEventListener('DOMContentLoaded', function() {
     loadTasks();
-    
+
     // Search input event
-    document.getElementById('searchInput').addEventListener('input', searchTasks);
-    
+    document.getElementById('searchInput').addEventListener('input', handleSearch);
+
     // Refresh data every 30 seconds
-    setInterval(loadTasks, 30000);
+    setInterval(() => loadTasks(currentPage), 30000);
 });
 
-async function loadTasks(noCache = false) {
+async function loadTasks(page = 1, noCache = false) {
     try {
         // 构建请求URL，根据noCache参数决定是否禁用缓存
-        let url = '/api/tasks?limit=1000';
+        const skip = (page - 1) * pageSize;
+        let url = `/api/tasks?skip=${skip}&limit=${pageSize}`;
         if (noCache) {
             url += '&no_cache=true';
         }
@@ -154,8 +168,13 @@ async function loadTasks(noCache = false) {
         const response = await axios.get(url);
         if (response.data.code === 200) {
             allTasks = response.data.data;
-            filteredTasks = [...allTasks];
-            renderTasksTable();
+            if (response.data.pagination) {
+                totalTasks = response.data.pagination.total;
+                totalPages = Math.ceil(totalTasks / pageSize);
+            }
+            currentPage = page;
+            applyFilters();
+            updatePagination();
         }
     } catch (error) {
         console.error('Error loading tasks:', error);
@@ -206,7 +225,7 @@ function renderTasksTable() {
                         <i class="bi bi-eye"></i>
                     </button>
                     ${task.task_status === 'completed' && task.download_url ? `
-                        <a href="${task.download_url}" class="btn btn-outline-success" download title="下载视频">
+                        <a href="${task.download_url}" target="_black" class="btn btn-outline-success" download title="下载视频">
                             <i class="bi bi-download"></i>
                         </a>
                     ` : ''}
@@ -219,27 +238,64 @@ function renderTasksTable() {
     `).join('');
 }
 
-function searchTasks() {
-    const searchTerm = document.getElementById('searchInput').value.toLowerCase();
-    const statusFilter = document.getElementById('statusFilter').value;
-    
+function handleSearch() {
+    searchTerm = document.getElementById('searchInput').value.toLowerCase();
+    applyFilters();
+}
+
+function filterTasks() {
+    statusFilter = document.getElementById('statusFilter').value;
+    applyFilters();
+}
+
+function applyFilters() {
     filteredTasks = allTasks.filter(task => {
-        const matchesSearch = !searchTerm || 
+        const matchesSearch = !searchTerm ||
             task.task_name.toLowerCase().includes(searchTerm) ||
             (task.owner && task.owner.toLowerCase().includes(searchTerm)) ||
             task.task_uuid.toLowerCase().includes(searchTerm) ||
             (task.content && task.content.toLowerCase().includes(searchTerm));
-        
+
         const matchesStatus = !statusFilter || task.task_status === statusFilter;
-        
+
         return matchesSearch && matchesStatus;
     });
-    
+
     renderTasksTable();
 }
 
-function filterTasks() {
-    searchTasks(); // Reuse search logic
+// 更新分页组件
+function updatePagination() {
+    const pagination = document.getElementById('pagination');
+    pagination.innerHTML = '';
+
+    if (totalPages <= 1) return; // 只有一页时不显示分页
+
+    // 上一页按钮
+    const prevLi = document.createElement('li');
+    prevLi.className = `page-item ${currentPage === 1 ? 'disabled' : ''}`;
+    prevLi.innerHTML = `<a class="page-link" href="#" onclick="changePage(${currentPage - 1})">上一页</a>`;
+    pagination.appendChild(prevLi);
+
+    // 页码按钮
+    for (let i = Math.max(1, currentPage - 2); i <= Math.min(totalPages, currentPage + 2); i++) {
+        const li = document.createElement('li');
+        li.className = `page-item ${i === currentPage ? 'active' : ''}`;
+        li.innerHTML = `<a class="page-link" href="#" onclick="changePage(${i})">${i}</a>`;
+        pagination.appendChild(li);
+    }
+
+    // 下一页按钮
+    const nextLi = document.createElement('li');
+    nextLi.className = `page-item ${currentPage === totalPages ? 'disabled' : ''}`;
+    nextLi.innerHTML = `<a class="page-link" href="#" onclick="changePage(${currentPage + 1})">下一页</a>`;
+    pagination.appendChild(nextLi);
+}
+
+// 切换页面
+function changePage(page) {
+    if (page < 1 || page > totalPages) return;
+    loadTasks(page);
 }
 
 function viewTaskDetails(taskId) {
@@ -283,7 +339,7 @@ function viewTaskDetails(taskId) {
                     <dt class="col-sm-4">下载链接</dt>
                     <dd class="col-sm-8">
                         ${task.download_url ? 
-                            `<a href="${task.download_url}" class="btn btn-sm btn-outline-success" download>
+                            `<a href="${task.download_url}" target="_black" class="btn btn-sm btn-outline-success" download>
                                 <i class="bi bi-download"></i> 下载
                             </a>` : 
                             '<span class="text-muted">暂无</span>'
@@ -357,7 +413,7 @@ async function refreshTasks() {
     }
 
     try {
-        await loadTasks(true); // 使用 no_cache=true 获取最新数据
+        await loadTasks(currentPage, true); // 使用 no_cache=true 获取最新数据
         showAlert('任务列表已刷新', 'success');
     } catch (error) {
         showAlert('刷新任务列表失败', 'danger');

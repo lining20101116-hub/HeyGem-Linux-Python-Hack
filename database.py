@@ -389,6 +389,16 @@ def get_all_tasks_count(db: Session) -> int:
     return db.query(Task).count()
 
 
+def get_models_count_by_user(db: Session, user_id: int) -> int:
+    """获取用户模型总数"""
+    return db.query(Model).filter(Model.user_id == user_id).count()
+
+
+def get_all_models_count(db: Session) -> int:
+    """获取所有模型总数"""
+    return db.query(Model).count()
+
+
 def create_task(db: Session, user_id: int, task_name: str, content: str = None,
                 model_uuid: str = None, video_model_uuid: str = None, subtitle_option: str = '无') -> Task:
     """创建任务"""

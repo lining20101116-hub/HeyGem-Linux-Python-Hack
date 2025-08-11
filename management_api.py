@@ -34,6 +34,7 @@ from database import (
     get_db, get_db_session, init_database, reset_processing_tasks,
     User, Model, Task, VideoModel, SystemSetting,
     get_user_by_username, create_user, update_user, get_models_by_user, get_all_models,
+    get_models_count_by_user, get_all_models_count,
     create_model, get_tasks_by_user, get_all_tasks, get_tasks_count_by_user, get_all_tasks_count, create_task,
     update_model_status, update_task_status, get_completed_models_by_user, get_all_completed_models,
     get_video_models_by_user, get_all_video_models, get_completed_video_models_by_user, get_all_completed_video_models,
@@ -80,9 +81,11 @@ def load_config():
 
     return config
 
+download_url_prefix ='http://0.0.0.0:8881/'
 def get_video_synthesis_config():
     """获取视频合成相关配置"""
     config = load_config()
+    global download_url_prefix
 
     # 默认配置
     default_config = {
@@ -94,6 +97,7 @@ def get_video_synthesis_config():
         if config.has_section('VIDEO_SYNTHESIS'):
             num_workers = config.getint('VIDEO_SYNTHESIS', 'num_workers', fallback=default_config['num_workers'])
             worker_timeout = config.getint('VIDEO_SYNTHESIS', 'worker_timeout', fallback=default_config['worker_timeout'])
+            download_url_prefix= config.get('SERVER','download_base')
         else:
             num_workers = default_config['num_workers']
             worker_timeout = default_config['worker_timeout']
@@ -902,15 +906,17 @@ async def delete_user(
 @app.get("/api/models")
 async def get_models(
     skip: int = 0,
-    limit: int = 100,
+    limit: int = 50,
     current_user: User = Depends(require_login),
     db: Session = Depends(get_db_with_pool)
 ):
     """获取模型列表"""
     if current_user.is_admin():
         models = get_all_models(db, skip, limit)
+        total = get_all_models_count(db)
     else:
         models = get_models_by_user(db, current_user.id, skip, limit)
+        total = get_models_count_by_user(db, current_user.id)
 
     return {
         "code": 200,
@@ -920,14 +926,20 @@ async def get_models(
                 "model_name": model.model_name,
                 "model_uuid": model.model_uuid,
                 "train_status": model.train_status,
-                "download_url": model.download_url,
+                "download_url": f"{download_url_prefix}/models/{model.model_uuid}" if model.train_status == 'completed' else None,
                 "error_reason": model.error_reason,
                 "created_time": model.created_time.isoformat(),
                 "updated_time": model.updated_time.isoformat(),
                 "owner": model.owner.nickname if current_user.is_admin() else None
             }
             for model in models
-        ]
+        ],
+        "pagination": {
+            "total": total,
+            "skip": skip,
+            "limit": limit,
+            "has_more": skip + limit < total
+        }
     }
 
 
@@ -1066,6 +1078,32 @@ async def delete_model(
 
     return {"code": 200, "msg": "模型删除成功"}
 
+
+@app.get("/api/models/count")
+async def get_models_count(
+    current_user: User = Depends(require_login),
+    db: Session = Depends(get_db_with_pool)
+):
+    """获取模型数量（轻量级API）"""
+    try:
+        if current_user.is_admin():
+            total = get_all_models_count(db)
+        else:
+            total = get_models_count_by_user(db, current_user.id)
+
+        return {
+            "code": 200,
+            "data": {
+                "total": total
+            }
+        }
+    except Exception as e:
+        logger.error(f"Error getting models count: {str(e)}")
+        return {
+            "code": 500,
+            "msg": "获取模型数量失败"
+        }
+
 # Task management endpoints
 
 
@@ -1076,7 +1114,6 @@ def _get_tasks_data_direct(user_id: int, is_admin: bool, skip: int, limit: int, 
     if is_admin:
         tasks = get_all_tasks(db, skip, limit)
         total = get_all_tasks_count(db)
-        # 对于管理员，批量构建响应以避免N+1查询
         task_data = []
         for task in tasks:
             task_info = {
@@ -1088,7 +1125,8 @@ def _get_tasks_data_direct(user_id: int, is_admin: bool, skip: int, limit: int, 
                 "video_model_uuid": task.video_model_uuid,
                 "subtitle_option": task.subtitle_option,
                 "task_status": task.task_status,
-                "download_url": task.download_url,
+                # 动态生成完整的下载URL
+                "download_url": f"{download_url_prefix}/video/{task.task_uuid}" if task.task_status == 'completed' else None,
                 "error_reason": task.error_reason,
                 "created_time": task.created_time.isoformat(),
                 "updated_time": task.updated_time.isoformat(),
@@ -1098,7 +1136,6 @@ def _get_tasks_data_direct(user_id: int, is_admin: bool, skip: int, limit: int, 
     else:
         tasks = get_tasks_by_user(db, user_id, skip, limit)
         total = get_tasks_count_by_user(db, user_id)
-        # 对于普通用户，不需要owner信息，简化响应
         task_data = [
             {
                 "id": task.id,
@@ -1109,7 +1146,8 @@ def _get_tasks_data_direct(user_id: int, is_admin: bool, skip: int, limit: int, 
                 "video_model_uuid": task.video_model_uuid,
                 "subtitle_option": task.subtitle_option,
                 "task_status": task.task_status,
-                "download_url": task.download_url,
+                # 动态生成完整的下载URL
+                "download_url": f"{download_url_prefix}/video/{task.task_uuid}" if task.task_status == 'completed' else None,
                 "error_reason": task.error_reason,
                 "created_time": task.created_time.isoformat(),
                 "updated_time": task.updated_time.isoformat()
@@ -1726,74 +1764,19 @@ async def reconfigure_video_synthesizer(
 
 # Download endpoints
 
-
 @app.get("/models/{model_uuid}")
-async def download_model(model_uuid: str, db: Session = Depends(get_db_with_pool)):
-    """模型下载接口"""
-    model = db.query(Model).filter(Model.model_uuid == model_uuid).first()
-    if not model:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="模型不存在"
-        )
+async def redirect_download_model(model_uuid: str):
+    """重定向模型下载接口到新的下载服务"""
+    # 这里假设下载服务运行在 8881 端口
+    return RedirectResponse(url=f"http://127.0.0.1:8881/models/{model_uuid}")
 
-    audio_dir = os.path.join("audio", model_uuid)
-    if not os.path.exists(audio_dir):
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="模型文件不存在"
-        )
-
-    # Find audio file
-    audio_file = None
-    for file in os.listdir(audio_dir):
-        if file.startswith("audio."):
-            audio_file = file
-            break
-
-    if not audio_file:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="音频文件不存在"
-        )
-
-    file_path = os.path.join(audio_dir, audio_file)
-    file_extension = os.path.splitext(audio_file)[1]
-    filename = f"{model_uuid}{file_extension}"
-
-    return FileResponse(
-        path=file_path,
-        filename=filename,
-        media_type='application/octet-stream'
-    )
 
 
 @app.get("/video/{task_uuid}")
-async def download_video(task_uuid: str, db: Session = Depends(get_db_with_pool)):
-    """视频下载接口"""
-    task = db.query(Task).filter(Task.task_uuid == task_uuid).first()
-    if not task:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="任务不存在"
-        )
-
-    # Video file is directly in result directory with task_uuid as filename
-    video_file_path = os.path.join("result", f"{task_uuid}.mp4")
-
-    if not os.path.exists(video_file_path):
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="视频文件不存在"
-        )
-
-    filename = f"{task_uuid}.mp4"
-
-    return FileResponse(
-        path=video_file_path,
-        filename=filename,
-        media_type='application/octet-stream'
-    )
+async def redirect_download_video(task_uuid: str):
+    """重定向视频下载接口到新的下载服务"""
+    # 这里假设下载服务运行在 8881 端口
+    return RedirectResponse(url=f"http://127.0.0.1:8881/video/{task_uuid}")
 
 # Web page routes
 
@@ -1968,7 +1951,7 @@ async def admin_video_synthesizer_page(request: Request, current_user: User = De
 @app.get("/api/video_models")
 async def get_video_models(
     skip: int = 0,
-    limit: int = 100,
+    limit: int = 50,
     current_user: User = Depends(require_login),
     db: Session = Depends(get_db_with_pool)
 ):
@@ -1990,7 +1973,7 @@ async def get_video_models(
                 "model_name": video_model.model_name,
                 "model_uuid": video_model.model_uuid,
                 "train_status": video_model.train_status,
-                "download_url": video_model.download_url,
+                "download_url": f"{download_url_prefix}/video_models/{video_model.model_uuid}" if video_model.train_status == "completed" else None,
                 "error_reason": video_model.error_reason,
                 "created_time": video_model.created_time.isoformat(),
                 "updated_time": video_model.updated_time.isoformat(),
@@ -1999,7 +1982,12 @@ async def get_video_models(
             }
             for video_model in video_models
         ],
-        "total": total
+        "pagination": {
+            "total": total,
+            "skip": skip,
+            "limit": limit,
+            "has_more": skip + limit < total
+        }
     }
 
 
@@ -2033,45 +2021,12 @@ async def create_video_model_api(
     }
 
 
-@app.put("/api/video_models/{model_uuid}")
-async def update_video_model_api(
-    model_uuid: str,
-    request: VideoModelUpdateRequest,
-    current_user: User = Depends(require_login),
-    db: Session = Depends(get_db_with_pool)
-):
-    """更新视频形象"""
-    # Check if video model exists and user has permission
-    video_model = get_video_model_by_uuid(db, model_uuid)
-    if not video_model:
-        raise HTTPException(status_code=404, detail="视频形象不存在")
+@app.get("/video_models/{model_uuid}")
+async def redirect_download_video_model(model_uuid: str):
+    """重定向视频形象下载接口到新的下载服务"""
+    # 这里假设下载服务运行在 8881 端口
+    return RedirectResponse(url=f"http://127.0.0.1:8881/video_models/{model_uuid}")
 
-    # Check permission
-    if current_user.user_type != "admin" and video_model.user_id != current_user.id:
-        raise HTTPException(status_code=403, detail="无权限操作此视频形象")
-
-    # 检查视频形象名称唯一性（排除当前模型）
-    existing_video_models = get_video_models_by_user(db, video_model.user_id)
-    existing_video_model_names = {vm.model_name for vm in existing_video_models if vm.model_uuid != model_uuid}
-    if request.model_name in existing_video_model_names:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="视频形象名称已存在，请使用不同的名称"
-        )
-
-    updated_video_model = update_video_model_name(
-        db, model_uuid, request.model_name)
-
-    return {
-        "code": 200,
-        "msg": "视频形象更新成功",
-        "data": {
-            "id": updated_video_model.id,
-            "model_name": updated_video_model.model_name,
-            "model_uuid": updated_video_model.model_uuid,
-            "train_status": updated_video_model.train_status
-        }
-    }
 
 
 @app.delete("/api/video_models/{model_uuid}")

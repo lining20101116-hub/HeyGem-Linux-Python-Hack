@@ -107,3 +107,6 @@ sudo mysqld_safe --user=mysql &
 
 ## tts启动命令
 cd /mnt/public/index-tts-vllm && VLLM_USE_V1=0 /mnt/public/miniconda3/envs/index-tts-vllm/bin/python api_server.py --model_dir /mnt/public/index-tts-vllm/model --port 11996
+
+## 启动下载服务
+uvicorn download_server:app --host 0.0.0.0 --port 8881 --workers 8
