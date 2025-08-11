@@ -29,6 +29,13 @@
         .table th {
             background-color: #f8f9fa;
         }
+        .clickable-status {
+            cursor: pointer !important;
+            text-decoration: underline;
+        }
+        .clickable-status:hover {
+            opacity: 0.8;
+        }
         .status-badge {
             font-size: 0.875em;
         }
@@ -224,6 +231,16 @@
                 case 'completed': return '完成';
                 case 'failed': return '失败';
                 default: return status;
+            }
+        }
+
+        // Get subtitle badge class
+        function getSubtitleBadgeClass(subtitle) {
+            switch(subtitle) {
+                case '白': return 'bg-light text-dark';
+                case '黑': return 'bg-dark text-white';
+                case '无': return 'bg-secondary';
+                default: return 'bg-secondary';
             }
         }
     </script>

@@ -37,18 +37,19 @@
             <table class="table table-hover">
                 <thead>
                     <tr>
-                        <th style="width: 15%;">任务名称</th>
-                        <th style="width: 20%;">任务ID</th>
-                        <th style="width: 20%;">文案内容</th>
-                        <th style="width: 5%;">任务状态</th>
-                        <th style="width: 15%;">创建时间</th>
-                        <th style="width: 15%;">更新时间</th>
-                        <th style="width: 10%;">操作</th>
+                        <th style="width: 12%;">任务名称</th>
+                        <th style="width: 18%;">任务ID</th>
+                        <th style="width: 18%;">文案内容</th>
+                        <th style="width: 8%;">任务状态</th>
+                        <th style="width: 8%;">字幕</th>
+                        <th style="width: 12%;">创建时间</th>
+                        <th style="width: 12%;">更新时间</th>
+                        <th style="width: 12%;">操作</th>
                     </tr>
                 </thead>
                 <tbody id="tasksTable">
                     <tr>
-                        <td colspan="7" class="text-center">加载中...</td>
+                        <td colspan="8" class="text-center">加载中...</td>
                     </tr>
                 </tbody>
             </table>
@@ -366,6 +367,22 @@ document.addEventListener('DOMContentLoaded', function() {
     const createTaskButton = document.querySelector('[data-bs-target="#createTaskModal"]');
     if (createTaskButton) {
         createTaskButton.addEventListener('click', function() {
+            // 清空新建任务的预览图
+            const previewDiv = document.getElementById('taskVideoModelPreview');
+            const previewImg = document.getElementById('taskVideoModelPreviewImg');
+            if (previewDiv) {
+                previewDiv.style.display = 'none';
+            }
+            if (previewImg) {
+                previewImg.src = '';
+            }
+
+            // 重置表单
+            const form = document.getElementById('createTaskForm');
+            if (form) {
+                form.reset();
+            }
+
             if (!modelsLoaded) {
                 loadCompletedModels();
                 loadCompletedVideoModels();
@@ -404,13 +421,29 @@ document.addEventListener('DOMContentLoaded', function() {
             }
         });
     }
+
+    // 添加新建任务模态框关闭事件监听器
+    const createTaskModal = document.getElementById('createTaskModal');
+    if (createTaskModal) {
+        createTaskModal.addEventListener('hidden.bs.modal', function() {
+            // 清空预览图
+            const previewDiv = document.getElementById('taskVideoModelPreview');
+            const previewImg = document.getElementById('taskVideoModelPreviewImg');
+            if (previewDiv) {
+                previewDiv.style.display = 'none';
+            }
+            if (previewImg) {
+                previewImg.src = '';
+            }
+        });
+    }
 });
 
 async function loadTasks(page = 1, noCache = false) {
     try {
         // 显示加载状态
         const tbody = document.getElementById('tasksTable');
-        tbody.innerHTML = '<tr><td colspan="7" class="text-center"><div class="spinner-border spinner-border-sm" role="status"><span class="visually-hidden">加载中...</span></div> 加载中...</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="8" class="text-center"><div class="spinner-border spinner-border-sm" role="status"><span class="visually-hidden">加载中...</span></div> 加载中...</td></tr>';
 
         // 构建请求URL，根据noCache参数决定是否禁用缓存
         const skip = (page - 1) * pageSize;
@@ -435,7 +468,7 @@ async function loadTasks(page = 1, noCache = false) {
         showAlert('加载任务列表失败', 'danger');
         // 显示错误状态
         const tbody = document.getElementById('tasksTable');
-        tbody.innerHTML = '<tr><td colspan="7" class="text-center text-danger">加载失败，请刷新页面重试</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="8" class="text-center text-danger">加载失败，请刷新页面重试</td></tr>';
     }
 }
 
@@ -792,10 +825,10 @@ function renderTasksTable() {
     const tbody = document.getElementById('tasksTable');
 
     if (tasks.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="7" class="text-center text-muted">暂无数据</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="8" class="text-center text-muted">暂无数据</td></tr>';
         return;
     }
-    
+
     tbody.innerHTML = tasks.map(task => `
         <tr>
             <td>${task.task_name}</td>
@@ -810,40 +843,42 @@ function renderTasksTable() {
                 }
             </td>
             <td>
-                <span class="badge ${getStatusBadgeClass(task.task_status)} status-badge">
+                <span class="badge ${getStatusBadgeClass(task.task_status)} status-badge ${task.task_status === 'failed' ? 'clickable-status' : ''}"
+                      ${task.task_status === 'failed' && task.error_reason ? `style="cursor: pointer;" onclick="showErrorModal(${JSON.stringify(task.task_name)}, ${JSON.stringify(task.error_reason)})"` : ''}>
                     ${getStatusText(task.task_status)}
                 </span>
-                ${task.error_reason ?
-                    (task.error_reason.length > 20 ?
-                        `<br><small class="text-danger" style="cursor: pointer; text-decoration: underline;" onclick="showErrorModal(${JSON.stringify(task.task_name)}, ${JSON.stringify(task.error_reason)})">${task.error_reason.substring(0, 20)}...</small>` :
-                        `<br><small class="text-danger">${task.error_reason}</small>`
-                    ) :
-                    ''
-                }
+            </td>
+            <td>
+                <span class="badge ${getSubtitleBadgeClass(task.subtitle_option)}">
+                    ${task.subtitle_option || '无'}
+                </span>
             </td>
             <td>${formatDate(task.created_time)}</td>
             <td>${formatDate(task.updated_time)}</td>
             <td>
                 <div class="btn-group btn-group-sm">
-                    <button class="btn btn-outline-primary" onclick="editTask(${task.id})">
-                        <i class="bi bi-pencil"></i>
-                    </button>
+                    ${task.task_status === 'new' ? `
+                        <button class="btn btn-outline-primary" onclick="editTask(${task.id})" title="编辑任务">
+                            <i class="bi bi-pencil"></i>
+                        </button>
+                    ` : ''}
                     ${task.task_status === 'new' ? `
                         <button class="btn btn-outline-success"
                                 data-task-uuid="${task.task_uuid}"
                                 data-content="${(task.content || '').replace(/"/g, '&quot;').replace(/'/g, '&#39;')}"
                                 data-model-uuid="${task.model_uuid || ''}"
                                 data-video-model-uuid="${task.video_model_uuid || ''}"
-                                onclick="generateVideoFromButton(this)">
+                                onclick="generateVideoFromButton(this)"
+                                title="开始生成">
                             <i class="bi bi-play"></i>
                         </button>
                     ` : ''}
                     ${task.task_status === 'completed' && task.download_url ? `
-                        <a href="${task.download_url}" target="_black"  class="btn btn-outline-info" download>
+                        <a href="${task.download_url}" target="_black"  class="btn btn-outline-info" download title="下载视频">
                             <i class="bi bi-download"></i>
                         </a>
                     ` : ''}
-                    <button class="btn btn-outline-danger" onclick="deleteTask(${task.id})">
+                    <button class="btn btn-outline-danger" onclick="deleteTask(${task.id})" title="删除任务">
                         <i class="bi bi-trash"></i>
                     </button>
                 </div>
