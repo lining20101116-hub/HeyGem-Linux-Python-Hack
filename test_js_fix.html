@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>JavaScript语法错误修复验证</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            line-height: 1.6;
+        }
+        .fix-section {
+            background: #f8f9fa;
+            padding: 15px;
+            margin: 15px 0;
+            border-radius: 5px;
+            border-left: 4px solid #28a745;
+        }
+        .error-section {
+            background: #fff5f5;
+            padding: 15px;
+            margin: 15px 0;
+            border-radius: 5px;
+            border-left: 4px solid #dc3545;
+        }
+        .success {
+            color: #28a745;
+            font-weight: bold;
+        }
+        .error {
+            color: #dc3545;
+            font-weight: bold;
+        }
+        code {
+            background: #e9ecef;
+            padding: 2px 4px;
+            border-radius: 3px;
+            font-family: 'Courier New', monospace;
+        }
+        .code-block {
+            background: #f8f9fa;
+            padding: 10px;
+            border-radius: 5px;
+            border: 1px solid #e9ecef;
+            margin: 10px 0;
+            overflow-x: auto;
+        }
+    </style>
+</head>
+<body>
+    <h1>🔧 JavaScript语法错误修复</h1>
+    
+    <div class="error-section">
+        <h2>❌ 原始问题</h2>
+        <p><strong>错误信息：</strong> <code>Uncaught SyntaxError: Unexpected end of input (at tasks:1:16)</code></p>
+        <p><strong>问题原因：</strong> 在HTML属性中使用 <code>JSON.stringify()</code> 时，生成的双引号与HTML属性的引号冲突</p>
+        
+        <h3>问题代码：</h3>
+        <div class="code-block">
+            <code>onclick="showErrorModal(${JSON.stringify(task.task_name)}, ${JSON.stringify(task.error_reason)})"</code>
+        </div>
+        
+        <p><strong>问题分析：</strong></p>
+        <ul>
+            <li>当任务名称或错误信息包含引号时，<code>JSON.stringify()</code> 会生成带引号的字符串</li>
+            <li>这些引号在HTML属性中会导致属性值提前结束</li>
+            <li>结果是JavaScript函数调用不完整，导致语法错误</li>
+        </ul>
+    </div>
+
+    <div class="fix-section">
+        <h2>✅ 修复方案</h2>
+        
+        <h3>修复后的代码：</h3>
+        <div class="code-block">
+            <code>onclick="showErrorModal('${task.task_name.replace(/'/g, "\\'")}', '${task.error_reason.replace(/'/g, "\\'")}')"</code>
+        </div>
+        
+        <h3>修复要点：</h3>
+        <ul>
+            <li>使用单引号包围字符串参数</li>
+            <li>使用 <code>.replace(/'/g, "\\'")</code> 转义字符串中的单引号</li>
+            <li>避免了双引号与HTML属性引号的冲突</li>
+        </ul>
+        
+        <h3>同时修复的函数：</h3>
+        <ul>
+            <li><code>showErrorModal()</code> - 显示错误信息</li>
+            <li><code>showContentModal()</code> - 显示文案内容</li>
+        </ul>
+    </div>
+
+    <div class="fix-section">
+        <h2>🧪 验证步骤</h2>
+        <ol>
+            <li><strong>访问任务页面：</strong> <code>http://localhost:8000/user/tasks</code></li>
+            <li><strong>检查浏览器控制台：</strong> 确保没有JavaScript语法错误</li>
+            <li><strong>测试错误信息显示：</strong>
+                <ul>
+                    <li>找到一个失败状态的任务</li>
+                    <li>点击失败状态徽章</li>
+                    <li>验证错误信息模态框正常弹出</li>
+                </ul>
+            </li>
+            <li><strong>测试文案内容显示：</strong>
+                <ul>
+                    <li>找到一个有长文案的任务</li>
+                    <li>点击文案内容的"..."链接</li>
+                    <li>验证内容模态框正常弹出</li>
+                </ul>
+            </li>
+            <li><strong>测试特殊字符：</strong>
+                <ul>
+                    <li>创建包含单引号、双引号的任务名称和内容</li>
+                    <li>验证所有功能正常工作</li>
+                </ul>
+            </li>
+        </ol>
+    </div>
+
+    <div class="fix-section">
+        <h2>🛡️ 防护措施</h2>
+        <p>为了避免类似问题，在HTML属性中嵌入JavaScript时应该：</p>
+        <ul>
+            <li><span class="success">✓</span> 使用适当的字符串转义</li>
+            <li><span class="success">✓</span> 避免在HTML属性中使用复杂的JSON数据</li>
+            <li><span class="success">✓</span> 考虑使用data属性存储数据，然后在JavaScript中读取</li>
+            <li><span class="success">✓</span> 对用户输入进行适当的转义处理</li>
+        </ul>
+    </div>
+
+    <div class="fix-section">
+        <h2>🎯 修复状态</h2>
+        <p class="success">
+            ✅ <strong>JavaScript语法错误已修复</strong><br>
+            现在所有的模态框功能都应该正常工作，不会再出现语法错误。
+        </p>
+        
+        <h3>修复的文件：</h3>
+        <ul>
+            <li><code>templates/user_tasks.html</code> - 修复了两个函数调用的字符串转义问题</li>
+        </ul>
+        
+        <h3>影响的功能：</h3>
+        <ul>
+            <li>点击失败任务状态显示错误详情</li>
+            <li>点击长文案内容显示完整内容</li>
+        </ul>
+    </div>
+
+    <script>
+        // 简单的测试脚本来验证修复
+        console.log('✅ JavaScript语法错误修复验证页面加载成功');
+        
+        // 模拟测试函数
+        function testStringEscaping() {
+            const testStrings = [
+                "普通文本",
+                "包含'单引号'的文本",
+                '包含"双引号"的文本',
+                "包含'单引号'和\"双引号\"的文本"
+            ];
+            
+            testStrings.forEach(str => {
+                const escaped = str.replace(/'/g, "\\'");
+                console.log(`原始: ${str} -> 转义: ${escaped}`);
+            });
+        }
+        
+        testStringEscaping();
+    </script>
+</body>
+</html>

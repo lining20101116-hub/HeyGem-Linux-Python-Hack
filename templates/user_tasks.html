@@ -836,7 +836,7 @@ function renderTasksTable() {
             <td>
                 ${task.content ?
                     (task.content.length > 30 ?
-                        `<span class="text-primary" style="cursor: pointer; text-decoration: underline;" onclick="showContentModal(${JSON.stringify(task.task_name)}, ${JSON.stringify(task.content || '')})">${task.content.substring(0, 30)}...</span>` :
+                        `<span class="text-primary" style="cursor: pointer; text-decoration: underline;" onclick="showContentModal('${task.task_name.replace(/'/g, "\\'")}', '${(task.content || '').replace(/'/g, "\\'")}')">${task.content.substring(0, 30)}...</span>` :
                         task.content
                     ) :
                     '-'
@@ -844,7 +844,7 @@ function renderTasksTable() {
             </td>
             <td>
                 <span class="badge ${getStatusBadgeClass(task.task_status)} status-badge ${task.task_status === 'failed' ? 'clickable-status' : ''}"
-                      ${task.task_status === 'failed' && task.error_reason ? `style="cursor: pointer;" onclick="showErrorModal(${JSON.stringify(task.task_name)}, ${JSON.stringify(task.error_reason)})"` : ''}>
+                      ${task.task_status === 'failed' && task.error_reason ? `style="cursor: pointer;" onclick="showErrorModal('${task.task_name.replace(/'/g, "\\'")}', '${task.error_reason.replace(/'/g, "\\'")}')"` : ''}>
                     ${getStatusText(task.task_status)}
                 </span>
             </td>
