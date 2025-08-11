@@ -484,6 +484,9 @@ def write_video(
         )
     finally:
         logger.info("Custom VideoWriter 后处理进程结束")
+        if video_write.isOpened():
+            video_write.release()
+            
 def drivered_video_pn(code, drivered_queue, drivered_path, audio_wenet_feature, batch_size, wh=0):
     try:
         logger.info(f'[{code}]任务视频驱动队列启动 batch_size:{batch_size}')
@@ -565,7 +568,7 @@ def drivered_video_pn(code, drivered_queue, drivered_path, audio_wenet_feature, 
                 logger.info('drivered_video >>>>>>>>>>>>>>>>>>>> 开始倒循环')
                 for frame_re_index in range(count_f, 0, -1):
                     logger.info(f'frame_re_index: {frame_re_index}')
-                    frame = cv2.imread(os.path.join(GlobalConfig.instance().temp_dir, f'{frame_re_index}.png'))
+                    frame = cv2.imread(os.path.join(GlobalConfig.instance().temp_dir,code,  f'{frame_re_index}.png'))
                     drivered_list.append(frame)
                     wenet_feature_list.append(audio_wenet_feature[current_idx])
                     current_idx += 1
@@ -593,10 +596,26 @@ def drivered_video_pn(code, drivered_queue, drivered_path, audio_wenet_feature, 
     except Full:
         logger.error(f'[{code}]任务视频驱动队列满，严重阻塞，下游队列异常')
         drivered_queue.put([False, f'任务视频驱动队列满，严重阻塞，下游队列异常', code])
+                    # 更新任务状态为音频生成中
+        from database import get_db_session, update_task_status
+        db = get_db_session()
+        try:
+            update_task_status(db, code, "failed",
+                                error_reason="任务视频驱动队列满，严重阻塞，下游队列异常")
+        finally:
+            db.close()
     except Exception as e:
         traceback.format_exc()
         logger.error(f'[{code}]任务视频驱动队列异常，异常信息:[{e.__str__()}]')
         drivered_queue.put([False, f'[{code}]任务视频驱动队列异常，异常信息:[{e.__str__()}]', code])
+                            # 更新任务状态为音频生成中
+        from database import get_db_session, update_task_status
+        db = get_db_session()
+        try:
+            update_task_status(db, code, "failed",
+                                error_reason=f'[{code}]任务视频驱动队列异常，异常信息:[{e.__str__()}]')
+        finally:
+            db.close()
 
 service.trans_dh_service.drivered_video_pn =drivered_video_pn
 service.trans_dh_service.write_video = write_video
