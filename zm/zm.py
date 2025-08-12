@@ -94,7 +94,7 @@ if __name__ == "__main__":
     duration = 134.661224
     
     # 输出文件路径（使用绝对路径）
-    output_path = "/path/to/your/subtitle.srt"  # 请替换为实际路径
+    output_path = "/mnt/public/HeyGem-Linux-Python-Hack/subtitle.srt"  # 请替换为实际路径
     
     # 调用函数生成字幕
     success = generate_subtitle(original_text, duration, output_path)

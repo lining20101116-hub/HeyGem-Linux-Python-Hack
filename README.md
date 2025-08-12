@@ -87,17 +87,63 @@ python run.py --audio_path example/audio.wav --video_path example/video.mp4
 python app.py
 # 请等待模型初始化完成后提交任务
 ```
+华为云镜像 mirrors.huaweicloud.com
 ### ssh 网络隧道
 ```
 ssh -p 12345 -fN -L 0.0.0.0:16753:localhost:9999 root@219.135.666.245
 
 ```
 
-## Contributing  
-欢迎贡献！
+1. 安装 ImageMagick (最关键的一步)
+您需要在您的 Linux 系统上安装 ImageMagick。根据您的发行版，使用以下命令之一：
+对于 Debian / Ubuntu / 其他基于 APT 的系统：
+code
+Bash
+sudo apt-get update
+sudo apt-get install imagemagick
+sudo apt-get install libcrypt-dev
+sudo apt-get install html2ps
 
-## License
-参考 heyGem.ai 的协议.
+对于 CentOS / RHEL / Fedora / 其他基于 YUM/DNF 的系统：
+code
+Bash
+sudo yum install ImageMagick
+sudo yum install libxcrypt-devel
+conda install -c conda-forge libxcrypt
+
+
+find /usr/include -name "crypt.h"
+/usr/include/crypt.h
+
+sudo ln -s /usr/include/crypt.h /mnt/public/miniconda3/envs/heygem/include/crypt.h
+
+sudo apt-get install wkhtmltopdf
+
+
+
+# 或者
+sudo dnf install ImageMagick
+2. 修改 ImageMagick 的安全策略 (非常重要！)
+安装后，默认的 ImageMagick 安全策略可能会阻止 MoviePy 工作，特别是渲染 HTML/SVG 格式的字幕。您需要编辑策略文件。
+a. 找到策略文件。通常位于 /etc/ImageMagick-6/policy.xml 或 /etc/ImageMagick/policy.xml。
+b. 使用文本编辑器打开它，例如 sudo nano /etc/ImageMagick-6/policy.xml。
+c. 找到下面这几行，并将 rights="none" 修改为 rights="read|write"。您需要修改和 HTTPS, MVG, TEXT 相关的策略。
+找到类似这样的行：
+code
+Xml
+<policy domain="coder" rights="none" pattern="HTTPS" />
+<policy domain="coder" rights="none" pattern="MVG" />
+<policy domain="coder" rights="none" pattern="TEXT" />
+<policy domain="path" rights="none" pattern="@*" />
+将它们修改为：
+code
+Xml
+<policy domain="coder" rights="read|write" pattern="HTTPS" />
+<policy domain="coder" rights="read|write" pattern="MVG" />
+<policy domain="coder" rights="read|write" pattern="TEXT" />
+<policy domain="path" rights="read|write" pattern="@*" />
+安全提示: 这样做会放宽 ImageMagick 的安全限制。请确保您处理的视频和文本内容是可信的。对于这个项目来说，这是安全且必要的操作。
+保存文件后，无需重启服务，MoviePy 就能正常调用它了。
 
 
 ## mysql启动
@@ -110,3 +156,8 @@ cd /mnt/public/index-tts-vllm && VLLM_USE_V1=0 /mnt/public/miniconda3/envs/index
 
 ## 启动下载服务
 uvicorn download_server:app --host 0.0.0.0 --port 8881 --workers 8
+
+
+
+
+pip install moviepy numpy pillow

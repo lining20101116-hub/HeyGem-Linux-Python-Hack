@@ -112,3 +112,5 @@ python-multipart
 jinja2 
 aiofiles
 openpyxl==3.1.2
+moviepy
+openai-whisper
