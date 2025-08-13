@@ -2,434 +2,369 @@ import os
 import random
 import numpy as np
 from moviepy.editor import *
-from moviepy.video.fx.all import resize
-from PIL import Image, ImageDraw, ImageFont
+from moviepy.config import change_settings
 import textwrap
 import re
-import imageio
+from y_utils.logger import logger
+
+# ======================
+# 【重要】ImageMagick 配置
+# ======================
+# 请取消下面这行的注释，并填入你的 ImageMagick `magick.exe` 的真实路径。
+# 示例:
+# change_settings({"IMAGEMAGICK_BINARY": r"C:\Program Files\ImageMagick-7.1.1-Q16-HDRI\magick.exe"})
 
 # ======================
 # 配置参数
 # ======================
-DIGITAL_VIDEO_PATH = "digital_video.mp4"  # 数字人视频路径
-MATERIAL_VIDEO_PATH = "material_video.mp4"  # 素材视频路径
-OUTPUT_PATH = "final_output.mp4"          # 输出视频路径
-SUBTITLE_FILE = "subtitles.srt"           # 字幕文件路径
-FONT_PATH = "font/ARIAL.TTF"              # 字体文件路径（已更新为Linux路径）
+DIGITAL_VIDEO_PATH = "digital_video.mp4"
+MATERIAL_VIDEO_PATH = "material_video.mp4"
+OUTPUT_PATH = "final_output_vertical.mp4"
+SUBTITLE_FILE = "subtitles.srt"
+FONT_PATH = "font/simhei.ttf"
 
 # 视频参数
+TARGET_RESOLUTION = (720, 1280)  # 目标分辨率为竖屏 720p
 TARGET_FPS = 25
 
 # 融合参数
-MATERIAL_PERCENT = random.uniform(0.3, 0.4)  # 素材视频占比30%-40%
-MIN_SEGMENT_DURATION = 3.0  # 最小片段时长(秒)
-MAX_SEGMENT_DURATION = 8.0  # 最大片段时长(秒)
+MATERIAL_PERCENT = random.uniform(0.3, 0.4)
+MIN_SEGMENT_DURATION = 5.0
+MAX_SEGMENT_DURATION = 12.0
 
 # 字幕参数
-HIGHLIGHT_PROB = random.uniform(0.2, 0.4)  # 高亮概率20%-40%
-COLOR_MAP = ["#FF0000", "#00FF00", "#FFFF00", "#00FFFF", "#FF00FF"]  # 高亮颜色
-FONT_SIZE = 40  # 基础字体大小
-HIGHLIGHT_FONT_SIZE = 50  # 高亮字体大小
+HIGHLIGHT_PROB = random.uniform(0.2, 0.4)
+HIGHLIGHT_COLORS = ["yellow", "lime", "#00FFFF", "#FF00FF", "orange"]
+FONT_SIZE = 38
+HIGHLIGHT_FONT_SIZE_INCREASE = 10
+FONT_COLOR = "white"
+STROKE_COLOR = "black"
+STROKE_WIDTH = 1.5
 
 # ======================
 # 工具函数
 # ======================
-def load_and_preprocess_video(path, target_size=None, target_fps=None, keep_aspect_ratio=False):
-    """加载并预处理视频"""
-    clip = VideoFileClip(path)
-    
-    # 调整帧率
-    if target_fps and clip.fps != target_fps:
-        clip = clip.set_fps(target_fps)
-    
-    # 调整分辨率 - 保持原始宽高比
-    if target_size and clip.size != target_size:
-        if keep_aspect_ratio:
-            # 计算保持宽高比的缩放比例
-            clip_ratio = clip.w / clip.h
-            target_ratio = target_size[0] / target_size[1]
-            
-            if clip_ratio > target_ratio:
-                # 视频更宽，以宽度为基准缩放
-                new_width = target_size[0]
-                new_height = int(new_width / clip_ratio)
-            else:
-                # 视频更高，以高度为基准缩放
-                new_height = target_size[1]
-                new_width = int(new_height * clip_ratio)
-            
-            # 缩放视频
-            clip = resize(clip, width=new_width, height=new_height)
-            
-            # 创建背景画布
-            background = ColorClip(target_size, color=(0, 0, 0), duration=clip.duration)
-            
-            # 将视频置于背景中央
-            clip = CompositeVideoClip([
-                background,
-                clip.set_position(('center', 'center'))
-            ])
-        else:
-            # 直接缩放至目标尺寸
-            clip = resize(clip, newsize=target_size)
-    
-    return clip
 
-def create_segments(audio_duration):
+def preprocess_digital_video(path, target_size, target_fps):
+    """预处理数字人视频为竖屏格式"""
+    try:
+        logger.info(f"预处理数字人视频: {path}")
+        clip = VideoFileClip(path)
+        logger.info(f"原始尺寸: {clip.size}, 时长: {clip.duration:.2f}s, FPS: {clip.fps}")
+
+        # 1. 统一帧率
+        if clip.fps != target_fps:
+            logger.info(f"调整帧率: {clip.fps} -> {target_fps}")
+            clip = clip.set_fps(target_fps)
+
+        # 2. 调整尺寸和裁剪
+        target_w, target_h = target_size
+        clip_w, clip_h = clip.size
+
+        # 计算裁剪比例
+        target_ratio = target_w / target_h
+        clip_ratio = clip_w / clip_h
+
+        if clip_ratio > target_ratio:
+            # 视频比目标更宽，裁剪左右
+            new_h = target_h
+            clip = clip.resize(height=new_h)
+            # 从中心裁剪宽度
+            clip = clip.fx(vfx.crop, x_center=clip.w/2, width=target_w)
+        else:
+            # 视频比目标更高，裁剪上下
+            new_w = target_w
+            clip = clip.resize(width=new_w)
+            clip = clip.fx(vfx.crop, y_center=clip.h/2, height=target_h)
+        
+        # 确保最终尺寸完全匹配
+        clip = clip.resize(width=target_w, height=target_h)
+
+        logger.info(f"预处理完成 -> 尺寸: {clip.size}, FPS: {clip.fps}")
+        return clip
+
+    except Exception as e:
+        logger.error(f"处理数字人视频失败: {e}", exc_info=True)
+        return None
+
+def preprocess_material_video(path, target_size, target_fps):
+    """预处理素材视频，保持横屏比例，添加黑边"""
+    try:
+        logger.info(f"预处理素材视频: {path}")
+        clip = VideoFileClip(path)
+        logger.info(f"原始尺寸: {clip.size}, 时长: {clip.duration:.2f}s, FPS: {clip.fps}")
+
+        # 1. 统一帧率
+        if clip.fps != target_fps:
+            logger.info(f"调整帧率: {clip.fps} -> {target_fps}")
+            clip = clip.set_fps(target_fps)
+
+        # 2. 保持横屏比例，添加黑边
+        target_w, target_h = target_size
+        
+        # 计算缩放后的高度（保持原始宽高比）
+        new_width = target_w
+        new_height = int(new_width / clip.aspect_ratio)
+        
+        # 如果缩放后的高度大于目标高度，则按高度缩放
+        if new_height > target_h:
+            new_height = target_h
+            new_width = int(new_height * clip.aspect_ratio)
+        
+        # 缩放视频
+        resized_clip = clip.resize(width=new_width, height=new_height)
+        
+        # 创建黑色背景
+        background = ColorClip(size=target_size, color=(0, 0, 0), duration=clip.duration)
+        
+        # 将视频居中放在背景上
+        x_pos = (target_w - new_width) // 2
+        y_pos = (target_h - new_height) // 2
+        
+        final_clip = CompositeVideoClip([
+            background,
+            resized_clip.set_position((x_pos, y_pos))
+        ])
+        
+        logger.info(f"素材视频处理完成 -> 原始尺寸: {clip.size}, 处理尺寸: {new_width}x{new_height}, 位置: ({x_pos}, {y_pos})")
+        return final_clip
+
+    except Exception as e:
+        logger.error(f"处理素材视频失败: {e}", exc_info=True)
+        return None
+
+def create_segments(total_duration):
     """创建视频片段分割方案"""
     segments = []
-    current_time = 0
-    material_time = 0
-    total_material_time = audio_duration * MATERIAL_PERCENT
+    current_time = 0.0
+    is_digital_turn = True
     
-    # 确保第一个片段来自数字人视频
-    seg_duration = random.uniform(MIN_SEGMENT_DURATION, min(MAX_SEGMENT_DURATION, audio_duration))
-    segments.append({
-        "start": current_time,
-        "end": current_time + seg_duration,
-        "type": "digital"
-    })
-    current_time += seg_duration
-    
-    # 继续处理剩余部分
-    while current_time < audio_duration:
-        # 随机生成片段时长
-        seg_duration = random.uniform(MIN_SEGMENT_DURATION, MAX_SEGMENT_DURATION)
-        seg_duration = min(seg_duration, audio_duration - current_time)
+    while current_time < total_duration:
+        remaining_time = total_duration - current_time
+        if remaining_time < MIN_SEGMENT_DURATION * 1.5 and len(segments) > 0:
+            segments[-1]['end'] = total_duration
+            current_time = total_duration
+            continue
+
+        duration = random.uniform(MIN_SEGMENT_DURATION, min(MAX_SEGMENT_DURATION, remaining_time))
+        end_time = current_time + duration
         
-        # 确定片段类型
-        if material_time < total_material_time:
-            use_material = random.choice([True, False])
-            if use_material:
-                material_time += seg_duration
-        else:
-            use_material = False
-        
+        if end_time >= total_duration:
+            end_time = total_duration
+
         segments.append({
             "start": current_time,
-            "end": current_time + seg_duration,
-            "type": "material" if use_material else "digital"
+            "end": end_time,
+            "type": "digital" if is_digital_turn else "material"
         })
-        current_time += seg_duration
+        is_digital_turn = not is_digital_turn
+        current_time = end_time
+
+    digital_duration = sum(s['end'] - s['start'] for s in segments if s['type'] == 'digital')
+    material_duration = total_duration - digital_duration
+    target_material_duration = total_duration * MATERIAL_PERCENT
     
+    while material_duration < target_material_duration:
+        digital_segments = [s for s in segments if s['type'] == 'digital']
+        if not digital_segments: break
+        longest_digital_seg = max(digital_segments, key=lambda s: s['end'] - s['start'])
+        longest_digital_seg['type'] = 'material'
+        material_duration += (longest_digital_seg['end'] - longest_digital_seg['start'])
+
+    while material_duration > target_material_duration:
+        material_segments = [s for s in segments if s['type'] == 'material']
+        if not material_segments: break
+        shortest_material_seg = min(material_segments, key=lambda s: s['end'] - s['start'])
+        shortest_material_seg['type'] = 'digital'
+        material_duration -= (shortest_material_seg['end'] - shortest_material_seg['start'])
+
+    logger.info(f"创建了 {len(segments)} 个视频片段。")
+    if total_duration > 0:
+        logger.info(f"目标素材占比: {MATERIAL_PERCENT*100:.1f}%, 实际素材占比: {material_duration/total_duration*100:.1f}%")
     return segments
 
 def parse_srt(filename):
     """解析SRT字幕文件"""
     subtitles = []
     try:
-        with open(filename, 'r', encoding='utf-8') as f:
+        logger.info(f"解析字幕文件: {filename}")
+        with open(filename, 'r', encoding='utf-8-sig') as f:
             content = f.read()
         
-        # 使用正则表达式解析SRT格式
-        pattern = r'(\d+)\s*\n(\d{2}:\d{2}:\d{2},\d{3})\s*-->\s*(\d{2}:\d{2}:\d{2},\d{3})\s*\n(.*?)\n\n'
+        pattern = r'(\d+)\s*\n(\d{2}:\d{2}:\d{2},\d{3})\s*-->\s*(\d{2}:\d{2}:\d{2},\d{3})\s*\n(.*?)(?=\n\n|\Z)'
         matches = re.findall(pattern, content, re.DOTALL)
         
         for match in matches:
-            index, start_str, end_str, text = match
+            _, start_str, end_str, text = match
             start = convert_time(start_str)
             end = convert_time(end_str)
             text = text.strip().replace('\n', ' ')
-            subtitles.append((start, end, text))
+            subtitles.append({'start': start, 'end': end, 'text': text})
+        
+        logger.info(f"找到 {len(subtitles)} 条字幕")
     except Exception as e:
-        print(f"解析字幕文件错误: {e}")
-    
+        logger.error(f"解析SRT文件失败: {e}", exc_info=True)
     return subtitles
 
 def convert_time(time_str):
     """转换时间格式 HH:MM:SS,mmm -> 秒"""
     parts = time_str.replace(',', ':').split(':')
-    h, m, s, ms = map(float, parts)
-    return h*3600 + m*60 + s + ms/1000.0
+    h, m, s, ms = map(int, parts)
+    return h * 3600 + m * 60 + s + ms / 1000.0
 
-def get_text_size(draw, text, font):
-    """获取文本尺寸（兼容新版Pillow）"""
-    try:
-        # 新版Pillow使用textbbox
-        bbox = draw.textbbox((0, 0), text, font=font)
-        return bbox[2] - bbox[0], bbox[3] - bbox[1]
-    except AttributeError:
-        # 旧版Pillow使用textsize
-        return draw.textsize(text, font=font)
-
-def get_word_size(draw, text, font):
-    """获取单词尺寸（兼容新版Pillow）"""
-    try:
-        # 新版Pillow使用textbbox
-        bbox = font.getbbox(text)
-        return bbox[2] - bbox[0], bbox[3] - bbox[1]
-    except AttributeError:
-        # 旧版Pillow使用getsize
-        return font.getsize(text)
-
-def create_subtitle_image(text, width, highlight=False):
-    """创建字幕图像（使用PIL避免ImageMagick问题）"""
-    # 加载字体 - 尝试使用支持中文的字体
-    try:
-        # 尝试加载中文字体
-        base_font = ImageFont.truetype("font/simhei.ttf", FONT_SIZE)
-        highlight_font = ImageFont.truetype("font/simhei.ttf", HIGHLIGHT_FONT_SIZE)
-        print("使用中文字体: simhei.ttf")
-    except:
-        try:
-            # 尝试其他中文字体
-            base_font = ImageFont.truetype("font/simsun.ttc", FONT_SIZE)
-            highlight_font = ImageFont.truetype("font/simsun.ttc", HIGHLIGHT_FONT_SIZE)
-            print("使用中文字体: simsun.ttc")
-        except:
-            try:
-                # 最后尝试原始字体
-                base_font = ImageFont.truetype(FONT_PATH, FONT_SIZE)
-                highlight_font = ImageFont.truetype(FONT_PATH, HIGHLIGHT_FONT_SIZE)
-                print(f"使用字体: {FONT_PATH}")
-            except IOError as e:
-                print(f"字体加载错误: {e}")
-                # 创建回退字体
-                base_font = ImageFont.load_default()
-                highlight_font = ImageFont.load_default()
-    
-    # 计算行高
-    line_height = int(HIGHLIGHT_FONT_SIZE * 1.5)
-    
-    # 文本换行 - 根据字体大小计算每行字符数
-    chars_per_line = max(1, width // (FONT_SIZE // 2))
-    wrapped_text = textwrap.wrap(text, width=chars_per_line)
-    
-    # 计算图像高度
-    image_height = line_height * len(wrapped_text) + 20
-    
-    # 创建透明背景图像
-    img = Image.new('RGBA', (width, image_height), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(img)
-    
-    # 绘制文本
-    y_position = 10
-    for line in wrapped_text:
-        # 如果是高亮模式，随机选择一些词高亮
-        if highlight and random.random() < HIGHLIGHT_PROB:
-            words = line.split()
-            if words:
-                # 随机高亮1-2个词
-                num_highlight = min(2, len(words))
-                highlight_indices = random.sample(range(len(words)), num_highlight)
-                
-                # 计算整行宽度用于居中
-                total_width = 0
-                for i, word in enumerate(words):
-                    if i in highlight_indices:
-                        font = highlight_font
-                    else:
-                        font = base_font
-                    word_width, _ = get_word_size(draw, word + " ", font)
-                    total_width += word_width
-                
-                # 起始位置（居中）
-                x_position = (width - total_width) // 2
-                
-                for i, word in enumerate(words):
-                    if i in highlight_indices:
-                        color = random.choice(COLOR_MAP)
-                        font = highlight_font
-                    else:
-                        color = "white"
-                        font = base_font
-                    
-                    # 绘制单词
-                    draw.text((x_position, y_position), word, fill=color, font=font)
-                    
-                    # 获取单词宽度并移动位置
-                    word_width, _ = get_word_size(draw, word + " ", font)
-                    x_position += word_width
-                
-                y_position += line_height
-        else:
-            # 非高亮模式，直接绘制整行
-            color = "white"
-            font = base_font
-            text_width, text_height = get_text_size(draw, line, font)
-            x_position = (width - text_width) // 2
-            draw.text((x_position, y_position), line, fill=color, font=font)
-            y_position += line_height
-    
-    return img
+def generate_styled_text(text):
+    """生成带样式的文本 - 简化版"""
+    # 整个字幕使用相同样式
+    return {
+        'text': text,
+        'fontsize': FONT_SIZE,
+        'color': FONT_COLOR
+    }
 
 # ======================
 # 主处理流程
 # ======================
 def main():
-    print("="*50)
-    print("开始视频融合处理")
-    
-    # 1. 加载数字人视频并获取其分辨率
-    print("加载数字人视频...")
-    try:
-        digital_clip = VideoFileClip(DIGITAL_VIDEO_PATH)
-        TARGET_RESOLUTION = digital_clip.size
-        print(f"目标分辨率: {TARGET_RESOLUTION} (以数字人视频为主)")
-    except Exception as e:
-        print(f"加载数字人视频失败: {e}")
-        return
-    
-    # 预处理数字人视频（保持原始尺寸）
-    try:
-        digital_clip = load_and_preprocess_video(
-            DIGITAL_VIDEO_PATH, 
-            target_size=TARGET_RESOLUTION, 
-            target_fps=TARGET_FPS
-        )
-    except Exception as e:
-        print(f"预处理数字人视频失败: {e}")
-        return
-    
-    # 2. 加载并调整素材视频到数字人视频的分辨率（保持宽高比）
-    print("加载并调整素材视频...")
-    try:
-        material_clip = load_and_preprocess_video(
-            MATERIAL_VIDEO_PATH, 
-            target_size=TARGET_RESOLUTION, 
-            target_fps=TARGET_FPS,
-            keep_aspect_ratio=True  # 保持原始宽高比
-        )
-    except Exception as e:
-        print(f"加载素材视频失败: {e}")
-        material_clip = None
-    
-    print(f"目标帧率: {TARGET_FPS}")
-    print(f"素材视频占比: {MATERIAL_PERCENT*100:.1f}%")
-    print(f"字幕高亮比例: {HIGHLIGHT_PROB*100:.1f}%")
-    print("="*50)
-    
-    # 3. 提取数字人音频
-    print("提取数字人音频...")
-    try:
-        audio = digital_clip.audio
-    except Exception as e:
-        print(f"提取音频失败: {e}")
-        return
-    
-    # 4. 创建片段分割方案（确保第一个片段来自数字人视频）
-    print("创建视频片段分割方案...")
-    segments = create_segments(audio.duration)
-    
-    # 输出片段信息
-    print(f"共生成 {len(segments)} 个视频片段")
-    print(f"第一个片段类型: {segments[0]['type']}, 时长: {segments[0]['end']-segments[0]['start']:.2f}秒")
-    
-    # 5. 创建融合视频
-    print("创建融合视频...")
-    clips = []
-    for seg in segments:
-        if seg["type"] == "digital":
-            clip = digital_clip.subclip(seg["start"], seg["end"])
-            clips.append(clip)
-        else:
-            # 如果素材视频加载失败，跳过所有素材片段
-            if material_clip is None:
-                print("素材视频不可用，使用数字人视频替代")
-                clip = digital_clip.subclip(seg["start"], seg["end"])
-                clips.append(clip)
-                continue
-            
-            # 非线性时间映射处理 (考虑素材视频1.2倍速)
-            material_start = seg["start"] * 1.2
-            material_end = seg["end"] * 1.2
-            
-            # 确保不超出素材视频长度
-            if material_end > material_clip.duration:
-                material_end = material_clip.duration
-                if material_start >= material_end:
-                    # 如果超出范围，使用数字人视频替代
-                    clip = digital_clip.subclip(seg["start"], seg["end"])
-                    print(f"警告: 素材视频超出范围，使用数字人视频替代 (位置: {seg['start']:.2f}-{seg['end']:.2f})")
-                    clips.append(clip)
-                    continue
-            
-            try:
-                clip = material_clip.subclip(material_start, material_end)
-                clips.append(clip)
-            except Exception as e:
-                print(f"创建素材片段失败: {e}, 使用数字人视频替代")
-                clip = digital_clip.subclip(seg["start"], seg["end"])
-                clips.append(clip)
-    
-    try:
-        final_video = concatenate_videoclips(clips)
-    except Exception as e:
-        print(f"视频拼接失败: {e}")
-        return
-    
-    # 6. 添加字幕（使用PIL避免ImageMagick问题）
-    print("添加特效字幕...")
+    logger.info("=" * 50)
+    logger.info("开始视频动态融合处理 (竖屏 720p)")
+
+    digital_clip_processed = None
+    material_clip_processed = None
+    final_video = None
+    clips_to_concatenate = []
     subtitle_clips = []
     
     try:
-        subtitles = parse_srt(SUBTITLE_FILE)
-        if not subtitles:
-            print("警告: 未找到有效字幕，将跳过字幕添加")
-        else:
-            # 计算字幕区域宽度
-            subtitle_width = int(TARGET_RESOLUTION[0] * 0.9)
-            
-            for start, end, text in subtitles:
-                # 确保字幕时间在视频范围内
-                if start > audio.duration:
-                    continue
-                if end > audio.duration:
-                    end = audio.duration
-                
-                # 随机决定是否高亮
-                highlight = random.random() < HIGHLIGHT_PROB
-                
-                # 创建字幕图像
-                try:
-                    subtitle_img = create_subtitle_image(text, subtitle_width, highlight)
-                    
-                    # 创建ImageClip
-                    img_clip = ImageClip(np.array(subtitle_img), ismask=False, transparent=True)
-                    img_clip = img_clip.set_duration(end - start)
-                    
-                    # 设置位置（垂直居中在底部）
-                    position = ('center', TARGET_RESOLUTION[1] - subtitle_img.height - 20)
-                    img_clip = img_clip.set_position(position)
-                    img_clip = img_clip.set_start(start)
-                    
-                    subtitle_clips.append(img_clip)
-                except Exception as e:
-                    print(f"创建字幕失败: {e}")
-    except Exception as e:
-        print(f"字幕处理失败: {e}")
-    
-    # 7. 组合最终视频
-    print("组合最终视频...")
-    try:
-        if subtitle_clips:
-            final_video = CompositeVideoClip([final_video] + subtitle_clips)
+        digital_clip_raw = VideoFileClip(DIGITAL_VIDEO_PATH)
+        audio = digital_clip_raw.audio
+        video_duration = digital_clip_raw.duration
         
-        final_video = final_video.set_audio(audio)
-    except Exception as e:
-        print(f"视频组合失败: {e}")
-        return
-    
-    # 8. 输出视频
-    print("输出最终视频...")
-    try:
+        # 预处理视频
+        digital_clip_processed = preprocess_digital_video(DIGITAL_VIDEO_PATH, TARGET_RESOLUTION, TARGET_FPS)
+        material_clip_processed = preprocess_material_video(MATERIAL_VIDEO_PATH, TARGET_RESOLUTION, TARGET_FPS)
+
+        if not digital_clip_processed:
+            raise ValueError("数字人视频预处理失败，程序终止。")
+
+        segments = create_segments(video_duration)
+        
+        logger.info("根据方案拼接视频片段...")
+        material_time_cursor = 0.0
+        for seg in segments:
+            start, end, seg_type = seg['start'], seg['end'], seg['type']
+            duration = end - start
+            if duration <= 0: continue
+
+            if seg_type == "digital":
+                clip = digital_clip_processed.subclip(start, end)
+                clips_to_concatenate.append(clip)
+            else:
+                if material_clip_processed:
+                    material_start = material_time_cursor
+                    material_end = material_start + duration
+                    
+                    # 处理素材视频循环
+                    if material_end > material_clip_processed.duration:
+                        # 计算需要循环的部分
+                        remaining = duration
+                        temp_clips = []
+                        
+                        while remaining > 0:
+                            segment_duration = min(remaining, material_clip_processed.duration - material_start)
+                            sub_material_clip = material_clip_processed.subclip(material_start, material_start + segment_duration)
+                            temp_clips.append(sub_material_clip)
+                            remaining -= segment_duration
+                            material_start = 0
+                        
+                        if len(temp_clips) > 1:
+                            clip = concatenate_videoclips(temp_clips)
+                        else:
+                            clip = temp_clips[0]
+                    else:
+                        clip = material_clip_processed.subclip(material_start, material_end)
+                        material_time_cursor = material_end
+                    
+                    clips_to_concatenate.append(clip)
+                else:
+                    logger.warning(f"素材视频不可用，使用数字人视频替代 {start:.2f}s-{end:.2f}s")
+                    clip = digital_clip_processed.subclip(start, end)
+                    clips_to_concatenate.append(clip)
+
+        if not clips_to_concatenate:
+            raise ValueError("未能生成任何视频片段，程序终止。")
+
+        logger.info(f"拼接 {len(clips_to_concatenate)} 个视频片段...")
+        base_video = concatenate_videoclips(clips_to_concatenate, method="compose")
+
+        logger.info("生成并添加特效字幕...")
+        subtitles = parse_srt(SUBTITLE_FILE)
+        if subtitles:
+            for sub_info in subtitles:
+                try:
+                    # 获取样式信息
+                    style_info = generate_styled_text(sub_info['text'])
+                    
+                    # 创建字幕剪辑
+                    txt_clip = TextClip(
+                        style_info['text'],
+                        font=FONT_PATH,
+                        fontsize=style_info['fontsize'],
+                        color=style_info['color'],
+                        stroke_color=STROKE_COLOR,
+                        stroke_width=STROKE_WIDTH,
+                        method='caption',
+                        size=(TARGET_RESOLUTION[0] * 0.9, None), 
+                        align='center'
+                    )
+                    
+                    # 设置字幕位置
+                    txt_clip = txt_clip.set_position(('center', 0.85), relative=True)
+                    txt_clip = txt_clip.set_start(sub_info['start']).set_duration(sub_info['end'] - sub_info['start'])
+                    subtitle_clips.append(txt_clip)
+                except Exception as e:
+                    logger.error(f"创建字幕 '{sub_info['text']}' 失败: {e}", exc_info=False)
+        
+        logger.info("组合视频轨道和字幕轨道...")
+        final_video = CompositeVideoClip([base_video] + subtitle_clips)
+        
+        if audio:
+            logger.info("设置最终音频...")
+            final_video = final_video.set_audio(audio.subclip(0, final_video.duration))
+
+        logger.info(f"开始写入最终文件: {OUTPUT_PATH}")
         final_video.write_videofile(
             OUTPUT_PATH,
             codec='libx264',
             audio_codec='aac',
             fps=TARGET_FPS,
-            threads=8,
-            preset='slow',
-            bitrate='8000k',
-            logger='bar'  # 显示进度条
+            threads=os.cpu_count(),
+            preset='fast',
+            bitrate='4000k',
+            logger='bar'
         )
+        logger.info(f"视频输出成功: {OUTPUT_PATH}")
+
     except Exception as e:
-        print(f"视频输出失败: {e}")
-        return
-    
-    print("="*50)
-    print(f"处理完成! 输出文件: {OUTPUT_PATH}")
-    print("="*50)
-#
+        logger.error(f"处理过程中发生严重错误: {e}", exc_info=True)
+    finally:
+        logger.info("清理所有视频剪辑资源...")
+        if 'digital_clip_raw' in locals() and digital_clip_raw: digital_clip_raw.close()
+        if digital_clip_processed: digital_clip_processed.close()
+        if material_clip_processed: material_clip_processed.close()
+        if 'base_video' in locals() and base_video: base_video.close()
+        if final_video: final_video.close()
+        for clip in clips_to_concatenate: clip.close()
+        for clip in subtitle_clips: clip.close()
+        logger.info("=" * 50)
+        logger.info("处理流程结束。")
+        logger.info("=" * 50)
+
+
 if __name__ == "__main__":
+    if not os.path.exists("font"):
+        os.makedirs("font")
+        logger.warning("创建了 'font' 文件夹，请将字体文件（如 simhei.ttf）放入其中。")
+    if not os.path.exists(FONT_PATH):
+         logger.error(f"字体文件未找到: {FONT_PATH}。字幕可能无法正常显示。")
+
     main()
