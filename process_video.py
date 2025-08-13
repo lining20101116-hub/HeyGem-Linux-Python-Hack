@@ -339,48 +339,66 @@ def main():
         logger.info(f"拼接 {len(clips_to_concatenate)} 个视频片段...")
         base_video = concatenate_videoclips(clips_to_concatenate, method="compose")
 
+        logger.info("生成并添加特效字幕...")
         subtitles = parse_srt(SUBTITLE_FILE)
-
         if subtitles:
             for sub_info in subtitles:
+                text = sub_info['text'].strip()
+                if not text:  # 跳过空字幕
+                    continue
+                    
                 try:
-                    # 获取分块样式信息
-                    styled_chunks = generate_styled_text(sub_info['text'])
-                    chunk_clips = []
-
-                    # 初始化当前 X 轴位置偏移
-                    current_x_offset = 0
-
-                    # 为每个样式块创建 TextClip
-                    for chunk in styled_chunks:
-                        # 创建单个文本块的 TextClip
-                        temp_clip = TextClip(
-                            chunk["text"],
+                    # 【关键修改】生成带高亮的字幕片段
+                    segments = generate_highlighted_segments(text)
+                    
+                    # 创建字幕行各片段
+                    segment_clips = []
+                    for seg in segments:
+                        clip = TextClip(
+                            seg['text'],
                             font=FONT_PATH,
-                            fontsize=chunk['fontsize'],
-                            color=chunk['color'],
+                            fontsize=seg['fontsize'],
+                            color=seg['color'],
                             stroke_color=STROKE_COLOR,
                             stroke_width=STROKE_WIDTH,
-                            method='caption'
+                            method='caption',
+                            size=(None, None),  # 不限制宽度
+                            align='center'
                         )
-
-                        # 设置每个单个文本块的开始时间和持续时间
-                        temp_clip = temp_clip.set_start(sub_info['start']).set_duration(sub_info['end'] - sub_info['start'])
-
-                        # 水平位置偏移累加来计算并设置每个块的准确位置
-                        temp_clip = temp_clip.set_position((current_x_offset, TARGET_RESOLUTION[1] * 0.85), relative=False)
-
-                        # 添加当前片段到集合中
-                        chunk_clips.append(temp_clip)
-
-                        # 累加水平偏移，准备放置下一个文本块
-                        current_x_offset += temp_clip.w
-
-                    # 将所有的文本块影片加入到字幕剪辑集合
-                    subtitle_clips.extend(chunk_clips)
+                        segment_clips.append(clip)
+                    
+                    # 计算字幕行布局
+                    total_width = sum(clip.w for clip in segment_clips)
+                    max_height = max(clip.h for clip in segment_clips)
+                    
+                    # 组合字幕行（水平排列+垂直居中）
+                    line_clips = []
+                    x_pos = 0
+                    for clip in segment_clips:
+                        y_pos = (max_height - clip.h) / 2  # 垂直居中
+                        line_clips.append(clip.set_position((x_pos, y_pos)))
+                        x_pos += clip.w
+                    
+                    # 创建字幕行clip
+                    line_clip = CompositeVideoClip(
+                        line_clips, 
+                        size=(total_width, max_height)
+                    )
+                    
+                    # 超宽处理（保持原宽度限制逻辑）
+                    if total_width > TARGET_RESOLUTION[0] * 0.9:
+                        scale = (TARGET_RESOLUTION[0] * 0.9) / total_width
+                        line_clip = line_clip.resize(scale)
+                    
+                    # 设置字幕位置和时序
+                    line_clip = line_clip.set_position(('center', 0.85), relative=True)
+                    line_clip = line_clip.set_start(sub_info['start']).set_duration(
+                        sub_info['end'] - sub_info['start']
+                    )
+                    subtitle_clips.append(line_clip)
                     
                 except Exception as e:
-                    logger.error(f"创建字幕 '{sub_info['text']}' 失败: {e}", exc_info=False)
+                    logger.error(f"创建字幕 '{text}' 失败: {e}", exc_info=False)
 
         logger.info("组合视频轨道和字幕轨道...")
         final_video = CompositeVideoClip([base_video] + subtitle_clips)
@@ -415,6 +433,78 @@ def main():
         logger.info("=" * 50)
         logger.info("处理流程结束。")
         logger.info("=" * 50)
+def generate_highlighted_segments(text):
+    """生成带部分突出样式的文本片段列表"""
+    # 短文本直接返回（避免后续处理错误）
+    if len(text) < 2:
+        return [{
+            'text': text,
+            'fontsize': FONT_SIZE,
+            'color': FONT_COLOR
+        }]
+    
+    # 随机决定是否突出（20%-40%概率）
+    if random.random() < HIGHLIGHT_PROB:
+        # 1. 随机选择1~2次突出
+        num_highlights = random.choice([1, 2])
+        highlight_flags = [False] * len(text)
+        
+        # 2. 随机选择突出位置和长度
+        for _ in range(num_highlights):
+            # 确定突出长度（2或4个字）
+            length = random.choice([2, 4]) if len(text) >= 4 else 2
+            # 随机选择起始位置
+            start = random.randint(0, len(text) - length)
+            # 标记突出区域
+            for i in range(start, start + length):
+                highlight_flags[i] = True
+
+        # 3. 拆分连续片段
+        segments = []
+        current_segment = ''
+        current_is_highlight = None
+        for i, char in enumerate(text):
+            is_highlight = highlight_flags[i]
+            if current_is_highlight is None:
+                current_is_highlight = is_highlight
+                current_segment = char
+            elif current_is_highlight == is_highlight:
+                current_segment += char
+            else:
+                segments.append({
+                    'text': current_segment,
+                    'is_highlight': current_is_highlight
+                })
+                current_segment = char
+                current_is_highlight = is_highlight
+        if current_segment:
+            segments.append({
+                'text': current_segment,
+                'is_highlight': current_is_highlight
+            })
+
+        # 4. 为每个片段设置样式
+        result = []
+        for seg in segments:
+            if seg['is_highlight']:
+                fontsize = FONT_SIZE + HIGHLIGHT_FONT_SIZE_INCREASE
+                color = random.choice(HIGHLIGHT_COLORS)
+            else:
+                fontsize = FONT_SIZE
+                color = FONT_COLOR
+            result.append({
+                'text': seg['text'],
+                'fontsize': fontsize,
+                'color': color
+            })
+        return result
+    else:
+        # 不突出则整行统一样式
+        return [{
+            'text': text,
+            'fontsize': FONT_SIZE,
+            'color': FONT_COLOR
+        }]
 
 if __name__ == "__main__":
     if not os.path.exists("font"):
