@@ -160,6 +160,12 @@ uvicorn download_server:app --host 0.0.0.0 --port 8881 --workers 8
 uvicorn material_management:upload_app  --host 0.0.0.0 --port 8882 --workers 8
 
 
+# TODO
+支持批量选择素材文件多线程上传 预览 
+
+批量选择数字人和素材制作混剪视频
+
+
 
 
 pip install moviepy numpy pillow

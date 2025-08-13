@@ -90,15 +90,20 @@
             <div class="modal-body">
                 <form id="uploadForm" enctype="multipart/form-data">
                     <div class="form-group">
-                        <label for="materialFile">选择视频文件</label>
+                        <label for="materialFile">选择视频文件（可多选）</label>
                         <div class="custom-file">
-                            <input type="file" class="custom-file-input" id="materialFile" name="file" accept=".mp4,.avi,.mov,.mkv,.webm">
+                            <input type="file" class="custom-file-input" id="materialFile" name="file" accept=".mp4,.avi,.mov,.mkv,.webm" multiple>
                             <label class="custom-file-label" for="materialFile">选择文件...</label>
                         </div>
                         <small class="form-text text-muted">支持的格式: MP4, AVI, MOV, MKV, WEBM</small>
                     </div>
-                    <div class="progress mt-3" style="display: none;">
-                        <div class="progress-bar progress-bar-striped progress-bar-animated" role="progressbar" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100" style="width: 0%"></div>
+                    <div id="uploadProgressContainer" class="mt-3">
+                        <!-- 上传进度将在这里动态添加 -->
+                    </div>
+                    <div class="upload-summary mt-2" style="display: none;">
+                        <div class="alert alert-info">
+                            <span id="uploadSummary">准备上传...</span>
+                        </div>
                     </div>
                 </form>
             </div>
@@ -401,17 +406,77 @@
                 return;
             }
 
-            const formData = new FormData();
-            formData.append('file', fileInput.files[0]);
-
-            // 显示进度条
-            const progressBar = $('.progress');
-            const progressBarInner = $('.progress-bar');
-            progressBar.show();
-            progressBarInner.width('0%');
-
             // 获取上传服务器基础URL
             let uploadBaseUrl = '{{ upload_base_prefix|default("http://localhost:8882") }}';
+            
+            // 清空进度容器
+            const progressContainer = $('#uploadProgressContainer');
+            progressContainer.empty();
+            
+            // 显示上传摘要
+            const uploadSummary = $('#uploadSummary');
+            uploadSummary.text(`准备上传 ${fileInput.files.length} 个文件...`);
+            $('.upload-summary').show();
+            
+            // 记录上传状态
+            let totalFiles = fileInput.files.length;
+            let successCount = 0;
+            let failedCount = 0;
+            
+            // 为每个文件创建进度条
+            for (let i = 0; i < fileInput.files.length; i++) {
+                const file = fileInput.files[i];
+                const fileId = `file-${i}`;
+                const progressHtml = `
+                    <div class="file-progress mb-2" id="${fileId}-container">
+                        <div class="d-flex justify-content-between">
+                            <small>${file.name} (${formatFileSize(file.size)})</small>
+                            <small class="status">等待上传...</small>
+                        </div>
+                        <div class="progress">
+                            <div id="${fileId}-progress" class="progress-bar progress-bar-striped progress-bar-animated" 
+                                role="progressbar" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100" style="width: 0%"></div>
+                        </div>
+                    </div>
+                `;
+                progressContainer.append(progressHtml);
+                
+                // 创建表单数据
+                const formData = new FormData();
+                formData.append('file', file);
+                
+                // 延迟每个请求，避免同时发送太多请求
+                setTimeout(() => {
+                    uploadFile(formData, fileId, file.name, i, () => {
+                        // 所有文件上传完成后的回调
+                        if (successCount + failedCount === totalFiles) {
+                            uploadSummary.text(`上传完成: ${successCount} 成功, ${failedCount} 失败`);
+                            if (successCount > 0) {
+                                loadMaterials(); // 刷新素材列表
+                            }
+                            if (successCount === totalFiles) {
+                                // 全部成功，3秒后关闭模态框
+                                setTimeout(() => {
+                                    $('#uploadModal').modal('hide');
+                                    // 重置表单
+                                    $('#uploadForm')[0].reset();
+                                    $('.custom-file-label').text('选择文件...');
+                                    $('.upload-summary').hide();
+                                }, 3000);
+                            }
+                        }
+                    });
+                }, i * 500); // 每个文件延迟500毫秒
+            }
+        }
+        
+        // 上传单个文件
+        function uploadFile(formData, fileId, fileName, index, onComplete) {
+            const progressBar = $(`#${fileId}-progress`);
+            const statusText = $(`#${fileId}-container .status`);
+            const uploadBaseUrl = '{{ upload_base_prefix|default("http://localhost:8882") }}';
+            
+            statusText.text('上传中...');
             
             $.ajax({
                 url: `${uploadBaseUrl}/api/materials/upload`,
@@ -427,30 +492,32 @@
                     xhr.upload.addEventListener('progress', function(e) {
                         if (e.lengthComputable) {
                             const percent = Math.round((e.loaded / e.total) * 100);
-                            progressBarInner.width(percent + '%');
-                            progressBarInner.attr('aria-valuenow', percent);
+                            progressBar.width(percent + '%');
+                            progressBar.attr('aria-valuenow', percent);
+                            statusText.text(`${percent}%`);
                         }
                     }, false);
                     return xhr;
                 },
                 success: function(response) {
                     if (response.code === 200) {
-                        toastr.success('文件上传成功');
-                        $('#uploadModal').modal('hide');
-                        loadMaterials();
+                        successCount++;
+                        statusText.text('成功');
+                        progressBar.removeClass('progress-bar-animated').addClass('bg-success');
                     } else {
-                        toastr.error('上传失败: ' + response.msg);
+                        failedCount++;
+                        statusText.text('失败: ' + response.msg);
+                        progressBar.removeClass('progress-bar-animated').addClass('bg-danger');
                     }
                 },
                 error: function(xhr) {
-                    toastr.error('上传失败: ' + xhr.responseText);
+                    failedCount++;
+                    statusText.text('失败');
+                    progressBar.removeClass('progress-bar-animated').addClass('bg-danger');
+                    console.error('上传失败:', xhr.responseText);
                 },
                 complete: function() {
-                    // 隐藏进度条
-                    progressBar.hide();
-                    // 重置文件输入
-                    $('#uploadForm')[0].reset();
-                    $('.custom-file-label').text('选择文件...');
+                    onComplete();
                 }
             });
         }

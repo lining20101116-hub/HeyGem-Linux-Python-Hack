@@ -320,6 +320,7 @@ def register_material_routes(app: FastAPI):
                     "file_name": material.file_name,
                     "file_size": material.file_size,
                     "file_type": material.file_type,
+                    "file_path": material.file_path,
                     "material_uuid": material.material_uuid,
                     "created_time": material.created_time.isoformat(),
                     "updated_time": material.updated_time.isoformat(),
