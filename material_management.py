@@ -3,6 +3,7 @@ import sys
 import uuid
 import time
 import shutil
+import configparser
 from datetime import datetime
 from typing import List, Optional
 from fastapi import FastAPI, Depends, HTTPException, status, Request, UploadFile, File, Form
@@ -15,8 +16,8 @@ from sqlalchemy.dialects.mysql import CHAR
 
 # 导入项目模块
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from database import Base, get_db, get_db_session
-from auth import require_login, require_admin, check_user_permission, User
+from database import Base, Material, get_db, get_db_session
+from auth import require_login, require_admin, check_user_permission, User, SECRET_KEY, ALGORITHM
 
 try:
     from y_utils.logger import logger
@@ -24,21 +25,6 @@ except ImportError:
     from simple_logger import logger
 
 # 定义素材数据库模型
-class Material(Base):
-    __tablename__ = "materials"
-
-    id = Column(Integer, primary_key=True, index=True)
-    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
-    file_name = Column(String(255), nullable=False)
-    file_path = Column(String(500), nullable=False)
-    file_size = Column(Integer, nullable=False)  # 文件大小（字节）
-    file_type = Column(String(50), nullable=False)  # 文件类型（如 video/mp4）
-    material_uuid = Column(CHAR(36), unique=True, index=True, nullable=False, default=lambda: str(uuid.uuid4()))
-    created_time = Column(DateTime, default=datetime.now)
-    updated_time = Column(DateTime, default=datetime.now, onupdate=datetime.now)
-
-    # 关系
-    owner = relationship("User", backref="materials")
 
 # 请求和响应模型
 class MaterialResponse(BaseModel):
@@ -58,6 +44,26 @@ class MaterialListResponse(BaseModel):
 
 class MaterialDeleteRequest(BaseModel):
     material_uuids: List[str]
+
+# 加载配置文件
+def load_config():
+    """加载配置文件"""
+    config = configparser.ConfigParser()
+    config_path = os.path.join("config", "config.ini")
+
+    if os.path.exists(config_path):
+        config.read(config_path, encoding='utf-8')
+    else:
+        raise Exception(f"配置文件不存在: {config_path}")
+
+    return config
+
+# 获取上传服务器基础URL
+def get_upload_base_prefix():
+    config = load_config()
+    if config.has_section('SERVER') and config.has_option('SERVER', 'upload_base'):
+        return config.get('SERVER', 'upload_base')
+    return "http://localhost:8882"  # 默认值
 
 # 创建上传服务器应用
 upload_app = FastAPI(title="Material Upload Service")
@@ -267,6 +273,19 @@ async def upload_material(
 # 启动上传服务器
 def start_upload_server():
     import uvicorn
+    from fastapi.middleware.httpsredirect import HTTPSRedirectMiddleware
+    from starlette.middleware.sessions import SessionMiddleware
+    
+    # 添加session中间件，确保与management_api共享session
+    upload_app.add_middleware(
+        SessionMiddleware,
+        secret_key=SECRET_KEY,
+        session_cookie="access_token",
+        max_age=24*60*60,  # 24小时
+        same_site="lax"
+    )
+    
+    # 启动服务器
     uvicorn.run(upload_app, host="0.0.0.0", port=8882)
 
 # 以下是要添加到 management_api.py 的路由

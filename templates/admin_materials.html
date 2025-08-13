@@ -410,12 +410,18 @@
             progressBar.show();
             progressBarInner.width('0%');
 
+            // 获取上传服务器基础URL
+            let uploadBaseUrl = '{{ upload_base_prefix|default("http://localhost:8882") }}';
+            
             $.ajax({
-                url: 'http://localhost:8882/api/materials/upload',
+                url: `${uploadBaseUrl}/api/materials/upload`,
                 type: 'POST',
                 data: formData,
                 processData: false,
                 contentType: false,
+                xhrFields: {
+                    withCredentials: true  // 确保发送Cookie以共享session
+                },
                 xhr: function() {
                     const xhr = new window.XMLHttpRequest();
                     xhr.upload.addEventListener('progress', function(e) {

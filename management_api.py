@@ -90,6 +90,7 @@ def get_video_synthesis_config():
     """获取视频合成相关配置"""
     config = load_config()
     global download_url_prefix
+    global upload_base_prefix
 
     # 默认配置
     default_config = {
@@ -102,6 +103,7 @@ def get_video_synthesis_config():
             num_workers = config.getint('VIDEO_SYNTHESIS', 'num_workers', fallback=default_config['num_workers'])
             worker_timeout = config.getint('VIDEO_SYNTHESIS', 'worker_timeout', fallback=default_config['worker_timeout'])
             download_url_prefix= config.get('SERVER','download_base')
+            upload_base_prefix= config.get('SERVER','upload_base')
         else:
             num_workers = default_config['num_workers']
             worker_timeout = default_config['worker_timeout']
@@ -136,8 +138,7 @@ async def lifespan(app: FastAPI):
         os.makedirs("templates", exist_ok=True)
         os.makedirs("data", exist_ok=True)
 
-        # 确保素材表存在
-        Base.metadata.create_all(bind=engine, tables=[Material.__table__])
+        
 
         logger.info("Management system started successfully")
     except Exception as e:
@@ -1859,7 +1860,8 @@ async def admin_materials_page(request: Request, current_user: User = Depends(re
     return templates.TemplateResponse("admin_materials.html", {
         "request": request,
         "user": current_user,
-        "app_name": app_name
+        "app_name": app_name,
+        "upload_base_prefix": upload_base_prefix
     })
 
 
@@ -1913,7 +1915,8 @@ async def user_materials_page(request: Request, current_user: User = Depends(req
     return templates.TemplateResponse("user_materials.html", {
         "request": request,
         "user": current_user,
-        "app_name": app_name
+        "app_name": app_name,
+        "upload_base_prefix": upload_base_prefix
     })
 
 

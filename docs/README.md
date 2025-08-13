@@ -156,6 +156,8 @@ cd /mnt/public/index-tts-vllm && VLLM_USE_V1=0 /mnt/public/miniconda3/envs/index
 
 ## 启动下载服务
 uvicorn download_server:app --host 0.0.0.0 --port 8881 --workers 8
+## 启动上传服务
+uvicorn material_management:upload_app  --host 0.0.0.0 --port 8882 --workers 8
 
 
 

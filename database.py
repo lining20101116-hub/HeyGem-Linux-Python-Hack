@@ -8,6 +8,7 @@ from sqlalchemy.orm import sessionmaker, Session, relationship
 from sqlalchemy.dialects.mysql import CHAR
 import configparser
 from passlib.context import CryptContext
+
 try:
     from y_utils.logger import logger
 except ImportError:
@@ -118,7 +119,21 @@ class Model(Base):
     # Relationships
     owner = relationship("User", back_populates="models")
 
+class Material(Base):
+    __tablename__ = "materials"
 
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    file_name = Column(String(255), nullable=False)
+    file_path = Column(String(500), nullable=False)
+    file_size = Column(Integer, nullable=False)  # 文件大小（字节）
+    file_type = Column(String(50), nullable=False)  # 文件类型（如 video/mp4）
+    material_uuid = Column(CHAR(36), unique=True, index=True, nullable=False, default=lambda: str(uuid.uuid4()))
+    created_time = Column(DateTime, default=datetime.now)
+    updated_time = Column(DateTime, default=datetime.now, onupdate=datetime.now)
+
+    # 关系
+    owner = relationship("User", backref="materials")
 class VideoModel(Base):
     __tablename__ = "video_models"
 
@@ -253,6 +268,8 @@ def init_database():
     try:
         # Create all tables
         Base.metadata.create_all(bind=engine)
+        # 确保素材表存在
+        Base.metadata.create_all(bind=engine, tables=[Material.__table__])
         logger.info("Database tables created successfully")
 
         # Create indexes for better performance
