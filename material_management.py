@@ -122,7 +122,8 @@ def get_all_materials(
     order_desc: bool = True
 ) -> List[Material]:
     """获取所有素材列表（管理员用）"""
-    query = db.query(Material)
+    # 使用join加载用户信息，以便在结果中包含用户名
+    query = db.query(Material).join(Material.owner)
     
     # 添加搜索条件
     if search:
@@ -324,7 +325,7 @@ def register_material_routes(app: FastAPI):
                     "material_uuid": material.material_uuid,
                     "created_time": material.created_time.isoformat(),
                     "updated_time": material.updated_time.isoformat(),
-                    "owner": material.owner.nickname if current_user.is_admin() else None
+                    "owner": material.owner.nickname if hasattr(material, 'owner') and material.owner else None
                 }
                 for material in materials
             ],
