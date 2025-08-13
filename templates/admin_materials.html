@@ -171,6 +171,11 @@
         let sortBy = 'created_time';
         let sortOrder = 'desc';
         let selectedMaterials = [];
+        
+        // 上传状态全局变量
+        let successCount = 0;
+        let failedCount = 0;
+        let totalUploadFiles = 0;
 
         // 加载素材列表
         function loadMaterials() {
@@ -347,7 +352,7 @@
         // 预览素材
         function previewMaterial(material) {
             // 设置视频源
-            const videoUrl = `/data/${material.material_uuid}`;
+            const videoUrl = `{{ download_url_prefix|default("http://localhost:8881") }}/materials/${material.material_uuid}`;
             $('#previewVideo').attr('src', videoUrl);
             $('#previewModalLabel').text(`预览: ${material.file_name}`);
             $('#previewModal').modal('show');
@@ -413,15 +418,15 @@
             const progressContainer = $('#uploadProgressContainer');
             progressContainer.empty();
             
+            // 重置上传状态计数
+            successCount = 0;
+            failedCount = 0;
+            totalUploadFiles = fileInput.files.length;
+            
             // 显示上传摘要
             const uploadSummary = $('#uploadSummary');
-            uploadSummary.text(`准备上传 ${fileInput.files.length} 个文件...`);
+            uploadSummary.text(`准备上传 ${totalUploadFiles} 个文件...`);
             $('.upload-summary').show();
-            
-            // 记录上传状态
-            let totalFiles = fileInput.files.length;
-            let successCount = 0;
-            let failedCount = 0;
             
             // 为每个文件创建进度条
             for (let i = 0; i < fileInput.files.length; i++) {
@@ -449,12 +454,13 @@
                 setTimeout(() => {
                     uploadFile(formData, fileId, file.name, i, () => {
                         // 所有文件上传完成后的回调
-                        if (successCount + failedCount === totalFiles) {
+                        console.log(`文件上传完成: 成功=${successCount}, 失败=${failedCount}, 总数=${totalUploadFiles}`);
+                        if (successCount + failedCount === totalUploadFiles) {
                             uploadSummary.text(`上传完成: ${successCount} 成功, ${failedCount} 失败`);
                             if (successCount > 0) {
                                 loadMaterials(); // 刷新素材列表
                             }
-                            if (successCount === totalFiles) {
+                            if (successCount === totalUploadFiles) {
                                 // 全部成功，3秒后关闭模态框
                                 setTimeout(() => {
                                     $('#uploadModal').modal('hide');
@@ -502,16 +508,19 @@
                 success: function(response) {
                     if (response.code === 200) {
                         successCount++;
+                        console.log(`上传成功: ${fileName}, 当前成功数: ${successCount}`);
                         statusText.text('成功');
                         progressBar.removeClass('progress-bar-animated').addClass('bg-success');
                     } else {
                         failedCount++;
+                        console.log(`上传失败: ${fileName}, 当前失败数: ${failedCount}`);
                         statusText.text('失败: ' + response.msg);
                         progressBar.removeClass('progress-bar-animated').addClass('bg-danger');
                     }
                 },
                 error: function(xhr) {
                     failedCount++;
+                    console.log(`上传错误: ${fileName}, 当前失败数: ${failedCount}`);
                     statusText.text('失败');
                     progressBar.removeClass('progress-bar-animated').addClass('bg-danger');
                     console.error('上传失败:', xhr.responseText);

@@ -3,7 +3,7 @@ import sys
 from fastapi import FastAPI, Depends, HTTPException, status, Response
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
-from database import get_db_session, Model, Task, VideoModel
+from database import get_db_session, Model, Task, VideoModel, Material
 
 # 确保可以导入父目录中的模块
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -113,6 +113,40 @@ def download_video_model(model_uuid: str, db: Session = Depends(get_db_with_pool
         video_path,
         media_type="video/mp4",
         filename=f"{video_model.model_name}.mp4"
+    )
+
+@app.get("/materials/{material_uuid}")
+def preview_material(material_uuid: str, db: Session = Depends(get_db_with_pool)):
+    """素材预览接口"""
+    material = db.query(Material).filter(Material.material_uuid == material_uuid).first()
+    if not material:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="素材不存在"
+        )
+
+    if not os.path.exists(material.file_path):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="素材文件不存在"
+        )
+
+    # 根据文件类型设置适当的媒体类型
+    media_type = material.file_type
+    if not media_type or media_type == "application/octet-stream":
+        # 根据文件扩展名推断媒体类型
+        file_extension = os.path.splitext(material.file_name)[1].lower()
+        if file_extension in ['.mp4', '.avi', '.mov', '.mkv']:
+            media_type = 'video/mp4'
+        elif file_extension in ['.jpg', '.jpeg', '.png']:
+            media_type = f'image/{file_extension[1:]}'
+        else:
+            media_type = 'application/octet-stream'
+
+    return FileResponse(
+        path=material.file_path,
+        filename=material.file_name,
+        media_type=media_type
     )
 
 if __name__ == "__main__":
