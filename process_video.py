@@ -32,6 +32,13 @@ MATERIAL_PERCENT = random.uniform(0.3, 0.4)
 MIN_SEGMENT_DURATION = 5.0
 MAX_SEGMENT_DURATION = 12.0
 
+# 【新增】素材视频裁剪参数 (用于去除原始字幕)
+# 根据你的素材视频中字幕的位置和大小调整这些值。
+# 例如，0.15 表示从底部裁剪掉 15% 的高度。
+MATERIAL_CROP_TOP_PERCENT = 0.05  # 从顶部裁剪的百分比 (例如，去除台标)
+MATERIAL_CROP_BOTTOM_PERCENT = 0.15 # 从底部裁剪的百分比 (例如，去除字幕)
+
+
 # 字幕参数
 HIGHLIGHT_PROB = random.uniform(0.2, 0.4)
 HIGHLIGHT_COLORS = ["yellow", "lime", "#00FFFF", "#FF00FF", "orange"]
@@ -87,12 +94,23 @@ def preprocess_digital_video(path, target_size, target_fps):
         logger.error(f"处理数字人视频失败: {e}", exc_info=True)
         return None
 
+# 【修改】此函数增加了裁剪功能
 def preprocess_material_video(path, target_size, target_fps):
-    """预处理素材视频，保持横屏比例，添加黑边"""
+    """预处理素材视频，先裁剪去除原始字幕，然后保持横屏比例并添加黑边"""
     try:
         logger.info(f"预处理素材视频: {path}")
         clip = VideoFileClip(path)
         logger.info(f"原始尺寸: {clip.size}, 时长: {clip.duration:.2f}s, FPS: {clip.fps}")
+
+        # 【新增步骤】 裁剪视频以去除原始字幕或台标
+        original_h = clip.h
+        crop_y1 = int(original_h * MATERIAL_CROP_TOP_PERCENT)
+        crop_y2 = int(original_h * (1 - MATERIAL_CROP_BOTTOM_PERCENT))
+        
+        if crop_y1 > 0 or crop_y2 < original_h:
+            logger.info(f"裁剪素材视频: 原始高度 {original_h}px -> 裁剪后保留 Y 轴范围 ({crop_y1}px, {crop_y2}px)")
+            clip = clip.fx(vfx.crop, y1=crop_y1, y2=crop_y2)
+            logger.info(f"裁剪后尺寸: {clip.size}")
 
         # 1. 统一帧率
         if clip.fps != target_fps:
@@ -102,7 +120,7 @@ def preprocess_material_video(path, target_size, target_fps):
         # 2. 保持横屏比例，添加黑边
         target_w, target_h = target_size
         
-        # 计算缩放后的高度（保持原始宽高比）
+        # 计算缩放后的高度（保持裁剪后的宽高比）
         new_width = target_w
         new_height = int(new_width / clip.aspect_ratio)
         
@@ -115,6 +133,7 @@ def preprocess_material_video(path, target_size, target_fps):
         resized_clip = clip.resize(width=new_width, height=new_height)
         
         # 创建黑色背景
+        # 使用subclip确保背景时长与裁剪后的视频一致
         background = ColorClip(size=target_size, color=(0, 0, 0), duration=clip.duration)
         
         # 将视频居中放在背景上
@@ -122,11 +141,11 @@ def preprocess_material_video(path, target_size, target_fps):
         y_pos = (target_h - new_height) // 2
         
         final_clip = CompositeVideoClip([
-            background,
+            background.set_duration(resized_clip.duration), # 确保背景时长一致
             resized_clip.set_position((x_pos, y_pos))
         ])
         
-        logger.info(f"素材视频处理完成 -> 原始尺寸: {clip.size}, 处理尺寸: {new_width}x{new_height}, 位置: ({x_pos}, {y_pos})")
+        logger.info(f"素材视频处理完成 -> 放置尺寸: {new_width}x{new_height}, 位置: ({x_pos}, {y_pos})")
         return final_clip
 
     except Exception as e:
@@ -241,6 +260,7 @@ def main():
         
         # 预处理视频
         digital_clip_processed = preprocess_digital_video(DIGITAL_VIDEO_PATH, TARGET_RESOLUTION, TARGET_FPS)
+        # 素材视频在预处理时已经包含了裁剪逻辑
         material_clip_processed = preprocess_material_video(MATERIAL_VIDEO_PATH, TARGET_RESOLUTION, TARGET_FPS)
 
         if not digital_clip_processed:
@@ -269,17 +289,28 @@ def main():
                         remaining = duration
                         temp_clips = []
                         
+                        # 先用完当前剩余部分
+                        if material_clip_processed.duration > material_start:
+                             first_part_duration = material_clip_processed.duration - material_start
+                             sub_material_clip = material_clip_processed.subclip(material_start, material_clip_processed.duration)
+                             temp_clips.append(sub_material_clip)
+                             remaining -= first_part_duration
+                        
+                        # 从头开始循环填充剩余时间
                         while remaining > 0:
-                            segment_duration = min(remaining, material_clip_processed.duration - material_start)
-                            sub_material_clip = material_clip_processed.subclip(material_start, material_start + segment_duration)
+                            segment_duration = min(remaining, material_clip_processed.duration)
+                            sub_material_clip = material_clip_processed.subclip(0, segment_duration)
                             temp_clips.append(sub_material_clip)
                             remaining -= segment_duration
-                            material_start = 0
                         
                         if len(temp_clips) > 1:
                             clip = concatenate_videoclips(temp_clips)
-                        else:
+                        elif temp_clips:
                             clip = temp_clips[0]
+                        else: # 如果素材视频时长为0，则跳过
+                            continue 
+
+                        material_time_cursor = (material_time_cursor + duration) % material_clip_processed.duration
                     else:
                         clip = material_clip_processed.subclip(material_start, material_end)
                         material_time_cursor = material_end
@@ -301,10 +332,8 @@ def main():
         if subtitles:
             for sub_info in subtitles:
                 try:
-                    # 获取样式信息
                     style_info = generate_styled_text(sub_info['text'])
                     
-                    # 创建字幕剪辑
                     txt_clip = TextClip(
                         style_info['text'],
                         font=FONT_PATH,
@@ -317,7 +346,6 @@ def main():
                         align='center'
                     )
                     
-                    # 设置字幕位置
                     txt_clip = txt_clip.set_position(('center', 0.85), relative=True)
                     txt_clip = txt_clip.set_start(sub_info['start']).set_duration(sub_info['end'] - sub_info['start'])
                     subtitle_clips.append(txt_clip)
