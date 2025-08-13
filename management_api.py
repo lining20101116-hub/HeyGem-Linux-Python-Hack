@@ -5,6 +5,9 @@ import ffmpeg
 # 设置CUDA内存分配配置 - 必须在导入PyTorch之前设置
 os.environ['PYTORCH_CUDA_ALLOC_CONF'] = 'expandable_segments:True,garbage_collection_threshold:0.8,max_split_size_mb:100'
 
+# 确保数据目录存在
+os.makedirs("data", exist_ok=True)
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import uuid
 import time
@@ -32,7 +35,7 @@ import redis
 # Import our modules
 from database import (
     get_db, get_db_session, init_database, reset_processing_tasks,
-    User, Model, Task, VideoModel, SystemSetting,
+    User, Model, Task, VideoModel, SystemSetting, Base,
     get_user_by_username, create_user, update_user, get_models_by_user, get_all_models,
     get_models_count_by_user, get_all_models_count,
     create_model, get_tasks_by_user, get_all_tasks, get_tasks_count_by_user, get_all_tasks_count, create_task,
@@ -46,6 +49,7 @@ from auth import (
     login_user, get_current_user, get_current_admin_user, get_optional_current_user,
     require_login, require_admin, check_model_permission, check_task_permission
 )
+from material_management import Material, register_material_routes
 try:
     from y_utils.logger import logger
 except ImportError:
@@ -130,6 +134,10 @@ async def lifespan(app: FastAPI):
         os.makedirs("temp", exist_ok=True)
         os.makedirs("static", exist_ok=True)
         os.makedirs("templates", exist_ok=True)
+        os.makedirs("data", exist_ok=True)
+
+        # 确保素材表存在
+        Base.metadata.create_all(bind=engine, tables=[Material.__table__])
 
         logger.info("Management system started successfully")
     except Exception as e:
@@ -219,6 +227,9 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# 注册素材管理路由
+register_material_routes(app)
 
 # Mount static files and templates
 app.mount("/static", StaticFiles(directory="static"), name="static")
@@ -1841,6 +1852,16 @@ async def admin_dashboard(request: Request, current_user: User = Depends(require
         "app_name": app_name
     })
 
+@app.get("/admin/materials")
+async def admin_materials_page(request: Request, current_user: User = Depends(require_admin), db: Session = Depends(get_db_with_pool)):
+    """素材管理页面（管理员）"""
+    app_name = get_app_name(db)
+    return templates.TemplateResponse("admin_materials.html", {
+        "request": request,
+        "user": current_user,
+        "app_name": app_name
+    })
+
 
 @app.get("/admin/users")
 async def admin_users_page(request: Request, current_user: User = Depends(require_admin), db: Session = Depends(get_db_with_pool)):
@@ -1880,6 +1901,16 @@ async def user_dashboard(request: Request, current_user: User = Depends(require_
     """用户仪表板"""
     app_name = get_app_name(db)
     return templates.TemplateResponse("user_dashboard.html", {
+        "request": request,
+        "user": current_user,
+        "app_name": app_name
+    })
+
+@app.get("/user/materials")
+async def user_materials_page(request: Request, current_user: User = Depends(require_login), db: Session = Depends(get_db_with_pool)):
+    """素材管理页面（用户）"""
+    app_name = get_app_name(db)
+    return templates.TemplateResponse("user_materials.html", {
         "request": request,
         "user": current_user,
         "app_name": app_name

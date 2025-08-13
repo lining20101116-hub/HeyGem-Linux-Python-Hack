@@ -1,0 +1,523 @@
+{% extends "base.html" %}
+
+{% block title %}素材管理 - 管理员{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+    <div class="row">
+        <div class="col-12">
+            <div class="card">
+                <div class="card-header">
+                    <h3 class="card-title">素材管理</h3>
+                    <div class="card-tools">
+                        <button type="button" class="btn btn-primary btn-sm" id="uploadBtn">
+                            <i class="fas fa-upload"></i> 上传素材
+                        </button>
+                        <button type="button" class="btn btn-danger btn-sm" id="batchDeleteBtn" disabled>
+                            <i class="fas fa-trash"></i> 批量删除
+                        </button>
+                    </div>
+                </div>
+                <div class="card-body">
+                    <div class="row mb-3">
+                        <div class="col-md-6">
+                            <div class="input-group">
+                                <input type="text" class="form-control" placeholder="搜索素材名称..." id="searchInput">
+                                <div class="input-group-append">
+                                    <button class="btn btn-primary" type="button" id="searchBtn">
+                                        <i class="fas fa-search"></i> 搜索
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-md-6 text-right">
+                            <div class="btn-group">
+                                <button type="button" class="btn btn-default dropdown-toggle" data-toggle="dropdown" aria-expanded="false">
+                                    排序方式 <span class="caret"></span>
+                                </button>
+                                <ul class="dropdown-menu" role="menu">
+                                    <li><a href="#" class="dropdown-item sort-item" data-sort="created_time" data-order="desc">上传时间 (最新)</a></li>
+                                    <li><a href="#" class="dropdown-item sort-item" data-sort="created_time" data-order="asc">上传时间 (最早)</a></li>
+                                    <li><a href="#" class="dropdown-item sort-item" data-sort="file_name" data-order="asc">文件名 (A-Z)</a></li>
+                                    <li><a href="#" class="dropdown-item sort-item" data-sort="file_name" data-order="desc">文件名 (Z-A)</a></li>
+                                    <li><a href="#" class="dropdown-item sort-item" data-sort="file_size" data-order="desc">文件大小 (大-小)</a></li>
+                                    <li><a href="#" class="dropdown-item sort-item" data-sort="file_size" data-order="asc">文件大小 (小-大)</a></li>
+                                </ul>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="table table-bordered table-striped">
+                            <thead>
+                                <tr>
+                                    <th style="width: 40px;">
+                                        <input type="checkbox" id="selectAll">
+                                    </th>
+                                    <th>文件名</th>
+                                    <th>文件大小</th>
+                                    <th>文件类型</th>
+                                    <th>上传时间</th>
+                                    <th>上传用户</th>
+                                    <th style="width: 120px;">操作</th>
+                                </tr>
+                            </thead>
+                            <tbody id="materialsTableBody">
+                                <!-- 数据将通过JavaScript动态加载 -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+                <div class="card-footer clearfix">
+                    <ul class="pagination pagination-sm m-0 float-right" id="pagination">
+                        <!-- 分页将通过JavaScript动态加载 -->
+                    </ul>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 上传素材模态框 -->
+<div class="modal fade" id="uploadModal" tabindex="-1" role="dialog" aria-labelledby="uploadModalLabel" aria-hidden="true">
+    <div class="modal-dialog" role="document">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="uploadModalLabel">上传素材</h5>
+                <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+                    <span aria-hidden="true">&times;</span>
+                </button>
+            </div>
+            <div class="modal-body">
+                <form id="uploadForm" enctype="multipart/form-data">
+                    <div class="form-group">
+                        <label for="materialFile">选择视频文件</label>
+                        <div class="custom-file">
+                            <input type="file" class="custom-file-input" id="materialFile" name="file" accept=".mp4,.avi,.mov,.mkv,.webm">
+                            <label class="custom-file-label" for="materialFile">选择文件...</label>
+                        </div>
+                        <small class="form-text text-muted">支持的格式: MP4, AVI, MOV, MKV, WEBM</small>
+                    </div>
+                    <div class="progress mt-3" style="display: none;">
+                        <div class="progress-bar progress-bar-striped progress-bar-animated" role="progressbar" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100" style="width: 0%"></div>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-dismiss="modal">取消</button>
+                <button type="button" class="btn btn-primary" id="submitUpload">上传</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 删除确认模态框 -->
+<div class="modal fade" id="deleteModal" tabindex="-1" role="dialog" aria-labelledby="deleteModalLabel" aria-hidden="true">
+    <div class="modal-dialog" role="document">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="deleteModalLabel">确认删除</h5>
+                <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+                    <span aria-hidden="true">&times;</span>
+                </button>
+            </div>
+            <div class="modal-body">
+                确定要删除选中的素材吗？此操作不可恢复。
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-dismiss="modal">取消</button>
+                <button type="button" class="btn btn-danger" id="confirmDelete">删除</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 预览视频模态框 -->
+<div class="modal fade" id="previewModal" tabindex="-1" role="dialog" aria-labelledby="previewModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg" role="document">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="previewModalLabel">视频预览</h5>
+                <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+                    <span aria-hidden="true">&times;</span>
+                </button>
+            </div>
+            <div class="modal-body">
+                <video id="previewVideo" controls style="width: 100%;">
+                    您的浏览器不支持HTML5视频。
+                </video>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-dismiss="modal">关闭</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+    $(function () {
+        // 初始化变量
+        let currentPage = 0;
+        let pageSize = 10;
+        let totalItems = 0;
+        let searchKeyword = '';
+        let sortBy = 'created_time';
+        let sortOrder = 'desc';
+        let selectedMaterials = [];
+
+        // 加载素材列表
+        function loadMaterials() {
+            $.ajax({
+                url: '/api/materials',
+                type: 'GET',
+                data: {
+                    skip: currentPage * pageSize,
+                    limit: pageSize,
+                    search: searchKeyword,
+                    order_by: sortBy,
+                    order_desc: sortOrder === 'desc'
+                },
+                success: function (response) {
+                    if (response.code === 200) {
+                        renderMaterials(response.data);
+                        renderPagination(response.pagination);
+                        totalItems = response.pagination.total;
+                    } else {
+                        toastr.error('加载素材列表失败: ' + response.msg);
+                    }
+                },
+                error: function (xhr) {
+                    toastr.error('加载素材列表失败: ' + xhr.responseText);
+                }
+            });
+        }
+
+        // 渲染素材列表
+        function renderMaterials(materials) {
+            const tbody = $('#materialsTableBody');
+            tbody.empty();
+
+            if (materials.length === 0) {
+                tbody.append('<tr><td colspan="7" class="text-center">没有找到素材</td></tr>');
+                return;
+            }
+
+            materials.forEach(function (material) {
+                const row = $('<tr></tr>');
+                
+                // 复选框
+                row.append(`<td><input type="checkbox" class="material-checkbox" value="${material.material_uuid}"></td>`);
+                
+                // 文件名
+                row.append(`<td>${material.file_name}</td>`);
+                
+                // 文件大小
+                row.append(`<td>${formatFileSize(material.file_size)}</td>`);
+                
+                // 文件类型
+                row.append(`<td>${material.file_type}</td>`);
+                
+                // 上传时间
+                row.append(`<td>${formatDateTime(material.created_time)}</td>`);
+                
+                // 上传用户
+                row.append(`<td>${material.owner || '-'}</td>`);
+                
+                // 操作按钮
+                const actions = $('<td></td>');
+                
+                // 预览按钮
+                const previewBtn = $(`<button class="btn btn-info btn-sm mr-1" title="预览"><i class="fas fa-eye"></i></button>`);
+                previewBtn.click(function() {
+                    previewMaterial(material);
+                });
+                actions.append(previewBtn);
+                
+                // 删除按钮
+                const deleteBtn = $(`<button class="btn btn-danger btn-sm" title="删除"><i class="fas fa-trash"></i></button>`);
+                deleteBtn.click(function() {
+                    deleteMaterial(material.material_uuid);
+                });
+                actions.append(deleteBtn);
+                
+                row.append(actions);
+                tbody.append(row);
+            });
+
+            // 重新绑定复选框事件
+            bindCheckboxEvents();
+        }
+
+        // 渲染分页
+        function renderPagination(pagination) {
+            const paginationEl = $('#pagination');
+            paginationEl.empty();
+
+            const totalPages = Math.ceil(pagination.total / pagination.limit);
+            
+            // 上一页
+            const prevLi = $('<li class="page-item"></li>');
+            const prevLink = $('<a class="page-link" href="#">&laquo;</a>');
+            prevLink.click(function(e) {
+                e.preventDefault();
+                if (currentPage > 0) {
+                    currentPage--;
+                    loadMaterials();
+                }
+            });
+            if (currentPage === 0) {
+                prevLi.addClass('disabled');
+            }
+            prevLi.append(prevLink);
+            paginationEl.append(prevLi);
+
+            // 页码
+            const startPage = Math.max(0, currentPage - 2);
+            const endPage = Math.min(totalPages - 1, currentPage + 2);
+
+            for (let i = startPage; i <= endPage; i++) {
+                const pageLi = $('<li class="page-item"></li>');
+                if (i === currentPage) {
+                    pageLi.addClass('active');
+                }
+                const pageLink = $(`<a class="page-link" href="#">${i + 1}</a>`);
+                pageLink.click(function(e) {
+                    e.preventDefault();
+                    currentPage = i;
+                    loadMaterials();
+                });
+                pageLi.append(pageLink);
+                paginationEl.append(pageLi);
+            }
+
+            // 下一页
+            const nextLi = $('<li class="page-item"></li>');
+            const nextLink = $('<a class="page-link" href="#">&raquo;</a>');
+            nextLink.click(function(e) {
+                e.preventDefault();
+                if (currentPage < totalPages - 1) {
+                    currentPage++;
+                    loadMaterials();
+                }
+            });
+            if (currentPage >= totalPages - 1) {
+                nextLi.addClass('disabled');
+            }
+            nextLi.append(nextLink);
+            paginationEl.append(nextLi);
+        }
+
+        // 绑定复选框事件
+        function bindCheckboxEvents() {
+            // 全选/取消全选
+            $('#selectAll').change(function() {
+                const isChecked = $(this).prop('checked');
+                $('.material-checkbox').prop('checked', isChecked);
+                updateSelectedMaterials();
+            });
+
+            // 单个复选框
+            $('.material-checkbox').change(function() {
+                updateSelectedMaterials();
+                
+                // 检查是否所有复选框都被选中
+                const allChecked = $('.material-checkbox:checked').length === $('.material-checkbox').length;
+                $('#selectAll').prop('checked', allChecked);
+            });
+        }
+
+        // 更新选中的素材
+        function updateSelectedMaterials() {
+            selectedMaterials = [];
+            $('.material-checkbox:checked').each(function() {
+                selectedMaterials.push($(this).val());
+            });
+            
+            // 更新批量删除按钮状态
+            $('#batchDeleteBtn').prop('disabled', selectedMaterials.length === 0);
+        }
+
+        // 预览素材
+        function previewMaterial(material) {
+            // 设置视频源
+            const videoUrl = `/data/${material.material_uuid}`;
+            $('#previewVideo').attr('src', videoUrl);
+            $('#previewModalLabel').text(`预览: ${material.file_name}`);
+            $('#previewModal').modal('show');
+            
+            // 当模态框关闭时停止视频播放
+            $('#previewModal').on('hidden.bs.modal', function () {
+                $('#previewVideo').get(0).pause();
+                $('#previewVideo').attr('src', '');
+            });
+        }
+
+        // 删除单个素材
+        function deleteMaterial(materialUuid) {
+            selectedMaterials = [materialUuid];
+            $('#deleteModal').modal('show');
+        }
+
+        // 批量删除素材
+        function batchDeleteMaterials() {
+            if (selectedMaterials.length === 0) {
+                toastr.warning('请先选择要删除的素材');
+                return;
+            }
+            $('#deleteModal').modal('show');
+        }
+
+        // 确认删除
+        function confirmDeleteMaterials() {
+            $.ajax({
+                url: '/api/materials',
+                type: 'DELETE',
+                contentType: 'application/json',
+                data: JSON.stringify({
+                    material_uuids: selectedMaterials
+                }),
+                success: function (response) {
+                    if (response.code === 200) {
+                        toastr.success(response.msg);
+                        $('#deleteModal').modal('hide');
+                        loadMaterials();
+                    } else {
+                        toastr.error('删除失败: ' + response.msg);
+                    }
+                },
+                error: function (xhr) {
+                    toastr.error('删除失败: ' + xhr.responseText);
+                }
+            });
+        }
+
+        // 上传素材
+        function uploadMaterial() {
+            const fileInput = $('#materialFile')[0];
+            if (fileInput.files.length === 0) {
+                toastr.warning('请选择要上传的文件');
+                return;
+            }
+
+            const formData = new FormData();
+            formData.append('file', fileInput.files[0]);
+
+            // 显示进度条
+            const progressBar = $('.progress');
+            const progressBarInner = $('.progress-bar');
+            progressBar.show();
+            progressBarInner.width('0%');
+
+            $.ajax({
+                url: 'http://localhost:8882/api/materials/upload',
+                type: 'POST',
+                data: formData,
+                processData: false,
+                contentType: false,
+                xhr: function() {
+                    const xhr = new window.XMLHttpRequest();
+                    xhr.upload.addEventListener('progress', function(e) {
+                        if (e.lengthComputable) {
+                            const percent = Math.round((e.loaded / e.total) * 100);
+                            progressBarInner.width(percent + '%');
+                            progressBarInner.attr('aria-valuenow', percent);
+                        }
+                    }, false);
+                    return xhr;
+                },
+                success: function(response) {
+                    if (response.code === 200) {
+                        toastr.success('文件上传成功');
+                        $('#uploadModal').modal('hide');
+                        loadMaterials();
+                    } else {
+                        toastr.error('上传失败: ' + response.msg);
+                    }
+                },
+                error: function(xhr) {
+                    toastr.error('上传失败: ' + xhr.responseText);
+                },
+                complete: function() {
+                    // 隐藏进度条
+                    progressBar.hide();
+                    // 重置文件输入
+                    $('#uploadForm')[0].reset();
+                    $('.custom-file-label').text('选择文件...');
+                }
+            });
+        }
+
+        // 格式化文件大小
+        function formatFileSize(bytes) {
+            if (bytes === 0) return '0 Bytes';
+            const k = 1024;
+            const sizes = ['Bytes', 'KB', 'MB', 'GB', 'TB'];
+            const i = Math.floor(Math.log(bytes) / Math.log(k));
+            return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+        }
+
+        // 格式化日期时间
+        function formatDateTime(dateTimeStr) {
+            const date = new Date(dateTimeStr);
+            return date.toLocaleString('zh-CN', {
+                year: 'numeric',
+                month: '2-digit',
+                day: '2-digit',
+                hour: '2-digit',
+                minute: '2-digit',
+                second: '2-digit'
+            });
+        }
+
+        // 事件绑定
+        $('#uploadBtn').click(function() {
+            $('#uploadModal').modal('show');
+        });
+
+        $('#submitUpload').click(function() {
+            uploadMaterial();
+        });
+
+        $('#batchDeleteBtn').click(function() {
+            batchDeleteMaterials();
+        });
+
+        $('#confirmDelete').click(function() {
+            confirmDeleteMaterials();
+        });
+
+        $('#searchBtn').click(function() {
+            searchKeyword = $('#searchInput').val().trim();
+            currentPage = 0;
+            loadMaterials();
+        });
+
+        $('#searchInput').keypress(function(e) {
+            if (e.which === 13) {
+                searchKeyword = $(this).val().trim();
+                currentPage = 0;
+                loadMaterials();
+            }
+        });
+
+        $('.sort-item').click(function(e) {
+            e.preventDefault();
+            sortBy = $(this).data('sort');
+            sortOrder = $(this).data('order');
+            currentPage = 0;
+            loadMaterials();
+        });
+
+        // 文件选择时更新文件名显示
+        $('#materialFile').change(function() {
+            const fileName = $(this).val().split('\\').pop();
+            $(this).next('.custom-file-label').html(fileName || '选择文件...');
+        });
+
+        // 初始加载
+        loadMaterials();
+    });
+</script>
+{% endblock %}
