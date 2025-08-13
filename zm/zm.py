@@ -86,10 +86,7 @@ def generate_subtitle(original_text, duration, output_path, max_chars_per_line=1
             current_time += seg_duration
             segment_index += 1
 
-        # 确保输出目录存在
-        output_dir = os.path.dirname(output_path)
-        if not os.path.exists(output_dir):
-            os.makedirs(output_dir, exist_ok=True)
+
 
         # 写入SRT文件
         with open(output_path, "w", encoding="utf-8") as f:
