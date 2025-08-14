@@ -300,21 +300,40 @@ class VideoMerger:
                 'fontsize': self.font_size,
                 'color': self.font_color
             }]
-        
+
         # 随机决定是否突出
         if random.random() < self.highlight_prob:
             # 随机选择1~2次突出
             num_highlights = random.choice([1, 2])
-            highlight_flags = [False] * len(text)
-            
-            # 随机选择突出位置和长度
+            highlight_ranges = []
+
+            # 生成不重叠的高亮区域
             for _ in range(num_highlights):
-                # 确定突出长度
+                # 确定突出长度（严格限制为2或4个字符）
                 length = random.choice([2, 4]) if len(text) >= 4 else 2
-                # 随机选择起始位置
-                start = random.randint(0, len(text) - length)
-                # 标记突出区域
-                for i in range(start, start + length):
+
+                # 寻找可用的起始位置（避免与已有区域重叠）
+                available_positions = []
+                for start_pos in range(len(text) - length + 1):
+                    end_pos = start_pos + length
+                    # 检查是否与现有区域重叠
+                    overlap = False
+                    for existing_start, existing_end in highlight_ranges:
+                        if not (end_pos <= existing_start or start_pos >= existing_end):
+                            overlap = True
+                            break
+                    if not overlap:
+                        available_positions.append(start_pos)
+
+                # 如果有可用位置，随机选择一个
+                if available_positions:
+                    start = random.choice(available_positions)
+                    highlight_ranges.append((start, start + length))
+
+            # 创建高亮标记数组
+            highlight_flags = [False] * len(text)
+            for start, end in highlight_ranges:
+                for i in range(start, end):
                     highlight_flags[i] = True
 
             # 拆分连续片段
@@ -341,20 +360,38 @@ class VideoMerger:
                     'is_highlight': current_is_highlight
                 })
 
-            # 为每个片段设置样式
+            # 为每个片段设置样式，并确保高亮片段不超过4个字符
             result = []
             for seg in segments:
                 if seg['is_highlight']:
+                    # 额外检查：如果高亮片段超过4个字符，截断为4个字符
+                    text_segment = seg['text']
+                    if len(text_segment) > 4:
+                        text_segment = text_segment[:4]
+
                     fontsize = self.font_size + self.highlight_font_size_increase
                     color = random.choice(self.highlight_colors)
+                    result.append({
+                        'text': text_segment,
+                        'fontsize': fontsize,
+                        'color': color
+                    })
+
+                    # 如果原文本被截断，将剩余部分作为普通文本添加
+                    if len(seg['text']) > 4:
+                        result.append({
+                            'text': seg['text'][4:],
+                            'fontsize': self.font_size,
+                            'color': self.font_color
+                        })
                 else:
                     fontsize = self.font_size
                     color = self.font_color
-                result.append({
-                    'text': seg['text'],
-                    'fontsize': fontsize,
-                    'color': color
-                })
+                    result.append({
+                        'text': seg['text'],
+                        'fontsize': fontsize,
+                        'color': color
+                    })
             return result
         else:
             # 不突出则整行统一样式
