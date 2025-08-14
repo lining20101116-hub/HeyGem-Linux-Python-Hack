@@ -25,7 +25,6 @@ def generate_subtitle(original_text, duration, output_path, max_chars_per_line=1
 
         # 计算总字符数
         total_chars = len(clean_text)
-        time_per_char = duration / total_chars  # 平均每字符显示时间
 
         # 第一步：按中文标点符号拆分句子
         pattern = r'[，。：；！？——]'  # 中文常见断句标点
@@ -52,15 +51,52 @@ def generate_subtitle(original_text, duration, output_path, max_chars_per_line=1
             else:
                 final_segments.append(seg)
 
+        # 计算每个字幕段的时长分配
+        # 先计算基础时长分配（按字符数比例）
+        segment_chars = [len(seg) for seg in final_segments]
+        total_segment_chars = sum(segment_chars)
+
+        # 计算每个字幕段的基础时长
+        base_durations = []
+        for chars in segment_chars:
+            base_duration = (chars / total_segment_chars) * duration
+            base_durations.append(base_duration)
+
+        # 确保每个字幕段至少显示 min_segment_duration 秒
+        adjusted_durations = []
+        total_min_duration = 0
+
+        for base_dur in base_durations:
+            if base_dur < min_segment_duration:
+                adjusted_durations.append(min_segment_duration)
+                total_min_duration += min_segment_duration
+            else:
+                adjusted_durations.append(base_dur)
+                total_min_duration += base_dur
+
+        # 如果总时长超过视频时长，需要按比例缩放
+        if total_min_duration > duration:
+            scale_factor = duration / total_min_duration
+            adjusted_durations = [dur * scale_factor for dur in adjusted_durations]
+            print(f"⚠️  字幕总时长超过视频时长，已按比例缩放 (缩放因子: {scale_factor:.3f})")
+
+        # 确保字幕总时长等于视频时长
+        current_total = sum(adjusted_durations)
+        if abs(current_total - duration) > 0.1:  # 允许0.1秒的误差
+            # 按比例调整最后几个字幕段的时长
+            time_diff = duration - current_total
+            # 将时间差分配给最后几个字幕段
+            for i in range(min(3, len(adjusted_durations))):
+                idx = len(adjusted_durations) - 1 - i
+                adjusted_durations[idx] += time_diff / min(3, len(adjusted_durations))
+
         # 生成SRT字幕内容
         srt_content = []
         current_time = 0.0
         segment_index = 1
 
-        for segment in final_segments:
-            raw_duration = len(segment) * time_per_char
-            # 保证每条字幕至少显示 min_segment_duration 秒
-            seg_duration = max(raw_duration, min_segment_duration)
+        for i, segment in enumerate(final_segments):
+            seg_duration = adjusted_durations[i]
 
             # 开始时间
             start_h = int(current_time // 3600)
@@ -86,18 +122,18 @@ def generate_subtitle(original_text, duration, output_path, max_chars_per_line=1
             current_time += seg_duration
             segment_index += 1
 
-
-
         # 写入SRT文件
         with open(output_path, "w", encoding="utf-8") as f:
             f.write("\n".join(srt_content))
 
         # 输出统计信息
+        final_total_time = sum(adjusted_durations)
         print(f"✅ 字幕文件已生成: {output_path}")
         print(f"📊 总字符数: {total_chars} 字符")
         print(f"📌 原始句子数: {len(segments)} 段")
         print(f"🎬 最终字幕条数: {len(final_segments)} 条")
         print(f"⏱️  视频总时长: {duration:.3f} 秒")
+        print(f"⏱️  字幕总时长: {final_total_time:.3f} 秒")
         print(f"📏 单行最大字符数: {max_chars_per_line}")
         print(f"🛡️  最小字幕显示时间: {min_segment_duration} 秒")
 
