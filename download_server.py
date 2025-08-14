@@ -149,6 +149,10 @@ def preview_material(material_uuid: str, db: Session = Depends(get_db_with_pool)
         media_type=media_type
     )
 
+# 注册混剪下载API
+from mix_management import register_mix_download_api
+register_mix_download_api(app)
+
 if __name__ == "__main__":
     import uvicorn
     # 单独启动下载服务，端口可以自定义，例如8881

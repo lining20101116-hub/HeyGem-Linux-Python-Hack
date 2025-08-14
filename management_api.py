@@ -35,7 +35,7 @@ import redis
 # Import our modules
 from database import (
     get_db, get_db_session, init_database, reset_processing_tasks,
-    User, Model, Task, VideoModel, SystemSetting, Base,
+    User, Model, Task, VideoModel, SystemSetting, Base, Material, MixVideo,
     get_user_by_username, create_user, update_user, get_models_by_user, get_all_models,
     get_models_count_by_user, get_all_models_count,
     create_model, get_tasks_by_user, get_all_tasks, get_tasks_count_by_user, get_all_tasks_count, create_task,
@@ -1756,10 +1756,10 @@ async def reconfigure_video_synthesizer(
         logger.info(f"管理员 {current_user.username} 请求重新配置视频合成器，工作线程数: {num_workers}")
 
         # 重新配置视频合成器
-        set_video_synthesizer_workers(num_workers)
-        video_synthesizer = get_video_synthesizer()
+        # set_video_synthesizer_workers(num_workers)
+        # video_synthesizer = get_video_synthesizer()
 
-        logger.info(f"视频合成器重新配置成功，当前工作线程数: {len(video_synthesizer.workers)}")
+        logger.info(f"视频合成器重新配置跳过，工作线程数: {num_workers}")
 
         return {
             "code": 200,
@@ -1898,6 +1898,18 @@ async def admin_tasks_page(request: Request, current_user: User = Depends(requir
     })
 
 
+@app.get("/admin/mix_videos")
+async def admin_mix_videos_page(request: Request, current_user: User = Depends(require_admin), db: Session = Depends(get_db_with_pool)):
+    """混剪管理页面（管理员）"""
+    app_name = get_app_name(db)
+    return templates.TemplateResponse("admin_mix_videos.html", {
+        "request": request,
+        "user": current_user,
+        "app_name": app_name,
+        "download_url_prefix": download_url_prefix
+    })
+
+
 @app.get("/user/dashboard")
 async def user_dashboard(request: Request, current_user: User = Depends(require_login), db: Session = Depends(get_db_with_pool)):
     """用户仪表板"""
@@ -1950,6 +1962,18 @@ async def user_video_models_page(request: Request, current_user: User = Depends(
         "request": request,
         "user": current_user,
         "app_name": app_name
+    })
+
+
+@app.get("/user/mix_videos")
+async def user_mix_videos_page(request: Request, current_user: User = Depends(require_login), db: Session = Depends(get_db_with_pool)):
+    """用户混剪管理页面"""
+    app_name = get_app_name(db)
+    return templates.TemplateResponse("user_mix_videos.html", {
+        "request": request,
+        "user": current_user,
+        "app_name": app_name,
+        "download_url_prefix": download_url_prefix
     })
 
 
@@ -2851,18 +2875,12 @@ async def delete_system_setting_api(
     }
 
 
-# if __name__ == "__main__":
-#     import uvicorn
-#     uvicorn.run(app, host="0.0.0.0", port=8880)
+# 注册混剪管理API
+from mix_management import register_mix_apis
+register_mix_apis(app)
+
 # Application entry point
 if __name__ == "__main__":
     import uvicorn
     # Use single worker to avoid multiprocessing issues
     uvicorn.run(app, host="0.0.0.0", port=8880)
-    # uvicorn.run(
-    #     "management_api:app", 
-    #     host="0.0.0.0", 
-    #     port=8000, 
-    #     workers=2,
-    #     limit_concurrency=20,
-    # )

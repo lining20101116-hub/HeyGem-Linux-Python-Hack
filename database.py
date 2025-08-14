@@ -2,7 +2,7 @@ import os
 import uuid
 from datetime import datetime, timedelta
 from typing import Optional, List
-from sqlalchemy import create_engine, Column, Integer, String, DateTime, Text, Enum, ForeignKey, text
+from sqlalchemy import create_engine, Column, Integer, String, DateTime, Text, Enum, ForeignKey, text, func, desc
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker, Session, relationship
 from sqlalchemy.dialects.mysql import CHAR
@@ -155,6 +155,28 @@ class VideoModel(Base):
     owner = relationship("User", back_populates="video_models")
 
 
+class MixVideo(Base):
+    __tablename__ = "mix_videos"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    name = Column(String(200), nullable=False)  # 混剪名称
+    material_uuid = Column(CHAR(36), ForeignKey("materials.material_uuid"), nullable=False)  # 关联的素材UUID
+    task_uuid = Column(CHAR(36), ForeignKey("tasks.task_uuid"), nullable=False)  # 关联的任务UUID
+    mix_uuid = Column(CHAR(36), unique=True, index=True, nullable=False, default=lambda: str(uuid.uuid4()))  # 混剪UUID
+    status = Column(Enum('new', 'processing', 'completed', 'failed', name='mix_status_enum'),
+                   nullable=False, default='new')  # 状态：新建、合成中、完成、失败
+    output_file_path = Column(String(500), nullable=True)  # 成品文件路径
+    error_reason = Column(Text, nullable=True)  # 失败原因
+    created_time = Column(DateTime, default=datetime.now)
+    updated_time = Column(DateTime, default=datetime.now, onupdate=datetime.now)
+
+    # 关系
+    owner = relationship("User", backref="mix_videos")
+    material = relationship("Material", backref="mix_videos")
+    task = relationship("Task", backref="mix_videos")
+
+
 class SystemSetting(Base):
     __tablename__ = "system_settings"
 
@@ -268,8 +290,8 @@ def init_database():
     try:
         # Create all tables
         Base.metadata.create_all(bind=engine)
-        # 确保素材表存在
-        Base.metadata.create_all(bind=engine, tables=[Material.__table__])
+        # 确保素材表和混剪表存在
+        Base.metadata.create_all(bind=engine, tables=[Material.__table__, MixVideo.__table__])
         logger.info("Database tables created successfully")
 
         # Create indexes for better performance
@@ -293,6 +315,9 @@ def init_database():
                 logger.info("Default admin user created: admin/admin123")
             else:
                 logger.info("Admin user already exists")
+
+            # 重置所有进行中的混剪任务为失败状态
+            reset_processing_mix_videos(db)
         finally:
             db.close()
 
@@ -363,6 +388,141 @@ def get_completed_models_by_user(db: Session, user_id: int, limit: int = 50) -> 
         Model.user_id == user_id,
         Model.train_status == 'completed'
     ).order_by(Model.updated_time.desc()).limit(limit).all()
+
+
+def get_completed_tasks_by_user(db: Session, user_id: int) -> List[Task]:
+    """获取用户的已完成任务列表"""
+    return db.query(Task).filter(Task.user_id == user_id, Task.task_status == 'completed').all()
+
+
+# Material related functions
+def get_materials_by_user(
+    db: Session,
+    user_id: int,
+    skip: int = 0,
+    limit: int = 20,
+    search: str = None,
+    order_by: str = "created_time",
+    order_desc: bool = True
+) -> List[Material]:
+    """获取用户的素材列表"""
+    query = db.query(Material).filter(Material.user_id == user_id)
+
+    # 添加搜索条件
+    if search:
+        query = query.filter(Material.file_name.like(f"%{search}%"))
+
+    # 添加排序
+    if order_by == "created_time":
+        if order_desc:
+            query = query.order_by(desc(Material.created_time))
+        else:
+            query = query.order_by(Material.created_time)
+    elif order_by == "file_name":
+        if order_desc:
+            query = query.order_by(desc(Material.file_name))
+        else:
+            query = query.order_by(Material.file_name)
+    elif order_by == "file_size":
+        if order_desc:
+            query = query.order_by(desc(Material.file_size))
+        else:
+            query = query.order_by(Material.file_size)
+
+    return query.offset(skip).limit(limit).all()
+
+
+def get_all_materials(
+    db: Session,
+    skip: int = 0,
+    limit: int = 20,
+    search: str = None,
+    order_by: str = "created_time",
+    order_desc: bool = True
+) -> List[Material]:
+    """获取所有素材列表（管理员用）"""
+    # 使用join加载用户信息，以便在结果中包含用户名
+    query = db.query(Material).join(Material.owner)
+
+    # 添加搜索条件
+    if search:
+        query = query.filter(Material.file_name.like(f"%{search}%"))
+
+    # 添加排序
+    if order_by == "created_time":
+        if order_desc:
+            query = query.order_by(desc(Material.created_time))
+        else:
+            query = query.order_by(Material.created_time)
+    elif order_by == "file_name":
+        if order_desc:
+            query = query.order_by(desc(Material.file_name))
+        else:
+            query = query.order_by(Material.file_name)
+    elif order_by == "file_size":
+        if order_desc:
+            query = query.order_by(desc(Material.file_size))
+        else:
+            query = query.order_by(Material.file_size)
+
+    return query.offset(skip).limit(limit).all()
+
+
+def get_materials_count_by_user(db: Session, user_id: int, search: str = None) -> int:
+    """获取用户素材总数"""
+    query = db.query(func.count(Material.id)).filter(Material.user_id == user_id)
+    if search:
+        query = query.filter(Material.file_name.like(f"%{search}%"))
+    return query.scalar()
+
+
+def get_all_materials_count(db: Session, search: str = None) -> int:
+    """获取所有素材总数"""
+    query = db.query(func.count(Material.id))
+    if search:
+        query = query.filter(Material.file_name.like(f"%{search}%"))
+    return query.scalar()
+
+
+def create_material(
+    db: Session,
+    user_id: int,
+    file_name: str,
+    file_path: str,
+    file_size: int,
+    file_type: str
+) -> Material:
+    """创建素材记录"""
+    material = Material(
+        user_id=user_id,
+        file_name=file_name,
+        file_path=file_path,
+        file_size=file_size,
+        file_type=file_type
+    )
+    db.add(material)
+    db.commit()
+    db.refresh(material)
+    return material
+
+
+def delete_material(db: Session, material_uuid: str) -> bool:
+    """删除素材记录"""
+    material = db.query(Material).filter(Material.material_uuid == material_uuid).first()
+    if material:
+        # 删除文件
+        try:
+            if os.path.exists(material.file_path):
+                os.remove(material.file_path)
+                logger.info(f"Deleted material file: {material.file_path}")
+        except Exception as e:
+            logger.error(f"Error deleting material file {material.file_path}: {str(e)}")
+
+        # 删除数据库记录
+        db.delete(material)
+        db.commit()
+        return True
+    return False
 
 
 def get_all_completed_models(db: Session, limit: int = 100) -> List[Model]:
@@ -437,6 +597,89 @@ def create_task(db: Session, user_id: int, task_name: str, content: str = None,
 def get_video_models_by_user(db: Session, user_id: int, skip: int = 0, limit: int = 100) -> List[VideoModel]:
     """获取用户的视频形象列表"""
     return db.query(VideoModel).filter(VideoModel.user_id == user_id).order_by(VideoModel.created_time.desc()).offset(skip).limit(limit).all()
+
+
+# Mix Video related functions
+def get_mix_videos_by_user(db: Session, user_id: int, skip: int = 0, limit: int = 20) -> List[MixVideo]:
+    """获取用户的混剪列表"""
+    return db.query(MixVideo).filter(MixVideo.user_id == user_id).order_by(MixVideo.created_time.desc()).offset(skip).limit(limit).all()
+
+
+def get_all_mix_videos(db: Session, skip: int = 0, limit: int = 20) -> List[MixVideo]:
+    """获取所有混剪列表（管理员用）"""
+    return db.query(MixVideo).join(MixVideo.owner).order_by(MixVideo.created_time.desc()).offset(skip).limit(limit).all()
+
+
+def get_mix_videos_count_by_user(db: Session, user_id: int) -> int:
+    """获取用户的混剪总数"""
+    return db.query(MixVideo).filter(MixVideo.user_id == user_id).count()
+
+
+def get_all_mix_videos_count(db: Session) -> int:
+    """获取所有混剪总数"""
+    return db.query(MixVideo).count()
+
+
+def create_mix_video(db: Session, user_id: int, name: str, material_uuid: str, task_uuid: str) -> MixVideo:
+    """创建混剪记录"""
+    mix_video = MixVideo(
+        user_id=user_id,
+        name=name,
+        material_uuid=material_uuid,
+        task_uuid=task_uuid
+    )
+    db.add(mix_video)
+    db.commit()
+    db.refresh(mix_video)
+    return mix_video
+
+
+def get_mix_video_by_uuid(db: Session, mix_uuid: str) -> Optional[MixVideo]:
+    """根据UUID获取混剪记录"""
+    return db.query(MixVideo).filter(MixVideo.mix_uuid == mix_uuid).first()
+
+
+def update_mix_video_status(db: Session, mix_uuid: str, status: str, error_reason: str = None, output_file_path: str = None):
+    """更新混剪状态"""
+    mix_video = db.query(MixVideo).filter(MixVideo.mix_uuid == mix_uuid).first()
+    if mix_video:
+        mix_video.status = status
+        if error_reason is not None:
+            mix_video.error_reason = error_reason
+        if output_file_path is not None:
+            mix_video.output_file_path = output_file_path
+        mix_video.updated_time = datetime.now()
+        db.commit()
+        return True
+    return False
+
+
+def delete_mix_video(db: Session, mix_uuid: str) -> bool:
+    """删除混剪记录"""
+    mix_video = db.query(MixVideo).filter(MixVideo.mix_uuid == mix_uuid).first()
+    if mix_video:
+        # 删除成品文件
+        if mix_video.output_file_path and os.path.exists(mix_video.output_file_path):
+            try:
+                os.remove(mix_video.output_file_path)
+            except Exception as e:
+                logger.warning(f"删除混剪文件失败: {e}")
+
+        db.delete(mix_video)
+        db.commit()
+        return True
+    return False
+
+
+def reset_processing_mix_videos(db: Session):
+    """重置所有进行中的混剪任务为失败状态（系统重启时调用）"""
+    processing_mix_videos = db.query(MixVideo).filter(MixVideo.status == 'processing').all()
+    for mix_video in processing_mix_videos:
+        mix_video.status = 'failed'
+        mix_video.error_reason = '系统重启'
+        mix_video.updated_time = datetime.now()
+    db.commit()
+    logger.info(f"重置了 {len(processing_mix_videos)} 个进行中的混剪任务为失败状态")
 
 
 def get_all_video_models(db: Session, skip: int = 0, limit: int = 100) -> List[VideoModel]:
