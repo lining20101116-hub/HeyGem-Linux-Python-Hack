@@ -229,12 +229,16 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# Mount static files and templates first
+app.mount("/static", StaticFiles(directory="static"), name="static")
+templates = Jinja2Templates(directory="templates")
+
 # 注册素材管理路由
 register_material_routes(app)
 
-# Mount static files and templates
-app.mount("/static", StaticFiles(directory="static"), name="static")
-templates = Jinja2Templates(directory="templates")
+# 注册混剪管理API
+from mix_management import register_mix_apis
+register_mix_apis(app)
 
 
 def get_db_with_pool():
@@ -2874,10 +2878,6 @@ async def delete_system_setting_api(
         "msg": "设置删除成功"
     }
 
-
-# 注册混剪管理API
-from mix_management import register_mix_apis
-register_mix_apis(app)
 
 # Application entry point
 if __name__ == "__main__":
