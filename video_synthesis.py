@@ -26,6 +26,7 @@ from queue import Empty, Full
 from h_utils.custom import CustomError
 from y_utils.config import GlobalConfig
 from y_utils.logger import logger
+from pathlib import Path
 # Configure logging
 # logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
 # logger = logging.getLogger("video_synthesis")
@@ -65,7 +66,33 @@ def get_subtitle_color_style(work_id: str) -> str:
         logger.error(f"获取字幕颜色配置失败: {str(e)}")
         # 默认返回只有字体的配置
         return ""
+def normalize_video_path(path_str: str) -> str:
+    """
+    输入: 任意绝对或相对路径，如
+        D:\heygem-win-50-fix\heygem-win-50\videos\...\audio.mp3
+        或 data/heygem-win-50\videos\...\audio.mp3
+    输出: videos/uuid/audio.mp3 （统一使用 /）
+    """
+    # 转为 Path 对象，自动处理不同平台的路径分隔符
+    p = Path(path_str.strip('"')).resolve() if Path(path_str.strip('"')).is_absolute() else Path(path_str.strip('"'))
+    
+    # 转成正斜杠
+    forward_path = str(p).replace('\\', '/')
 
+    # 找到从 'videos' 开始的部分
+    parts = forward_path.split('/')
+    try:
+        # 找到 'videos' 的位置
+        idx = parts.index('videos')
+        return '/'.join(parts[idx:])
+    except ValueError:
+        # 如果没找到 'videos'，尝试模糊匹配
+        for i, part in enumerate(parts):
+            if part.lower().startswith('videos'):
+                return '/'.join(parts[i:])
+        # 都找不到，返回原路径处理结果（不推荐走到这里）
+        return forward_path
+    
 def generate_audio(content: str, task_id: str, task_dir: str, video_path: str) -> str:
     """
     使用 GPT-SoVITS API 生成音频
@@ -122,12 +149,12 @@ def generate_audio(content: str, task_id: str, task_dir: str, video_path: str) -
         # 确保使用绝对路径
         abs_ref_audio_path = os.path.abspath(ref_audio_path)
         logger.info(f"找到参考音频文件: {abs_ref_audio_path}")
-
+        result_path = normalize_video_path(ref_audio_path)
         # 调用 GPT-SoVITS API
-        url = "http://0.0.0.0:11996/tts_url"
+        url = "http://192.168.10.31:11996/tts_url"
         params = {
             "text": content,
-            "audio_paths": [ abs_ref_audio_path ]
+            "audio_paths": [ f"data/{result_path}" ]
         }
         logger.info(
             f"API 请求参数: {json.dumps(params, ensure_ascii=False, indent=2)}")
@@ -156,7 +183,7 @@ def generate_audio(content: str, task_id: str, task_dir: str, video_path: str) -
     except requests.exceptions.ConnectionError as e:
         error_msg = f"连接 GPT-SoVITS API 失败: {str(e)}"
         logger.error(error_msg)
-        logger.error("请确认 GPT-SoVITS 服务是否在运行于 http://0.0.0.0:11996/tts_url")
+        logger.error("请确认 GPT-SoVITS 服务是否在运行于 http://192.168.10.31:11996/tts_url")
         raise Exception(error_msg)
     except Exception as e:
         # 如果是我们主动抛出的异常（参考音频不存在），直接重新抛出

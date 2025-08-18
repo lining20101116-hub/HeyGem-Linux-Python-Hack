@@ -9,6 +9,7 @@ os.environ['PYTORCH_CUDA_ALLOC_CONF'] = 'expandable_segments:True,garbage_collec
 os.makedirs("data", exist_ok=True)
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from audio_sync_utils import sync_audio
 import uuid
 import time
 import shutil
@@ -228,18 +229,15 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
 # Mount static files and templates first
 app.mount("/static", StaticFiles(directory="static"), name="static")
 templates = Jinja2Templates(directory="templates")
 
 # 注册素材管理路由
 register_material_routes(app)
-
 # 注册混剪管理API
 from mix_management import register_mix_apis
 register_mix_apis(app)
-
 
 def get_db_with_pool():
     """获取数据库会话（使用线程池管理）"""
@@ -317,45 +315,15 @@ async def generate_audio_from_text(content: str, task_id: str, task_dir: str, mo
         logger.info(f"任务目录: {task_dir}")
         logger.info(f"模型ID: {model_id}")
 
-        # 获取模型的参考音频路径 - 与训练时保持一致的路径
-        audio_dir = os.path.join("audio", model_id)
-        ref_audio_path = None
-
-        # 查找已训练的音频文件（与 audio_train 方法保持一致）
-        if os.path.exists(audio_dir):
-            for file in os.listdir(audio_dir):
-                if file.startswith("audio."):
-                    ref_audio_path = os.path.join(audio_dir, file)
-                    break
-
-        # 如果参考音频不存在，抛出异常并更新任务状态
-        if not ref_audio_path or not os.path.exists(ref_audio_path):
-            error_msg = f"模型 {model_id} 的参考音频文件不存在，请先完成模型训练"
-            logger.error(error_msg)
-
-            # 更新任务状态为失败
-            from database import get_db, update_task_status
-            db = next(get_db())
-            try:
-                update_task_status(db, task_id, "failed",
-                                   error_reason=error_msg)
-                logger.info(f"已更新任务 {task_id} 状态为失败")
-            except Exception as db_error:
-                logger.error(f"更新任务状态失败: {str(db_error)}")
-            finally:
-                db.close()
-
-            raise Exception(error_msg)
-
-        # 确保使用绝对路径
-        abs_ref_audio_path = os.path.abspath(ref_audio_path)
-        logger.info(f"找到参考音频文件: {abs_ref_audio_path}")
+        # 使用远程服务器上的参考音频全路径
+        remote_audio_path = f"/mnt/d/index-tts-vllm/data/videos/{model_id}/audio.mp3"
+        logger.info(f"使用远程服务器音频文件全路径: {remote_audio_path}")
 
         # 调用 GPT-SoVITS API
-        url = "http://0.0.0.0:11996/tts_url"
+        url = "http://192.168.10.31:11996/tts_url"
         params = {
             "text": content,
-            "audio_paths": [ abs_ref_audio_path ]
+            "audio_paths": [remote_audio_path]
         }
         logger.info(
             f"API 请求参数: {json.dumps(params, ensure_ascii=False, indent=2)}")
@@ -384,13 +352,9 @@ async def generate_audio_from_text(content: str, task_id: str, task_dir: str, mo
     except requests.exceptions.ConnectionError as e:
         error_msg = f"连接 GPT-SoVITS API 失败: {str(e)}"
         logger.error(error_msg)
-        logger.error("请确认 GPT-SoVITS 服务是否在运行于 http://0.0.0.0:11996/tts_url")
+        logger.error("请确认 GPT-SoVITS 服务是否在运行于 http://192.168.10.31:11996/tts_url")
         raise Exception(error_msg)
     except Exception as e:
-        # 如果是我们主动抛出的异常（参考音频不存在），直接重新抛出
-        if "参考音频文件不存在" in str(e):
-            raise e
-
         error_msg = f"生成音频过程中发生错误: {str(e)}"
         logger.error(error_msg)
         logger.error(f"错误详情: {traceback.format_exc()}")
@@ -1483,6 +1447,18 @@ async def audio_train(
         # Clean up original file
         if os.path.exists(original_audio_path):
             os.remove(original_audio_path)
+            
+        # 同步音频到远程服务器
+        try:
+            logger.info(f"开始同步音频到远程服务器，模型ID: {model_uuid}")
+            success, message = sync_audio(final_audio_path, "audio", model_uuid)
+            if success:
+                logger.info(f"音频同步成功: {message}")
+            else:
+                logger.warning(f"音频同步失败: {message}")
+        except Exception as sync_error:
+            logger.error(f"音频同步过程中发生错误: {str(sync_error)}")
+            # 同步失败不影响主流程
 
     except Exception as e:
         logger.error(f"Error processing audio file: {str(e)}")
@@ -2227,6 +2203,18 @@ async def video_train_api(
         try:
             audio_path = extract_audio_from_video(final_video_path, video_dir, max_duration=10.0)
             logger.info(f"音频已提取并保存为: {audio_path}")
+            
+            # 同步音频到远程服务器
+            try:
+                logger.info(f"开始同步音频到远程服务器，视频模型ID: {model_uuid}")
+                success, message = sync_audio(audio_path, "videos", model_uuid)
+                if success:
+                    logger.info(f"音频同步成功: {message}")
+                else:
+                    logger.warning(f"音频同步失败: {message}")
+            except Exception as sync_error:
+                logger.error(f"音频同步过程中发生错误: {str(sync_error)}")
+                # 同步失败不影响主流程
         except Exception as e:
             logger.error(f"提取音频失败: {str(e)}")
             # 音频提取失败不影响整个流程，继续执行
