@@ -1,101 +1,132 @@
 import os
 import re
-from flask import Flask, request, send_file
-import posixpath
+import asyncio
+from pathlib import Path
+from fastapi import FastAPI, HTTPException, Request, Depends
+from fastapi.responses import StreamingResponse, Response
+from starlette.background import BackgroundTask
+from fastapi.middleware.cors import CORSMiddleware
 
-app = Flask(__name__)
+app = FastAPI(title="大文件下载服务", version="1.0")
 
 # 基础存储路径
-BASE_STORAGE_PATH = "/mnt/d/index-tts-vllm/data"
-os.makedirs(BASE_STORAGE_PATH, exist_ok=True)
+#BASE_STORAGE_PATH = "/mnt/d/index-tts-vllm/data"
 
+BASE_STORAGE_PATH = Path("/mnt/d/WSL")
+BASE_STORAGE_PATH.mkdir(exist_ok=True)
 
-def validate_filepath(filepath):
-    """验证并清理文件路径，防止路径穿越攻击，同时支持中文和特殊字符"""
-    # 标准化路径
-    normalized = posixpath.normpath(filepath)
+# 允许跨域（可选）
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["GET", "POST"],
+    allow_headers=["*"],
+)
 
-    # 防止路径穿越攻击
-    if normalized.startswith('..') or normalized == '.':
+# 路径安全校验
+def validate_filepath(filepath: str):
+    # 防止路径穿越
+    if filepath.startswith("..") or filepath.startswith("/"):
         return None
-
-    # 允许中文和常见特殊字符，但禁止危险字符
-    # 禁止的字符: \ : * ? " < > | 和 ASCII控制字符(0-31)
+    normalized = os.path.normpath(filepath).lstrip("/")
     if re.search(r'[\\:*?"<>|\x00-\x1F]', normalized):
         return None
-
     return normalized
 
-
-def get_full_path(relative_path):
-    """获取安全的完整文件路径"""
-    safe_path = validate_filepath(relative_path)
+def get_full_path(filepath: str):
+    safe_path = validate_filepath(filepath)
     if not safe_path:
         return None
-
-    # 构建完整路径
-    full_path = os.path.join(BASE_STORAGE_PATH, safe_path)
-
-    # 确保路径在基础目录内
-    if not os.path.abspath(full_path).startswith(os.path.abspath(BASE_STORAGE_PATH)):
+    full_path = (BASE_STORAGE_PATH / safe_path).resolve()
+    # 确保在 BASE_STORAGE_PATH 内
+    if not str(full_path).startswith(str(BASE_STORAGE_PATH.resolve())):
         return None
-
     return full_path
 
 
-@app.route('/upload/<path:filepath>', methods=['POST'])
-def upload_file(filepath):
-    """文件上传接口"""
-    print(f"上传路径：{filepath}")
-    if 'file' not in request.files:
-        return {"status": "error", "message": "No file part"}, 400
-
-    file = request.files['file']
-    if file.filename == '':
-        return {"status": "error", "message": "No selected file"}, 400
-
-    # 验证文件路径
+# ============= 文件下载接口 =============
+@app.get("/download/{filepath:path}")
+async def download_file(filepath: str, request: Request):
     full_path = get_full_path(filepath)
     if not full_path:
-        return {"status": "error", "message": "Invalid file path"}, 400
+        raise HTTPException(status_code=400, detail="Invalid file path")
+    if not full_path.exists():
+        raise HTTPException(status_code=404, detail="File not found")
+    if not full_path.is_file():
+        raise HTTPException(status_code=400, detail="Not a file")
 
-    # 创建目录
-    os.makedirs(os.path.dirname(full_path), exist_ok=True)
+    file_size = full_path.stat().st_size
 
-    try:
-        # 直接保存文件
-        file.save(full_path)
-        return {"status": "success", "message": "File uploaded successfully", "path": filepath}, 200
-    except Exception as e:
-        return {"status": "error", "message": str(e)}, 500
+    # 支持断点续传：解析 Range 请求
+    range_header = request.headers.get("Range")
+    if range_header:
+        try:
+            start, end = range_header.strip().split("=")[1].split("-")
+            start = int(start)
+            end = int(end) if end else file_size - 1
+        except:
+            return Response(status_code=416, headers={"Content-Range": f"bytes */{file_size}"})
+    else:
+        start = 0
+        end = file_size - 1
 
+    # 验证范围
+    if start >= file_size or start < 0 or end >= file_size:
+        return Response(status_code=416, headers={"Content-Range": f"bytes */{file_size}"})
 
-@app.route('/download/<path:filepath>', methods=['GET'])
-def download_file(filepath):
-    """文件下载接口"""
-    print(f"下载路径：」{filepath}")
-    # 验证文件路径
-    full_path = get_full_path(filepath)
-    if not full_path:
-        return {"status": "error", "message": "Invalid file path"}, 400
+    length = end - start + 1
 
-    # 检查文件是否存在
-    if not os.path.exists(full_path):
-        return {"status": "error", "message": "File not found"}, 404
+    def chunk_reader(file_path: Path, start: int, length: int, chunk_size: int = 64 * 1024):
+        with open(file_path, "rb") as f:
+            f.seek(start)
+            bytes_sent = 0
+            while bytes_sent < length:
+                read_size = min(chunk_size, length - bytes_sent)
+                data = f.read(read_size)
+                if not data:
+                    break
+                yield data
+                bytes_sent += len(data)
 
-    if not os.path.isfile(full_path):
-        return {"status": "error", "message": "Path is not a file"}, 400
+    # 响应头
+    headers = {
+        "Content-Length": str(length),
+        "Content-Range": f"bytes {start}-{end}/{file_size}",
+        "Accept-Ranges": "bytes",
+        "Content-Type": "application/octet-stream",
+        "Content-Disposition": f'attachment; filename="{full_path.name}"',
+    }
 
-    # 发送文件
-    return send_file(
-        full_path,
-        as_attachment=True,
-        download_name=os.path.basename(full_path)
+    return StreamingResponse(
+        chunk_reader(full_path, start, length),
+        status_code=206 if range_header else 200,
+        headers=headers,
+        background=BackgroundTask(lambda: print(f"Download completed: {filepath}"))
     )
 
 
-if __name__ == '__main__':
-    app.run(host='0.0.0.0', port=5000, threaded=True)
+# ============= 文件上传接口（可选） =============
+from fastapi import UploadFile, File
 
+@app.post("/upload/{filepath:path}")
+async def upload_file(filepath: str, file: UploadFile = File(...)):
+    full_path = get_full_path(filepath)
+    if not full_path:
+        raise HTTPException(status_code=400, detail="Invalid file path")
 
-# python -m uvicorn file_server:app --host 0.0.0.0 --port 5000 --workers 8
+    # 创建目录
+    Path(full_path).parent.mkdir(parents=True, exist_ok=True)
+
+    # 流式写入，避免内存溢出
+    chunk_size = 64 * 1024
+    try:
+        with open(full_path, "wb") as f:
+            while content := await file.read(chunk_size):
+                f.write(content)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Write failed: {str(e)}")
+
+    return {"status": "success", "path": filepath, "size": full_path.stat().st_size}
+
+# pip install fastapi uvicorn python-multipart aiofiles
+# python -m uvicorn file_server:app --host 0.0.0.0 --port 5000 --workers 4 --timeout-keep-alive 300
