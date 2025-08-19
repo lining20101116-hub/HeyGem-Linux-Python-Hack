@@ -316,7 +316,7 @@ async def generate_audio_from_text(content: str, task_id: str, task_dir: str, mo
         logger.info(f"模型ID: {model_id}")
 
         # 使用远程服务器上的参考音频全路径
-        remote_audio_path = f"/mnt/d/index-tts-vllm/data/videos/{model_id}/audio.mp3"
+        remote_audio_path = f"/mnt/d/index-tts-vllm/data/audio/{model_id}/audio.mp3"
         logger.info(f"使用远程服务器音频文件全路径: {remote_audio_path}")
 
         # 调用 GPT-SoVITS API
