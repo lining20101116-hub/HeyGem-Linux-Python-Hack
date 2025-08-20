@@ -114,3 +114,5 @@ openpyxl==3.1.2
 moviepy==1.0.3
 ffmpeg-python
 imageio-ffmpeg
+pysubs2==1.7.3
+faster-whisper==1.2.0
