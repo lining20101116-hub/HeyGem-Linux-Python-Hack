@@ -492,32 +492,32 @@ def process_mix_video(mix_uuid: str):
 
         # 生成字幕文件
         subtitle_path = os.path.join("result", f"{task.task_uuid}.srt")
-        try:
-            # 获取音频时长
-            import subprocess
-            result = subprocess.run([
-                'ffprobe', '-v', 'quiet', '-show_entries', 'format=duration',
-                '-of', 'default=noprint_wrappers=1:nokey=1', digital_video_path
-            ], capture_output=True, text=True, check=True)
-            duration = float(result.stdout.strip())
+        # try:
+        #     # 获取音频时长
+        #     import subprocess
+        #     result = subprocess.run([
+        #         'ffprobe', '-v', 'quiet', '-show_entries', 'format=duration',
+        #         '-of', 'default=noprint_wrappers=1:nokey=1', digital_video_path
+        #     ], capture_output=True, text=True, check=True)
+        #     duration = float(result.stdout.strip())
 
-            # 生成字幕
-            success = generate_subtitle(
-                original_text=task.content,
-                duration=duration,
-                output_path=subtitle_path,
-                max_chars_per_line=15,
-                min_segment_duration=0.8
-            )
+        #     # 生成字幕
+        #     success = generate_subtitle(
+        #         original_text=task.content,
+        #         duration=duration,
+        #         output_path=subtitle_path,
+        #         max_chars_per_line=15,
+        #         min_segment_duration=0.8
+        #     )
 
-            if not success:
-                update_mix_video_status(db, mix_uuid, 'failed', "字幕生成失败")
-                return
+        #     if not success:
+        #         update_mix_video_status(db, mix_uuid, 'failed', "字幕生成失败")
+        #         return
 
-        except Exception as e:
-            logger.error(f"字幕生成失败: {str(e)}")
-            update_mix_video_status(db, mix_uuid, 'failed', f"字幕生成失败: {str(e)}")
-            return
+        # except Exception as e:
+        #     logger.error(f"字幕生成失败: {str(e)}")
+        #     update_mix_video_status(db, mix_uuid, 'failed', f"字幕生成失败: {str(e)}")
+        #     return
 
         # 合成视频
         output_video_path = os.path.join(output_dir, f"{material.file_name}")

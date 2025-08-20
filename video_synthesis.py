@@ -151,10 +151,12 @@ def generate_audio(content: str, task_id: str, task_dir: str, video_path: str) -
         logger.info(f"找到参考音频文件: {abs_ref_audio_path}")
         result_path = normalize_video_path(ref_audio_path)
         # 调用 GPT-SoVITS API
-        url = "http://192.168.10.31:11996/tts_url"
+        url = "http://localhost:11996/tts_url"
         params = {
             "text": content,
-            "audio_paths": [ f"data/{result_path}" ]
+            # "audio_paths": [ f"data/{result_path}" ]
+
+            "audio_paths": [ abs_ref_audio_path ]
         }
         logger.info(
             f"API 请求参数: {json.dumps(params, ensure_ascii=False, indent=2)}")
@@ -183,7 +185,7 @@ def generate_audio(content: str, task_id: str, task_dir: str, video_path: str) -
     except requests.exceptions.ConnectionError as e:
         error_msg = f"连接 GPT-SoVITS API 失败: {str(e)}"
         logger.error(error_msg)
-        logger.error("请确认 GPT-SoVITS 服务是否在运行于 http://192.168.10.31:11996/tts_url")
+        logger.error("请确认 GPT-SoVITS 服务是否在运行于 http://localhost:11996/tts_url")
         raise Exception(error_msg)
     except Exception as e:
         # 如果是我们主动抛出的异常（参考音频不存在），直接重新抛出
@@ -264,6 +266,19 @@ def write_video(
                     if type(state) == bool and state == False:
                         logger.error(
                             f"Custom VideoWriter [{work_id}]任务视频帧队列 -> 异常原因:[{reason}]")
+                        # 清空队列
+                        while not output_imgs_queue.empty():
+                            try:
+                                output_imgs_queue.get_nowait()
+                            except queue.Empty:
+                                break
+                        from database import get_db_session, update_task_status
+                        db = get_db_session()
+                        try:
+                            update_task_status(db, work_id, "failed",
+                                                error_reason="任务视频驱动队列满，严重阻塞，下游队列异常")
+                        finally:
+                            db.close()
                         raise CustomError(reason)
 
                     # Save frames as images
@@ -328,6 +343,19 @@ def write_video(
                                 work_id, reason
                             )
                         )
+                        # 清空队列
+                        while not output_imgs_queue.empty():
+                            try:
+                                output_imgs_queue.get_nowait()
+                            except queue.Empty:
+                                break
+                        from database import get_db_session, update_task_status
+                        db = get_db_session()
+                        try:
+                            update_task_status(db, work_id, "failed",
+                                                error_reason="任务视频驱动队列满，严重阻塞，下游队列异常")
+                        finally:
+                            db.close()
                         raise CustomError(reason)
 
                     # Add frames to buffer for batch processing
@@ -353,8 +381,14 @@ def write_video(
                 video_write.release()
 
         # 检查是否有字幕文件
-        subtitle_path = os.path.join(os.path.dirname(audio_path), "subtitle.srt")
-        has_subtitle = os.path.exists(subtitle_path)
+        # subtitle_path = os.path.join("result",f"{work_id}.srt", )
+
+        subtitle_path = os.path.abspath(os.path.join("result",f"{work_id}.srt") )
+        from database import get_db_session, Task
+        db = get_db_session()
+        task = db.query(Task).filter(Task.task_uuid == work_id).first()
+        has_subtitle = task and task.subtitle_option and task.subtitle_option != '无'
+        
 
         if has_subtitle:
             logger.info(f"Custom VideoWriter [{work_id}] 发现字幕文件: {subtitle_path}")
@@ -839,46 +873,51 @@ class VideoSynthesizerWorker:
                 loop.close()
 
             # 第二步：检查是否需要生成字幕
-            db = get_db_session()
+            # db = get_db_session()
+            # try:
+            #     from database import Task
+            #     task = db.query(Task).filter(Task.task_uuid == task_id).first()
+            #     if task and task.subtitle_option and task.subtitle_option != '无':
+                    # logger.info(f"Worker {self.worker_id} 开始生成字幕，选项: {task.subtitle_option}")
+
+            # 生成字幕文件
+            subtitle_path = os.path.join("result", f"{task_id}.srt")
+
+            # 使用指定的API接口生成字幕
             try:
-                from database import Task
-                task = db.query(Task).filter(Task.task_uuid == task_id).first()
-                if task and task.subtitle_option and task.subtitle_option != '无':
-                    logger.info(f"Worker {self.worker_id} 开始生成字幕，选项: {task.subtitle_option}")
-
-                    # 生成字幕文件
-                    subtitle_path = os.path.join(os.path.dirname(audio_path), "subtitle.srt")
-
-                    # 获取音频时长
-                    import subprocess
-                    try:
-                        result = subprocess.run([
-                            'ffprobe', '-v', 'quiet', '-show_entries', 'format=duration',
-                            '-of', 'default=noprint_wrappers=1:nokey=1', audio_path
-                        ], capture_output=True, text=True, check=True)
-                        duration = float(result.stdout.strip())
-
-                        # 调用字幕生成函数
-                        from zm.zm import generate_subtitle
-                        success = generate_subtitle(
-                            original_text=content,
-                            duration=duration,
-                            output_path=subtitle_path
-                        )
-
-                        if success:
-                            logger.info(f"Worker {self.worker_id} 字幕生成成功: {subtitle_path}")
-                        else:
-                            logger.warning(f"Worker {self.worker_id} 字幕生成失败")
-
-                    except Exception as e:
-                        logger.error(f"Worker {self.worker_id} 字幕生成过程出错: {str(e)}")
+                import requests
+                import json
+                
+                logger.info(f"Worker {self.worker_id} 开始调用字幕转录API: {audio_path} -> {subtitle_path}")
+                
+                # 调用指定的API接口
+                response = requests.post(
+                    "http://localhost:8883/transcribe/file",
+                    headers={"Content-Type": "application/json"},
+                    data=json.dumps({
+                        "audio_path": audio_path,
+                        "output_srt": subtitle_path
+                    })
+                )
+                
+                if response.status_code == 200:
+                    result = response.json()
+                    if result["status"] == "completed":
+                        logger.info(f"Worker {self.worker_id} 字幕生成成功: {result['output_path']}")
+                    else:
+                        logger.warning(f"Worker {self.worker_id} 字幕生成失败: {result['message']}")
+                else:
+                    logger.error(f"Worker {self.worker_id} 字幕API调用失败，状态码: {response.status_code}")
+                    logger.error(f"错误信息: {response.text}")
+                
+            except Exception as e:
+                logger.error(f"Worker {self.worker_id} 字幕生成过程出错: {str(e)}")
 
                 # 更新任务状态为视频合成中
-                update_task_status(db, task_id, "processing",
-                                 error_reason="正在合成视频...")
-            finally:
-                db.close()
+                # update_task_status(db, task_id, "processing",
+                                #  error_reason="正在合成视频...")
+            # finally:
+            #     db.close()
 
             # 第三步：进行视频合成
             logger.info(f"Worker {self.worker_id} 开始视频合成，音频文件: {audio_path}")

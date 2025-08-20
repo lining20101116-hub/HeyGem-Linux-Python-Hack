@@ -57,3 +57,16 @@ audio_task_data/
 *.c
 *.h
 *.png
+modelscope_models/.lock/keepitsimple___faster-whisper-large-v3
+modelscope_models/keepitsimple/faster-whisper-large-v3/.mdl
+modelscope_models/keepitsimple/faster-whisper-large-v3/.msc
+modelscope_models/keepitsimple/faster-whisper-large-v3/.mv
+modelscope_models/keepitsimple/faster-whisper-large-v3/config.json
+modelscope_models/keepitsimple/faster-whisper-large-v3/configuration.json
+modelscope_models/keepitsimple/faster-whisper-large-v3/model.bin
+modelscope_models/keepitsimple/faster-whisper-large-v3/preprocessor_config.json
+modelscope_models/keepitsimple/faster-whisper-large-v3/README.md
+modelscope_models/keepitsimple/faster-whisper-large-v3/tokenizer.json
+modelscope_models/keepitsimple/faster-whisper-large-v3/vocabulary.json
+output/36e14770-464d-4e7e-a3a8-0c41409b8301.srt
+output/tmpmm9104dk.srt

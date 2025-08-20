@@ -320,7 +320,7 @@ async def generate_audio_from_text(content: str, task_id: str, task_dir: str, mo
         logger.info(f"使用远程服务器音频文件全路径: {remote_audio_path}")
 
         # 调用 GPT-SoVITS API
-        url = "http://192.168.10.31:11996/tts_url"
+        url = "http://localhost:11996/tts_url"
         params = {
             "text": content,
             "audio_paths": [remote_audio_path]
@@ -352,7 +352,7 @@ async def generate_audio_from_text(content: str, task_id: str, task_dir: str, mo
     except requests.exceptions.ConnectionError as e:
         error_msg = f"连接 GPT-SoVITS API 失败: {str(e)}"
         logger.error(error_msg)
-        logger.error("请确认 GPT-SoVITS 服务是否在运行于 http://192.168.10.31:11996/tts_url")
+        logger.error("请确认 GPT-SoVITS 服务是否在运行于 http://localhost:11996/tts_url")
         raise Exception(error_msg)
     except Exception as e:
         error_msg = f"生成音频过程中发生错误: {str(e)}"

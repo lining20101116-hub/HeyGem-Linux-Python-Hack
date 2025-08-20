@@ -12,7 +12,7 @@ except ImportError:
     from simple_logger import logger
 
 # 远程服务器配置
-REMOTE_SERVER = "http://192.168.10.31:5000"
+REMOTE_SERVER = "http://localhost:5000"
 
 def extract_audio_from_video(video_path: str, output_dir: str, max_duration: float = 10.0) -> str:
     """
