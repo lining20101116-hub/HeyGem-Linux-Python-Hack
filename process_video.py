@@ -15,7 +15,7 @@ class VideoMerger:
                  output_path: str,
                  subtitle_path: Optional[str] = None,
                  font_path: str = "font/simhei.ttf",
-                 target_resolution: Tuple[int, int] = (720, 1280),
+                 target_resolution: Optional[Tuple[int, int]] = None,  # 修改：默认为 None
                  target_fps: int = 25,
                  material_percent: Optional[float] = None,
                  min_segment_duration: float = 5.0,
@@ -38,7 +38,7 @@ class VideoMerger:
         :param output_path: 输出视频路径
         :param subtitle_path: 字幕文件路径 (可选)
         :param font_path: 字体文件路径
-        :param target_resolution: 目标分辨率 (宽, 高)
+        :param target_resolution: 目标分辨率 (宽, 高)，若为 None 则使用数字人视频原始尺寸
         :param target_fps: 目标帧率
         :param material_percent: 素材视频占比 (0.0-1.0)
         :param min_segment_duration: 最小片段时长(秒)
@@ -55,7 +55,7 @@ class VideoMerger:
         :param log_level: 日志级别 (DEBUG, INFO, WARNING, ERROR)
         """
         # 配置日志
-        self.logger =log
+        self.logger = log
         
         # 基本参数
         self.digital_video_path = digital_video_path
@@ -65,7 +65,7 @@ class VideoMerger:
         self.font_path = font_path
         
         # 视频参数
-        self.target_resolution = target_resolution
+        self.target_resolution = target_resolution  # 可能为 None
         self.target_fps = target_fps
         
         # 融合参数
@@ -113,7 +113,7 @@ class VideoMerger:
             raise ValueError("最小片段时长不能大于最大片段时长")
     
     def preprocess_digital_video(self) -> VideoClip:
-        """预处理数字人视频为竖屏格式"""
+        """预处理数字人视频：保留原始尺寸作为目标分辨率"""
         try:
             self.logger.info(f"预处理数字人视频: {self.digital_video_path}")
             clip = VideoFileClip(self.digital_video_path)
@@ -122,40 +122,30 @@ class VideoMerger:
             # 提取音频
             self.audio = clip.audio
 
-            # 1. 统一帧率
+            # 统一帧率
             if clip.fps != self.target_fps:
                 self.logger.info(f"调整帧率: {clip.fps} -> {self.target_fps}")
                 clip = clip.set_fps(self.target_fps)
 
-            # 2. 调整尺寸和裁剪
-            target_w, target_h = self.target_resolution
-            clip_w, clip_h = clip.size
+            # ✅ 设置目标分辨率为原始尺寸（如果未指定）
+            if self.target_resolution is None:
+                self.target_resolution = clip.size
+                self.logger.info(f"使用数字人视频原始尺寸作为目标分辨率: {self.target_resolution}")
 
-            # 计算裁剪比例
-            target_ratio = target_w / target_h
-            clip_ratio = clip_w / clip_h
+                # ✅ 自适应字体大小（基于高度比例）
+                base_ref_height = 1280
+                scale_factor = self.target_resolution[1] / base_ref_height
+                self.font_size = max(24, int(38 * scale_factor))
+                self.highlight_font_size_increase = int(10 * scale_factor)
+                self.logger.info(f"自适应字体大小: 基础 {self.font_size}px, 高亮增加 {self.highlight_font_size_increase}px")
 
-            if clip_ratio > target_ratio:
-                # 视频比目标更宽，裁剪左右
-                new_h = target_h
-                clip = clip.resize(height=new_h)
-                clip = clip.fx(vfx.crop, x_center=clip.w/2, width=target_w)
-            else:
-                # 视频比目标更高，裁剪上下
-                new_w = target_w
-                clip = clip.resize(width=new_w)
-                clip = clip.fx(vfx.crop, y_center=clip.h/2, height=target_h)
-
-            # 确保最终尺寸完全匹配
-            clip = clip.resize(width=target_w, height=target_h)
-            self.logger.info(f"预处理完成 -> 尺寸: {clip.size}, FPS: {clip.fps}")
             return clip
         except Exception as e:
             self.logger.error(f"处理数字人视频失败: {e}", exc_info=True)
             raise
     
     def preprocess_material_video(self) -> VideoClip:
-        """预处理素材视频，先裁剪去除原始字幕，然后保持横屏比例并添加黑边"""
+        """预处理素材视频，缩放并居中，添加黑边以适配目标分辨率"""
         try:
             self.logger.info(f"预处理素材视频: {self.material_video_path}")
             clip = VideoFileClip(self.material_video_path)
@@ -170,30 +160,35 @@ class VideoMerger:
                 clip = clip.fx(vfx.crop, y1=crop_y1, y2=crop_y2)
                 self.logger.info(f"裁剪后尺寸: {clip.size}")
 
-            # 1. 统一帧率
+            # 统一帧率
             if clip.fps != self.target_fps:
                 self.logger.info(f"调整帧率: {clip.fps} -> {self.target_fps}")
                 clip = clip.set_fps(self.target_fps)
 
-            # 2. 保持横屏比例，添加黑边
+            # ✅ 缩放并居中放置于目标分辨率中
             target_w, target_h = self.target_resolution
-            new_width = target_w
-            new_height = int(new_width / clip.aspect_ratio)
-            
-            if new_height > target_h:
-                new_height = target_h
-                new_width = int(new_height * clip.aspect_ratio)
+            clip_ratio = clip.w / clip.h
+            target_ratio = target_w / target_h
 
-            resized_clip = clip.resize(width=new_width, height=new_height)
+            # 计算缩放后尺寸（保持宽高比）
+            if clip_ratio > target_ratio:
+                new_w = target_w
+                new_h = int(target_w / clip_ratio)
+            else:
+                new_h = target_h
+                new_w = int(target_h * clip_ratio)
+
+            resized_clip = clip.resize(width=new_w, height=new_h)
             background = ColorClip(size=self.target_resolution, color=(0, 0, 0), duration=clip.duration)
 
-            x_pos = (target_w - new_width) // 2
-            y_pos = (target_h - new_height) // 2
+            x_pos = (target_w - new_w) // 2
+            y_pos = (target_h - new_h) // 2
+
             final_clip = CompositeVideoClip([
                 background.set_duration(resized_clip.duration),
                 resized_clip.set_position((x_pos, y_pos))
             ])
-            self.logger.info(f"素材视频处理完成 -> 放置尺寸: {new_width}x{new_height}, 位置: ({x_pos}, {y_pos})")
+            self.logger.info(f"素材视频处理完成 -> 放置尺寸: {new_w}x{new_h}, 位置: ({x_pos}, {y_pos})")
             return final_clip
         except Exception as e:
             self.logger.error(f"处理素材视频失败: {e}", exc_info=True)
@@ -309,14 +304,10 @@ class VideoMerger:
 
             # 生成不重叠的高亮区域
             for _ in range(num_highlights):
-                # 确定突出长度（严格限制为2或4个字符）
                 length = random.choice([2, 4]) if len(text) >= 4 else 2
-
-                # 寻找可用的起始位置（避免与已有区域重叠）
                 available_positions = []
                 for start_pos in range(len(text) - length + 1):
                     end_pos = start_pos + length
-                    # 检查是否与现有区域重叠
                     overlap = False
                     for existing_start, existing_end in highlight_ranges:
                         if not (end_pos <= existing_start or start_pos >= existing_end):
@@ -325,7 +316,6 @@ class VideoMerger:
                     if not overlap:
                         available_positions.append(start_pos)
 
-                # 如果有可用位置，随机选择一个
                 if available_positions:
                     start = random.choice(available_positions)
                     highlight_ranges.append((start, start + length))
@@ -360,15 +350,11 @@ class VideoMerger:
                     'is_highlight': current_is_highlight
                 })
 
-            # 为每个片段设置样式，并确保高亮片段不超过4个字符
+            # 为每个片段设置样式
             result = []
             for seg in segments:
                 if seg['is_highlight']:
-                    # 额外检查：如果高亮片段超过4个字符，截断为4个字符
-                    text_segment = seg['text']
-                    if len(text_segment) > 4:
-                        text_segment = text_segment[:4]
-
+                    text_segment = seg['text'][:4]  # 最多4个字符
                     fontsize = self.font_size + self.highlight_font_size_increase
                     color = random.choice(self.highlight_colors)
                     result.append({
@@ -376,8 +362,6 @@ class VideoMerger:
                         'fontsize': fontsize,
                         'color': color
                     })
-
-                    # 如果原文本被截断，将剩余部分作为普通文本添加
                     if len(seg['text']) > 4:
                         result.append({
                             'text': seg['text'][4:],
@@ -385,16 +369,13 @@ class VideoMerger:
                             'color': self.font_color
                         })
                 else:
-                    fontsize = self.font_size
-                    color = self.font_color
                     result.append({
                         'text': seg['text'],
-                        'fontsize': fontsize,
-                        'color': color
+                        'fontsize': self.font_size,
+                        'color': self.font_color
                     })
             return result
         else:
-            # 不突出则整行统一样式
             return [{
                 'text': text,
                 'fontsize': self.font_size,
@@ -407,16 +388,18 @@ class VideoMerger:
         if not subtitles:
             return subtitle_clips
             
+        # ✅ 计算字幕 Y 位置（距离底部 60px）
+        target_w, target_h = self.target_resolution
+        subtitle_y = target_h - 60
+
         for sub_info in subtitles:
             text = sub_info['text'].strip()
-            if not text:  # 跳过空字幕
+            if not text:
                 continue
                 
             try:
-                # 生成带高亮的字幕片段
                 segments = self.generate_highlighted_segments(text)
                 
-                # 创建字幕行各片段
                 segment_clips = []
                 for seg in segments:
                     clip = TextClip(
@@ -427,36 +410,30 @@ class VideoMerger:
                         stroke_color=self.stroke_color,
                         stroke_width=self.stroke_width,
                         method='caption',
-                        size=(None, None),  # 不限制宽度
+                        size=(None, None),
                         align='center'
                     )
                     segment_clips.append(clip)
                 
-                # 计算字幕行布局
                 total_width = sum(clip.w for clip in segment_clips)
                 max_height = max(clip.h for clip in segment_clips)
                 
-                # 组合字幕行（水平排列+垂直居中）
                 line_clips = []
                 x_pos = 0
                 for clip in segment_clips:
-                    y_pos = (max_height - clip.h) / 2  # 垂直居中
+                    y_pos = (max_height - clip.h) / 2
                     line_clips.append(clip.set_position((x_pos, y_pos)))
                     x_pos += clip.w
                 
-                # 创建字幕行clip
-                line_clip = CompositeVideoClip(
-                    line_clips, 
-                    size=(total_width, max_height)
-                )
+                line_clip = CompositeVideoClip(line_clips, size=(total_width, max_height))
                 
-                # 超宽处理（保持原宽度限制逻辑）
-                if total_width > self.target_resolution[0] * 0.9:
-                    scale = (self.target_resolution[0] * 0.9) / total_width
+                # 超宽处理
+                if total_width > target_w * 0.9:
+                    scale = (target_w * 0.9) / total_width
                     line_clip = line_clip.resize(scale)
                 
-                # 设置字幕位置和时序
-                line_clip = line_clip.set_position(('center', 0.85), relative=True)
+                # ✅ 使用绝对坐标居中底部
+                line_clip = line_clip.set_position(('center', subtitle_y))
                 line_clip = line_clip.set_start(sub_info['start']).set_duration(
                     sub_info['end'] - sub_info['start']
                 )
@@ -470,7 +447,7 @@ class VideoMerger:
     def process(self):
         """执行视频融合处理"""
         self.logger.info("=" * 50)
-        self.logger.info("开始视频动态融合处理 (竖屏)")
+        self.logger.info("开始视频动态融合处理 (使用数字人原始尺寸)")
         clips_to_concatenate = []
         subtitle_clips = []
 
@@ -501,7 +478,6 @@ class VideoMerger:
                         material_start = material_time_cursor
                         material_end = material_start + duration
 
-                        # 处理素材视频循环
                         if material_end > self.material_clip.duration:
                             remaining = duration
                             temp_clips = []
@@ -627,7 +603,7 @@ def merge_digital_with_material(
         subtitle_path=subtitles,
         material_percent=material_percent,
         highlight_colors=highlight_colors,
-        **kwargs
+        **kwargs  # ✅ 包括 target_resolution=None 自动适配
     )
     
     # 执行处理

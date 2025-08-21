@@ -2437,11 +2437,12 @@ def process_video_with_ffmpeg(input_video, output_video):
             # 构建FFmpeg命令
             input_stream = ffmpeg.input(input_video)
             
-            # 输出参数 - 关键点：只移除旋转元数据，不修改视频内容
+            # 输出参数 - 关键点：清除旋转标签并统一帧率为25fps
             output_args = {
                 'c:v': 'libx264',
                 'preset': 'veryfast',
                 'pix_fmt': 'yuv420p',
+                'r': 25,  # 统一帧率为25fps
                 'metadata:s:v': 'rotate=0'  # 强制清除旋转标签
             }
             
