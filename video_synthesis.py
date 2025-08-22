@@ -151,12 +151,11 @@ def generate_audio(content: str, task_id: str, task_dir: str, video_path: str) -
         logger.info(f"找到参考音频文件: {abs_ref_audio_path}")
         result_path = normalize_video_path(ref_audio_path)
         # 调用 GPT-SoVITS API
-        url = "http://localhost:11996/tts_url"
+        url = "http://192.168.10.135:11996/tts_url"
         params = {
             "text": content,
-            # "audio_paths": [ f"data/{result_path}" ]
-
-            "audio_paths": [ abs_ref_audio_path ]
+            "audio_paths": [ f"data/{result_path}" ],
+            "speed":1.2
         }
         logger.info(
             f"API 请求参数: {json.dumps(params, ensure_ascii=False, indent=2)}")
@@ -185,7 +184,7 @@ def generate_audio(content: str, task_id: str, task_dir: str, video_path: str) -
     except requests.exceptions.ConnectionError as e:
         error_msg = f"连接 GPT-SoVITS API 失败: {str(e)}"
         logger.error(error_msg)
-        logger.error("请确认 GPT-SoVITS 服务是否在运行于 http://localhost:11996/tts_url")
+        logger.error("请确认 GPT-SoVITS 服务是否在运行于 http://192.168.10.135:11996/tts_url")
         raise Exception(error_msg)
     except Exception as e:
         # 如果是我们主动抛出的异常（参考音频不存在），直接重新抛出
@@ -1210,3 +1209,4 @@ def set_video_synthesizer_workers(num_workers):
     # 创建新的视频合成器实例
     video_synthesizer = VideoSynthesizer(num_workers=num_workers)
     logger.info(f"Video synthesizer configured with {num_workers} workers")
+
