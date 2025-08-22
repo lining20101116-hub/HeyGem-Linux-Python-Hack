@@ -14,7 +14,7 @@ class VideoMerger:
                  material_video_path: str,
                  output_path: str,
                  subtitle_path: Optional[str] = None,
-                 font_path: str = "font/simhei.ttf",
+                 font_path: str = "font/wqy-zenhei.ttc",
                  target_resolution: Optional[Tuple[int, int]] = None,  # 修改：默认为 None
                  target_fps: int = 25,
                  material_percent: Optional[float] = None,
@@ -24,10 +24,10 @@ class VideoMerger:
                  material_crop_bottom: float = 0.15,
                  highlight_colors: List[str] = None,
                  highlight_prob: Optional[float] = None,
-                 font_size: int = 38,
+                 font_size: int = 46,
                  highlight_font_size_increase: int = 10,
                  font_color: str = "white",
-                 stroke_color: str = "black",
+                 stroke_color: str = "white",
                  stroke_width: float = 1.5,
                  log_level: str = "INFO"):
         """
@@ -135,7 +135,7 @@ class VideoMerger:
                 # ✅ 自适应字体大小（基于高度比例）
                 base_ref_height = 1280
                 scale_factor = self.target_resolution[1] / base_ref_height
-                self.font_size = max(24, int(38 * scale_factor))
+                self.font_size = max(36, int(38 * scale_factor))
                 self.highlight_font_size_increase = int(10 * scale_factor)
                 self.logger.info(f"自适应字体大小: 基础 {self.font_size}px, 高亮增加 {self.highlight_font_size_increase}px")
 
@@ -300,30 +300,15 @@ class VideoMerger:
         if random.random() < self.highlight_prob:
             # 随机选择1~2次突出
             num_highlights = random.choice([1, 2])
-            highlight_ranges = []
-
-            # 生成不重叠的高亮区域
+            highlight_flags = [False] * len(text)
+            
+            # 随机选择突出位置和长度
             for _ in range(num_highlights):
                 length = random.choice([2, 4]) if len(text) >= 4 else 2
-                available_positions = []
-                for start_pos in range(len(text) - length + 1):
-                    end_pos = start_pos + length
-                    overlap = False
-                    for existing_start, existing_end in highlight_ranges:
-                        if not (end_pos <= existing_start or start_pos >= existing_end):
-                            overlap = True
-                            break
-                    if not overlap:
-                        available_positions.append(start_pos)
-
-                if available_positions:
-                    start = random.choice(available_positions)
-                    highlight_ranges.append((start, start + length))
-
-            # 创建高亮标记数组
-            highlight_flags = [False] * len(text)
-            for start, end in highlight_ranges:
-                for i in range(start, end):
+                # 随机选择起始位置
+                start = random.randint(0, len(text) - length)
+                # 标记突出区域
+                for i in range(start, start + length):
                     highlight_flags[i] = True
 
             # 拆分连续片段
@@ -354,26 +339,16 @@ class VideoMerger:
             result = []
             for seg in segments:
                 if seg['is_highlight']:
-                    text_segment = seg['text'][:4]  # 最多4个字符
                     fontsize = self.font_size + self.highlight_font_size_increase
                     color = random.choice(self.highlight_colors)
-                    result.append({
-                        'text': text_segment,
-                        'fontsize': fontsize,
-                        'color': color
-                    })
-                    if len(seg['text']) > 4:
-                        result.append({
-                            'text': seg['text'][4:],
-                            'fontsize': self.font_size,
-                            'color': self.font_color
-                        })
                 else:
-                    result.append({
-                        'text': seg['text'],
-                        'fontsize': self.font_size,
-                        'color': self.font_color
-                    })
+                    fontsize = self.font_size
+                    color = self.font_color
+                result.append({
+                    'text': seg['text'],
+                    'fontsize': fontsize,
+                    'color': color
+                })
             return result
         else:
             return [{
@@ -388,10 +363,6 @@ class VideoMerger:
         if not subtitles:
             return subtitle_clips
             
-        # ✅ 计算字幕 Y 位置（距离底部 60px）
-        target_w, target_h = self.target_resolution
-        subtitle_y = target_h - 60
-
         for sub_info in subtitles:
             text = sub_info['text'].strip()
             if not text:
@@ -425,15 +396,19 @@ class VideoMerger:
                     line_clips.append(clip.set_position((x_pos, y_pos)))
                     x_pos += clip.w
                 
-                line_clip = CompositeVideoClip(line_clips, size=(total_width, max_height))
+                # 创建字幕行clip
+                line_clip = CompositeVideoClip(
+                    line_clips, 
+                    size=(total_width, max_height)
+                )
                 
-                # 超宽处理
-                if total_width > target_w * 0.9:
-                    scale = (target_w * 0.9) / total_width
+                # 超宽处理（保持原宽度限制逻辑）
+                if total_width > self.target_resolution[0] * 0.9:
+                    scale = (self.target_resolution[0] * 0.9) / total_width
                     line_clip = line_clip.resize(scale)
                 
-                # ✅ 使用绝对坐标居中底部
-                line_clip = line_clip.set_position(('center', subtitle_y))
+                # 设置字幕位置和时序
+                line_clip = line_clip.set_position(('center', 0.85), relative=True)
                 line_clip = line_clip.set_start(sub_info['start']).set_duration(
                     sub_info['end'] - sub_info['start']
                 )
