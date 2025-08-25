@@ -432,7 +432,7 @@ class VideoMerger:
             self.material_clip = self.preprocess_material_video()
             
             # 获取视频总时长
-            video_duration = self.digital_clip.duration
+            video_duration = self.audio.duration
             
             # 创建片段分割方案
             segments = self.create_segments(video_duration)
@@ -446,7 +446,10 @@ class VideoMerger:
                     continue
 
                 if seg_type == "digital":
-                    clip = self.digital_clip.subclip(start, end)
+                    safe_end = min(end, self.digital_clip.duration)
+                    if start >= safe_end: 
+                        continue
+                    clip = self.digital_clip.subclip(start, safe_end)
                     clips_to_concatenate.append(clip)
                 else:
                     if self.material_clip:
@@ -499,11 +502,15 @@ class VideoMerger:
 
             self.logger.info("组合视频轨道和字幕轨道...")
             final_video = CompositeVideoClip([base_video] + subtitle_clips)
+            #final_video = final_video.set_audio(self.audio)
 
             if self.audio:
                 self.logger.info("设置最终音频...")
                 final_video = final_video.set_audio(self.audio.subclip(0, final_video.duration))
-
+            # ✅ 额外防护：强制视频时长匹配音频
+            if final_video.duration > self.audio.duration:
+                self.logger.warning(f"视频超长 {final_video.duration - total_duration:.2f}s → 裁剪至音频长度")
+                final_video = final_video.subclip(0, total_duration)
             self.logger.info(f"开始写入最终文件: {self.output_path}")
             final_video.write_videofile(
                 self.output_path,
