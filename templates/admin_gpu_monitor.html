@@ -1,0 +1,515 @@
+{#
+================================================================================
+GPU监控与编码统计页面 (admin_gpu_monitor.html)
+================================================================================
+
+功能说明:
+---------
+本页面提供GPU状态监控和编码统计功能，包括：
+- GPU实时状态（显存、使用率、温度）
+- NVENC编码器可用性检测
+- 编码统计摘要（成功率、降级率、平均耗时）
+- 最近的降级编码记录
+- 编码历史记录列表
+
+API接口:
+--------
+- GET /api/gpu_monitor - 获取GPU监控数据
+- GET /api/encoding_stats - 获取编码统计列表
+- GET /api/encoding_stats/summary - 获取编码统计摘要
+- DELETE /api/encoding_stats/cleanup - 清理旧记录
+
+权限要求:
+--------
+仅管理员可访问 (require_admin)
+
+作者: HeyGem Team
+更新日期: 2024-12
+================================================================================
+#}
+{% extends "base.html" %}
+
+{% block title %}GPU监控{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+    <div class="row">
+        <div class="col-12">
+            <div class="d-flex justify-content-between align-items-center mb-4">
+                <h2><i class="bi bi-gpu-card"></i> GPU监控与编码统计</h2>
+                <div class="btn-group">
+                    <button class="btn btn-warning" onclick="reloadVRAM()" id="reloadVramBtn">
+                        <i class="bi bi-lightning-charge"></i> 显存重载
+                    </button>
+                    <button class="btn btn-outline-primary" onclick="refreshAll()">
+                        <i class="bi bi-arrow-clockwise"></i> 刷新
+                    </button>
+                </div>
+            </div>
+
+            <!-- GPU实时状态 -->
+            <div class="row mb-4">
+                <div class="col-lg-6">
+                    <div class="card h-100">
+                        <div class="card-header">
+                            <i class="bi bi-gpu-card"></i> GPU状态
+                        </div>
+                        <div class="card-body">
+                            <div id="gpuStatus">
+                                <div class="text-center text-muted py-3">
+                                    <div class="spinner-border spinner-border-sm" role="status"></div>
+                                    <span class="ms-2">加载中...</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-lg-6">
+                    <div class="card h-100">
+                        <div class="card-header">
+                            <i class="bi bi-cpu"></i> NVENC编码器
+                        </div>
+                        <div class="card-body">
+                            <div id="nvencStatus">
+                                <div class="text-center text-muted py-3">
+                                    <div class="spinner-border spinner-border-sm" role="status"></div>
+                                    <span class="ms-2">检测中...</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 编码统计摘要 -->
+            <div class="card mb-4">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <span><i class="bi bi-bar-chart-line"></i> 编码统计 (最近7天)</span>
+                    <select class="form-select form-select-sm w-auto" id="statsDays" onchange="loadStats()">
+                        <option value="1">最近1天</option>
+                        <option value="7" selected>最近7天</option>
+                        <option value="30">最近30天</option>
+                    </select>
+                </div>
+                <div class="card-body">
+                    <div id="encodingStats">
+                        <div class="text-center text-muted py-3">
+                            <div class="spinner-border spinner-border-sm" role="status"></div>
+                            <span class="ms-2">加载统计数据...</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 最近降级记录 -->
+            <div class="card mb-4">
+                <div class="card-header">
+                    <i class="bi bi-exclamation-triangle"></i> 最近降级编码记录
+                </div>
+                <div class="card-body">
+                    <div id="recentFallbacks">
+                        <div class="text-center text-muted py-3">
+                            <div class="spinner-border spinner-border-sm" role="status"></div>
+                            <span class="ms-2">加载中...</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 编码历史记录 -->
+            <div class="card mb-4">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <span><i class="bi bi-clock-history"></i> 编码历史记录</span>
+                    <button class="btn btn-outline-danger btn-sm" onclick="cleanupOldStats()">
+                        <i class="bi bi-trash"></i> 清理30天前记录
+                    </button>
+                </div>
+                <div class="card-body">
+                    <div class="table-responsive">
+                        <table class="table table-sm table-hover">
+                            <thead>
+                                <tr>
+                                    <th>时间</th>
+                                    <th>编码器</th>
+                                    <th>类型</th>
+                                    <th>分辨率</th>
+                                    <th>耗时</th>
+                                    <th>状态</th>
+                                </tr>
+                            </thead>
+                            <tbody id="encodingHistoryBody">
+                                <tr>
+                                    <td colspan="6" class="text-center text-muted">加载中...</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <nav>
+                        <ul class="pagination pagination-sm justify-content-center" id="historyPagination">
+                        </ul>
+                    </nav>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+let currentPage = 1;
+const pageSize = 10;
+
+document.addEventListener('DOMContentLoaded', function() {
+    loadMonitorData();
+    loadEncodingHistory(1);
+
+    // 每30秒自动刷新GPU状态
+    setInterval(loadMonitorData, 30000);
+});
+
+async function loadMonitorData() {
+    try {
+        const response = await axios.get('/api/gpu_monitor');
+        if (response.data.code === 200) {
+            const data = response.data.data;
+            renderGpuStatus(data.gpu);
+            renderNvencStatus(data.nvenc);
+            renderEncodingStats(data.encoding_stats);
+            renderRecentFallbacks(data.recent_fallbacks);
+        }
+    } catch (error) {
+        console.error('加载监控数据失败:', error);
+        showAlert('加载监控数据失败', 'danger');
+    }
+}
+
+function renderGpuStatus(gpu) {
+    const container = document.getElementById('gpuStatus');
+
+    if (!gpu.available) {
+        container.innerHTML = `
+            <div class="alert alert-warning mb-0">
+                <i class="bi bi-exclamation-triangle"></i> GPU不可用或未检测到NVIDIA驱动
+            </div>
+        `;
+        return;
+    }
+
+    const memoryPercent = Math.round(gpu.memory_used / gpu.memory_total * 100);
+    const memoryColor = memoryPercent > 80 ? 'danger' : (memoryPercent > 60 ? 'warning' : 'success');
+    const tempColor = gpu.temperature > 80 ? 'danger' : (gpu.temperature > 70 ? 'warning' : 'success');
+
+    container.innerHTML = `
+        <h5 class="mb-3"><i class="bi bi-gpu-card text-primary"></i> ${gpu.name}</h5>
+        <div class="row">
+            <div class="col-md-6 mb-3">
+                <label class="form-label small text-muted">显存使用</label>
+                <div class="progress" style="height: 25px;">
+                    <div class="progress-bar bg-${memoryColor}" role="progressbar"
+                         style="width: ${memoryPercent}%">
+                        ${gpu.memory_used} / ${gpu.memory_total} MB (${memoryPercent}%)
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-3 mb-3">
+                <label class="form-label small text-muted">GPU利用率</label>
+                <div class="h4 mb-0">
+                    <span class="badge bg-info">${gpu.utilization}%</span>
+                </div>
+            </div>
+            <div class="col-md-3 mb-3">
+                <label class="form-label small text-muted">温度</label>
+                <div class="h4 mb-0">
+                    <span class="badge bg-${tempColor}">${gpu.temperature}°C</span>
+                </div>
+            </div>
+        </div>
+    `;
+}
+
+function renderNvencStatus(nvenc) {
+    const container = document.getElementById('nvencStatus');
+
+    // 兼容判断：优先使用nvenc_available，回退到h264_nvenc/hevc_nvenc检测
+    const isNvencAvailable = nvenc.nvenc_available || nvenc.h264_nvenc || nvenc.hevc_nvenc;
+
+    // 构建可用编码器列表
+    let availableEncoders = nvenc.encoders || [];
+    if (availableEncoders.length === 0) {
+        if (nvenc.h264_nvenc) availableEncoders.push('h264_nvenc');
+        if (nvenc.hevc_nvenc) availableEncoders.push('hevc_nvenc');
+    }
+
+    // 总体状态显示
+    let html = `
+        <div class="alert ${isNvencAvailable ? 'alert-success' : 'alert-warning'} py-2 mb-3">
+            <i class="bi bi-${isNvencAvailable ? 'check-circle-fill' : 'exclamation-triangle-fill'}"></i>
+            <strong>${isNvencAvailable ? 'GPU编码器可用' : 'GPU编码器不可用'}</strong>
+            ${isNvencAvailable && availableEncoders.length > 0 ? `<small class="ms-2">(${availableEncoders.join(', ')})</small>` : ''}
+        </div>
+    `;
+
+    const items = [
+        { label: 'H.264 NVENC', available: nvenc.h264_nvenc, icon: 'film' },
+        { label: 'HEVC NVENC', available: nvenc.hevc_nvenc, icon: 'film' },
+        { label: 'CUDA', available: nvenc.cuda_available, icon: 'gpu-card' },
+        { label: 'ONNX CUDA', available: nvenc.onnx_cuda, icon: 'cpu' }
+    ];
+
+    html += '<div class="row">';
+    items.forEach(item => {
+        const badgeClass = item.available ? 'success' : 'secondary';
+        const icon = item.available ? 'check-circle' : 'x-circle';
+        html += `
+            <div class="col-6 mb-2">
+                <span class="badge bg-${badgeClass}">
+                    <i class="bi bi-${icon}"></i> ${item.label}
+                </span>
+            </div>
+        `;
+    });
+    html += '</div>';
+
+    if (nvenc.cuda_device) {
+        html += `<small class="text-muted d-block mt-2">设备: ${nvenc.cuda_device}</small>`;
+    }
+    if (nvenc.cuda_memory_total) {
+        html += `<small class="text-muted d-block">显存: ${nvenc.cuda_memory_total}</small>`;
+    }
+
+    container.innerHTML = html;
+}
+
+function renderEncodingStats(stats) {
+    const container = document.getElementById('encodingStats');
+
+    if (stats.total === 0) {
+        container.innerHTML = `
+            <div class="text-center text-muted">
+                <i class="bi bi-inbox"></i> 暂无编码记录
+            </div>
+        `;
+        return;
+    }
+
+    const successRate = stats.success_rate;
+    const fallbackRate = stats.fallback_rate;
+
+    container.innerHTML = `
+        <div class="row text-center">
+            <div class="col-md-2 mb-3">
+                <div class="h3 mb-1 text-primary">${stats.total}</div>
+                <small class="text-muted">总编码数</small>
+            </div>
+            <div class="col-md-2 mb-3">
+                <div class="h3 mb-1 text-success">${stats.nvenc_count}</div>
+                <small class="text-muted">GPU编码</small>
+            </div>
+            <div class="col-md-2 mb-3">
+                <div class="h3 mb-1 text-info">${stats.cpu_count}</div>
+                <small class="text-muted">CPU编码</small>
+            </div>
+            <div class="col-md-2 mb-3">
+                <div class="h3 mb-1 ${fallbackRate > 10 ? 'text-danger' : 'text-warning'}">${stats.fallback_count}</div>
+                <small class="text-muted">降级编码 (${fallbackRate}%)</small>
+            </div>
+            <div class="col-md-2 mb-3">
+                <div class="h3 mb-1 ${successRate > 95 ? 'text-success' : 'text-warning'}">${successRate}%</div>
+                <small class="text-muted">成功率</small>
+            </div>
+            <div class="col-md-2 mb-3">
+                <div class="h3 mb-1">${stats.avg_duration}s</div>
+                <small class="text-muted">平均耗时</small>
+            </div>
+        </div>
+    `;
+}
+
+function renderRecentFallbacks(fallbacks) {
+    const container = document.getElementById('recentFallbacks');
+
+    if (!fallbacks || fallbacks.length === 0) {
+        container.innerHTML = `
+            <div class="text-center text-success">
+                <i class="bi bi-check-circle"></i> 暂无降级记录，GPU编码运行正常
+            </div>
+        `;
+        return;
+    }
+
+    let html = '<div class="list-group list-group-flush">';
+    fallbacks.forEach(f => {
+        const time = f.created_time ? new Date(f.created_time).toLocaleString() : '-';
+        html += `
+            <div class="list-group-item">
+                <div class="d-flex justify-content-between align-items-start">
+                    <div>
+                        <span class="badge bg-warning me-2">${f.encoder_name}</span>
+                        <small class="text-muted">${time}</small>
+                    </div>
+                    <small class="text-muted">${f.task_uuid ? f.task_uuid.substring(0, 8) + '...' : '-'}</small>
+                </div>
+                ${f.fallback_reason ? `<small class="text-danger d-block mt-1">${f.fallback_reason}</small>` : ''}
+            </div>
+        `;
+    });
+    html += '</div>';
+
+    container.innerHTML = html;
+}
+
+async function loadStats() {
+    const days = document.getElementById('statsDays').value;
+    try {
+        const response = await axios.get(`/api/encoding_stats/summary?days=${days}`);
+        if (response.data.code === 200) {
+            renderEncodingStats(response.data.data);
+        }
+    } catch (error) {
+        console.error('加载统计数据失败:', error);
+    }
+}
+
+async function loadEncodingHistory(page) {
+    currentPage = page;
+    const tbody = document.getElementById('encodingHistoryBody');
+
+    try {
+        const response = await axios.get(`/api/encoding_stats?page=${page}&page_size=${pageSize}`);
+        if (response.data.code === 200) {
+            const data = response.data.data;
+
+            if (data.items.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="6" class="text-center text-muted">暂无编码记录</td></tr>';
+                return;
+            }
+
+            let html = '';
+            data.items.forEach(item => {
+                const time = item.created_time ? new Date(item.created_time).toLocaleString() : '-';
+                const statusBadge = item.success
+                    ? '<span class="badge bg-success">成功</span>'
+                    : '<span class="badge bg-danger">失败</span>';
+                const fallbackBadge = item.was_fallback
+                    ? '<span class="badge bg-warning ms-1">降级</span>'
+                    : '';
+
+                html += `
+                    <tr>
+                        <td><small>${time}</small></td>
+                        <td><span class="badge bg-${item.encoder_type === 'nvenc' ? 'primary' : 'secondary'}">${item.encoder_name}</span></td>
+                        <td>${item.task_type}</td>
+                        <td>${item.resolution || '-'}</td>
+                        <td>${item.encoding_duration ? item.encoding_duration + 's' : '-'}</td>
+                        <td>${statusBadge}${fallbackBadge}</td>
+                    </tr>
+                `;
+            });
+            tbody.innerHTML = html;
+
+            // 渲染分页
+            renderPagination(data.page, data.total_pages);
+        }
+    } catch (error) {
+        console.error('加载编码历史失败:', error);
+        tbody.innerHTML = '<tr><td colspan="6" class="text-center text-danger">加载失败</td></tr>';
+    }
+}
+
+function renderPagination(current, total) {
+    const pagination = document.getElementById('historyPagination');
+    if (total <= 1) {
+        pagination.innerHTML = '';
+        return;
+    }
+
+    let html = '';
+    html += `<li class="page-item ${current === 1 ? 'disabled' : ''}">
+        <a class="page-link" href="#" onclick="loadEncodingHistory(${current - 1}); return false;">上一页</a>
+    </li>`;
+
+    for (let i = 1; i <= total && i <= 5; i++) {
+        html += `<li class="page-item ${i === current ? 'active' : ''}">
+            <a class="page-link" href="#" onclick="loadEncodingHistory(${i}); return false;">${i}</a>
+        </li>`;
+    }
+
+    html += `<li class="page-item ${current === total ? 'disabled' : ''}">
+        <a class="page-link" href="#" onclick="loadEncodingHistory(${current + 1}); return false;">下一页</a>
+    </li>`;
+
+    pagination.innerHTML = html;
+}
+
+async function cleanupOldStats() {
+    if (!confirm('确定要清理30天前的编码统计记录吗？')) {
+        return;
+    }
+
+    try {
+        const response = await axios.delete('/api/encoding_stats/cleanup?days=30');
+        if (response.data.code === 200) {
+            showAlert(`已清理 ${response.data.data.deleted_count} 条记录`, 'success');
+            loadEncodingHistory(1);
+            loadMonitorData();
+        }
+    } catch (error) {
+        console.error('清理失败:', error);
+        showAlert('清理失败: ' + (error.response?.data?.detail || error.message), 'danger');
+    }
+}
+
+function refreshAll() {
+    loadMonitorData();
+    loadEncodingHistory(currentPage);
+}
+
+async function reloadVRAM() {
+    if (!confirm('确定要执行显存重载吗？\n\n此操作将：\n1. 卸载所有GPU模型\n2. 清理GPU显存缓存\n3. 重新加载高优先级模型\n\n执行期间相关服务将暂时不可用。')) {
+        return;
+    }
+
+    const btn = document.getElementById('reloadVramBtn');
+    const originalText = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> 显存重载中...';
+
+    try {
+        const response = await axios.post('/api/gpu_memory/reload', null, {
+            params: { reload_high_priority: true }
+        });
+
+        if (response.data.code === 200) {
+            const data = response.data.data;
+            let message = `显存重载完成！\n\n`;
+            message += `释放显存: ${data.memory_freed_mb} MB\n`;
+            message += `耗时: ${data.duration_sec} 秒\n`;
+
+            if (data.unloaded_models.length > 0) {
+                message += `\n已卸载模型: ${data.unloaded_models.join(', ')}`;
+            }
+            if (data.reloaded_models.length > 0) {
+                message += `\n已重载模型: ${data.reloaded_models.join(', ')}`;
+            }
+            if (data.errors.length > 0) {
+                message += `\n\n警告:\n${data.errors.join('\n')}`;
+            }
+
+            showAlert(response.data.msg, data.errors.length > 0 ? 'warning' : 'success');
+            alert(message);
+
+            // 刷新页面数据
+            setTimeout(refreshAll, 1000);
+        }
+    } catch (error) {
+        console.error('显存重载失败:', error);
+        showAlert('显存重载失败: ' + (error.response?.data?.detail || error.message), 'danger');
+    } finally {
+        btn.disabled = false;
+        btn.innerHTML = originalText;
+    }
+}
+</script>
+
+<!-- 服务控制浮动面板 -->
+{% include 'components/service_control_panel.html' %}
+{% endblock %}

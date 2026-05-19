@@ -1,0 +1,88 @@
+{
+  "version": "1.0",
+  "type": "effect",
+  "description": "特效素材清单 - 将WebM/MOV素材文件放入此目录",
+  "assets": [
+    {
+      "id": "glass_shatter",
+      "name": "玻璃破碎",
+      "file": "glass_shatter_effect_1080x1920.webm",
+      "duration": 1.5,
+      "tags": ["glass", "shatter", "impact", "dramatic"],
+      "resolution": "1080x1920",
+      "fps": 30,
+      "has_alpha": true
+    },
+    {
+      "id": "confetti",
+      "name": "五彩纸屑",
+      "file": "confetti_1080x1920.webm",
+      "duration": 2.5,
+      "tags": ["confetti", "celebration", "party"],
+      "resolution": "1080x1920",
+      "fps": 30,
+      "has_alpha": true
+    },
+    {
+      "id": "sparkles",
+      "name": "闪光粒子",
+      "file": "sparkles_1080x1920.webm",
+      "duration": 2.0,
+      "tags": ["sparkle", "magical", "shine"],
+      "resolution": "1080x1920",
+      "fps": 30,
+      "has_alpha": true
+    },
+    {
+      "id": "fire_burst",
+      "name": "火焰爆发",
+      "file": "fire_burst_1080x1920.webm",
+      "duration": 1.5,
+      "tags": ["fire", "burst", "dramatic", "impact"],
+      "resolution": "1080x1920",
+      "fps": 30,
+      "has_alpha": true
+    },
+    {
+      "id": "lightning",
+      "name": "闪电效果",
+      "file": "lightning_1080x1920.webm",
+      "duration": 0.8,
+      "tags": ["lightning", "dramatic", "flash", "energy"],
+      "resolution": "1080x1920",
+      "fps": 60,
+      "has_alpha": true
+    },
+    {
+      "id": "smoke",
+      "name": "烟雾效果",
+      "file": "smoke_1080x1920.webm",
+      "duration": 3.0,
+      "tags": ["smoke", "atmospheric", "mystery"],
+      "resolution": "1080x1920",
+      "fps": 30,
+      "has_alpha": true
+    },
+    {
+      "id": "lens_flare",
+      "name": "镜头光晕",
+      "file": "lens_flare_1080x1920.webm",
+      "duration": 1.5,
+      "tags": ["lens", "flare", "light", "cinematic"],
+      "resolution": "1080x1920",
+      "fps": 30,
+      "has_alpha": true
+    },
+    {
+      "id": "dust_particles",
+      "name": "尘埃粒子",
+      "file": "dust_particles_1080x1920.webm",
+      "duration": 5.0,
+      "tags": ["dust", "particles", "atmospheric", "ambient"],
+      "resolution": "1080x1920",
+      "fps": 30,
+      "has_alpha": true
+    }
+  ],
+  "notes": "素材规范: WebM(VP9+Alpha) 或 MOV(ProRes 4444), 1080x1920竖屏, 30/60fps, 必须有透明通道"
+}

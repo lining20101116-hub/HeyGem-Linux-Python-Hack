@@ -34,7 +34,7 @@
     </div>
 </div>
 
-<div class="card">
+<div class="card mb-4">
     <div class="card-body">
         <div class="table-responsive">
             <table class="table table-hover">
@@ -55,6 +55,40 @@
                     </tr>
                 </tbody>
             </table>
+        </div>
+    </div>
+</div>
+
+<!-- 默认开拍模板设置 -->
+<div class="card">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <h5 class="mb-0"><i class="bi bi-star"></i> 默认开拍模板</h5>
+    </div>
+    <div class="card-body">
+        <div class="alert alert-info mb-3">
+            <i class="bi bi-lightbulb"></i>
+            <strong>提示：</strong>设置默认模板后，当Python批量处理没有可用的开拍模板时，将自动使用此默认模板。
+        </div>
+
+        <div class="row align-items-end">
+            <div class="col-md-4">
+                <label for="defaultTemplateSelect" class="form-label">选择默认模板</label>
+                <select class="form-select" id="defaultTemplateSelect">
+                    <option value="">-- 不使用默认模板 --</option>
+                </select>
+            </div>
+            <div class="col-md-4">
+                <label class="form-label">当前默认模板</label>
+                <div id="currentDefaultTemplate" class="text-muted">加载中...</div>
+            </div>
+            <div class="col-md-4">
+                <button type="button" class="btn btn-primary me-2" onclick="setDefaultTemplate()">
+                    <i class="bi bi-check-lg"></i> 设为默认
+                </button>
+                <button type="button" class="btn btn-outline-danger" onclick="clearDefaultTemplate()">
+                    <i class="bi bi-x-lg"></i> 清除默认
+                </button>
+            </div>
         </div>
     </div>
 </div>
@@ -211,10 +245,12 @@ let kaipaiConfigs = [];
 
 document.addEventListener('DOMContentLoaded', function() {
     loadKaipaiConfigs();
-    
+    loadDefaultTemplate();
+    loadTemplatesForSelect();
+
     // Create form
     document.getElementById('createKaipaiConfigForm').addEventListener('submit', handleCreateKaipaiConfig);
-    
+
     // Edit form
     document.getElementById('editKaipaiConfigForm').addEventListener('submit', handleEditKaipaiConfig);
 });
@@ -387,6 +423,80 @@ async function viewKaipaiRecipes() {
 function formatDateTime(dateString) {
     const date = new Date(dateString);
     return date.toLocaleString('zh-CN');
+}
+
+// 默认模板相关函数
+async function loadDefaultTemplate() {
+    try {
+        const response = await axios.get('/api/python_batch/default_kaipai_template');
+        const template = response.data.data;
+        const displayEl = document.getElementById('currentDefaultTemplate');
+
+        if (template && template.recipe_id) {
+            displayEl.innerHTML = `<span class="badge bg-success">${template.recipe_name}</span> <code>${template.recipe_id}</code>`;
+        } else {
+            displayEl.innerHTML = '<span class="text-muted">未设置</span>';
+        }
+    } catch (error) {
+        console.error('Failed to load default template:', error);
+        document.getElementById('currentDefaultTemplate').innerHTML = '<span class="text-danger">加载失败</span>';
+    }
+}
+
+async function loadTemplatesForSelect() {
+    try {
+        const response = await axios.get('/api/kaipai/recipes');
+        const recipes = response.data.data;
+        const select = document.getElementById('defaultTemplateSelect');
+
+        // 保留第一个选项
+        select.innerHTML = '<option value="">-- 不使用默认模板 --</option>';
+
+        recipes.forEach(recipe => {
+            const option = document.createElement('option');
+            option.value = JSON.stringify({ recipe_id: recipe.recipe_id, recipe_name: recipe.recipe_name });
+            option.textContent = `${recipe.recipe_name} (${recipe.recipe_id})`;
+            select.appendChild(option);
+        });
+    } catch (error) {
+        console.error('Failed to load templates for select:', error);
+    }
+}
+
+async function setDefaultTemplate() {
+    const select = document.getElementById('defaultTemplateSelect');
+    const value = select.value;
+
+    if (!value) {
+        showAlert('请先选择一个模板', 'warning');
+        return;
+    }
+
+    try {
+        const templateData = JSON.parse(value);
+        const response = await axios.post('/api/python_batch/default_kaipai_template', templateData);
+        showAlert('默认模板设置成功', 'success');
+        loadDefaultTemplate();
+    } catch (error) {
+        console.error('Failed to set default template:', error);
+        showAlert(error.response?.data?.detail || '设置失败', 'danger');
+    }
+}
+
+async function clearDefaultTemplate() {
+    if (!confirm('确定要清除默认模板设置吗？')) {
+        return;
+    }
+
+    try {
+        const response = await axios.delete('/api/python_batch/default_kaipai_template');
+        showAlert('默认模板已清除', 'success');
+        loadDefaultTemplate();
+        document.getElementById('defaultTemplateSelect').value = '';
+    } catch (error) {
+        console.error('Failed to clear default template:', error);
+        showAlert(error.response?.data?.detail || '清除失败', 'danger');
+    }
 }
 </script>
 {% endblock %}

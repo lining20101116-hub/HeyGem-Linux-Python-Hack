@@ -1,0 +1,605 @@
+{% extends "base.html" %}
+
+{% block title %}音频裁剪设置 - {{ app_name }}{% endblock %}
+
+{% block page_title %}音频尾部静音裁剪{% endblock %}
+
+{% block extra_css %}
+<style>
+    .method-card {
+        transition: all 0.3s ease;
+        cursor: pointer;
+        border: 2px solid transparent;
+    }
+    .method-card:hover {
+        border-color: #0d6efd;
+        transform: translateY(-2px);
+    }
+    .method-card.active {
+        border-color: #0d6efd;
+        background-color: #f0f7ff;
+    }
+    .param-group {
+        background-color: #f8f9fa;
+        border-radius: 8px;
+        padding: 15px;
+        margin-bottom: 15px;
+    }
+    .result-card {
+        border-left: 4px solid #0d6efd;
+    }
+    .result-card.success {
+        border-left-color: #198754;
+    }
+    .result-card.warning {
+        border-left-color: #ffc107;
+    }
+    .result-card.error {
+        border-left-color: #dc3545;
+    }
+    .duration-bar {
+        height: 30px;
+        background: linear-gradient(90deg, #198754 var(--kept), #dc3545 var(--kept));
+        border-radius: 4px;
+        position: relative;
+    }
+    .duration-bar::after {
+        content: attr(data-label);
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        transform: translate(-50%, -50%);
+        color: white;
+        font-weight: bold;
+        text-shadow: 0 1px 2px rgba(0,0,0,0.5);
+    }
+    .stat-card {
+        border-radius: 10px;
+        padding: 20px;
+        text-align: center;
+    }
+    .stat-card .stat-value {
+        font-size: 2rem;
+        font-weight: bold;
+    }
+    .stat-card .stat-label {
+        color: #6c757d;
+        font-size: 0.9rem;
+    }
+    .history-item {
+        border-bottom: 1px solid #e9ecef;
+        padding: 10px 0;
+    }
+    .history-item:last-child {
+        border-bottom: none;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="row">
+    <!-- 左侧：配置面板 -->
+    <div class="col-md-6">
+        <!-- 处理方法选择 -->
+        <div class="card mb-4">
+            <div class="card-header">
+                <h5 class="mb-0"><i class="bi bi-gear"></i> 处理方法</h5>
+            </div>
+            <div class="card-body">
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <div class="method-card card h-100 active" data-method="auto" onclick="selectMethod('auto')">
+                            <div class="card-body text-center">
+                                <i class="bi bi-magic fs-1 text-primary mb-2"></i>
+                                <h6>自动选择</h6>
+                                <small class="text-muted">依次尝试所有方法，推荐使用</small>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="method-card card h-100" data-method="silence_detect" onclick="selectMethod('silence_detect')">
+                            <div class="card-body text-center">
+                                <i class="bi bi-soundwave fs-1 text-success mb-2"></i>
+                                <h6>静音检测</h6>
+                                <small class="text-muted">FFmpeg silencedetect</small>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="method-card card h-100" data-method="duration_align" onclick="selectMethod('duration_align')">
+                            <div class="card-body text-center">
+                                <i class="bi bi-align-middle fs-1 text-warning mb-2"></i>
+                                <h6>时长对齐</h6>
+                                <small class="text-muted">音视频流同步</small>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="method-card card h-100" data-method="waveform" onclick="selectMethod('waveform')">
+                            <div class="card-body text-center">
+                                <i class="bi bi-activity fs-1 text-info mb-2"></i>
+                                <h6>波形分析</h6>
+                                <small class="text-muted">RMS能量检测</small>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 参数配置 -->
+        <div class="card mb-4">
+            <div class="card-header">
+                <h5 class="mb-0"><i class="bi bi-sliders"></i> 参数配置</h5>
+            </div>
+            <div class="card-body">
+                <div class="param-group">
+                    <label class="form-label fw-bold">静音阈值 (dB)</label>
+                    <input type="range" class="form-range" id="silenceThreshold" min="-70" max="-30" value="-50" oninput="updateThresholdLabel()">
+                    <div class="d-flex justify-content-between">
+                        <small class="text-muted">更灵敏 (-70dB)</small>
+                        <span id="thresholdValue" class="badge bg-primary">-50 dB</span>
+                        <small class="text-muted">更严格 (-30dB)</small>
+                    </div>
+                </div>
+
+                <div class="param-group">
+                    <label class="form-label fw-bold">最小静音时长 (秒)</label>
+                    <input type="range" class="form-range" id="minSilenceDuration" min="0.1" max="2.0" step="0.1" value="0.3" oninput="updateDurationLabel()">
+                    <div class="d-flex justify-content-between">
+                        <small class="text-muted">0.1s</small>
+                        <span id="durationValue" class="badge bg-primary">0.3 秒</span>
+                        <small class="text-muted">2.0s</small>
+                    </div>
+                </div>
+
+                <div class="param-group">
+                    <label class="form-label fw-bold">尾部缓冲 (秒)</label>
+                    <input type="range" class="form-range" id="tailBuffer" min="0" max="0.5" step="0.05" value="0.1" oninput="updateBufferLabel()">
+                    <div class="d-flex justify-content-between">
+                        <small class="text-muted">0s</small>
+                        <span id="bufferValue" class="badge bg-primary">0.1 秒</span>
+                        <small class="text-muted">0.5s</small>
+                    </div>
+                </div>
+
+                <div class="param-group">
+                    <label class="form-label fw-bold">能量阈值 (波形分析)</label>
+                    <input type="range" class="form-range" id="energyThreshold" min="50" max="500" step="10" value="100" oninput="updateEnergyLabel()">
+                    <div class="d-flex justify-content-between">
+                        <small class="text-muted">灵敏 (50)</small>
+                        <span id="energyValue" class="badge bg-primary">100</span>
+                        <small class="text-muted">严格 (500)</small>
+                    </div>
+                </div>
+
+                <button class="btn btn-primary w-100 mt-3" onclick="saveConfig()">
+                    <i class="bi bi-save"></i> 保存配置
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 右侧：测试和统计 -->
+    <div class="col-md-6">
+        <!-- 视频测试 -->
+        <div class="card mb-4">
+            <div class="card-header">
+                <h5 class="mb-0"><i class="bi bi-play-circle"></i> 测试视频</h5>
+            </div>
+            <div class="card-body">
+                <div class="mb-3">
+                    <label class="form-label">视频路径</label>
+                    <div class="input-group">
+                        <input type="text" class="form-control" id="testVideoPath" placeholder="输入视频文件路径...">
+                        <button class="btn btn-outline-secondary" onclick="detectSilence()">
+                            <i class="bi bi-search"></i> 检测
+                        </button>
+                        <button class="btn btn-primary" onclick="testTrim()">
+                            <i class="bi bi-scissors"></i> 裁剪
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 检测结果 -->
+                <div id="detectResult" class="d-none">
+                    <hr>
+                    <h6><i class="bi bi-info-circle"></i> 检测结果</h6>
+                    <div id="detectResultContent"></div>
+                </div>
+
+                <!-- 裁剪结果 -->
+                <div id="trimResult" class="d-none">
+                    <hr>
+                    <h6><i class="bi bi-check-circle"></i> 裁剪结果</h6>
+                    <div id="trimResultContent"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 处理统计 -->
+        <div class="card mb-4">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <h5 class="mb-0"><i class="bi bi-bar-chart"></i> 处理统计</h5>
+                <button class="btn btn-sm btn-outline-primary" onclick="loadStatistics()">
+                    <i class="bi bi-arrow-clockwise"></i> 刷新
+                </button>
+            </div>
+            <div class="card-body">
+                <div class="row g-3">
+                    <div class="col-4">
+                        <div class="stat-card bg-light">
+                            <div class="stat-value text-primary" id="statTotal">0</div>
+                            <div class="stat-label">总处理数</div>
+                        </div>
+                    </div>
+                    <div class="col-4">
+                        <div class="stat-card bg-light">
+                            <div class="stat-value text-success" id="statTrimmed">0</div>
+                            <div class="stat-label">已裁剪</div>
+                        </div>
+                    </div>
+                    <div class="col-4">
+                        <div class="stat-card bg-light">
+                            <div class="stat-value text-info" id="statSaved">0s</div>
+                            <div class="stat-label">节省时长</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 方法使用统计 -->
+                <div class="mt-4">
+                    <h6>方法使用分布</h6>
+                    <div class="progress" style="height: 25px;">
+                        <div class="progress-bar bg-success" id="methodSilence" style="width: 33%">静音检测</div>
+                        <div class="progress-bar bg-warning" id="methodAlign" style="width: 33%">时长对齐</div>
+                        <div class="progress-bar bg-info" id="methodWaveform" style="width: 34%">波形分析</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 最近处理记录 -->
+        <div class="card">
+            <div class="card-header">
+                <h5 class="mb-0"><i class="bi bi-clock-history"></i> 最近处理</h5>
+            </div>
+            <div class="card-body" style="max-height: 300px; overflow-y: auto;">
+                <div id="historyList">
+                    <div class="text-center text-muted py-4">
+                        <i class="bi bi-inbox fs-1"></i>
+                        <p>暂无处理记录</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 工作原理说明 -->
+<div class="card mt-4">
+    <div class="card-header">
+        <h5 class="mb-0"><i class="bi bi-lightbulb"></i> 工作原理</h5>
+    </div>
+    <div class="card-body">
+        <div class="row">
+            <div class="col-md-4">
+                <div class="d-flex align-items-start">
+                    <div class="bg-success text-white rounded-circle p-2 me-3">
+                        <i class="bi bi-1-circle"></i>
+                    </div>
+                    <div>
+                        <h6>静音检测 (silencedetect)</h6>
+                        <p class="text-muted small mb-0">使用FFmpeg的silencedetect滤镜检测音频中的静音段落，精确定位末尾静音的起始位置。</p>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-4">
+                <div class="d-flex align-items-start">
+                    <div class="bg-warning text-white rounded-circle p-2 me-3">
+                        <i class="bi bi-2-circle"></i>
+                    </div>
+                    <div>
+                        <h6>时长对齐 (duration_align)</h6>
+                        <p class="text-muted small mb-0">检测视频流和音频流的时长差异，如果音频比视频短，则裁剪视频到音频时长。</p>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-4">
+                <div class="d-flex align-items-start">
+                    <div class="bg-info text-white rounded-circle p-2 me-3">
+                        <i class="bi bi-3-circle"></i>
+                    </div>
+                    <div>
+                        <h6>波形分析 (waveform)</h6>
+                        <p class="text-muted small mb-0">分析音频的RMS能量曲线，从末尾向前查找最后一个有效音频点，裁剪低能量尾部。</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    let currentMethod = 'auto';
+    let config = {
+        silence_threshold: -50,
+        min_silence_duration: 0.3,
+        tail_buffer: 0.1,
+        energy_threshold: 100
+    };
+
+    // 选择处理方法
+    function selectMethod(method) {
+        currentMethod = method;
+        document.querySelectorAll('.method-card').forEach(card => {
+            card.classList.remove('active');
+            if (card.dataset.method === method) {
+                card.classList.add('active');
+            }
+        });
+    }
+
+    // 更新参数标签
+    function updateThresholdLabel() {
+        const value = document.getElementById('silenceThreshold').value;
+        document.getElementById('thresholdValue').textContent = value + ' dB';
+        config.silence_threshold = parseInt(value);
+    }
+
+    function updateDurationLabel() {
+        const value = document.getElementById('minSilenceDuration').value;
+        document.getElementById('durationValue').textContent = value + ' 秒';
+        config.min_silence_duration = parseFloat(value);
+    }
+
+    function updateBufferLabel() {
+        const value = document.getElementById('tailBuffer').value;
+        document.getElementById('bufferValue').textContent = value + ' 秒';
+        config.tail_buffer = parseFloat(value);
+    }
+
+    function updateEnergyLabel() {
+        const value = document.getElementById('energyThreshold').value;
+        document.getElementById('energyValue').textContent = value;
+        config.energy_threshold = parseInt(value);
+    }
+
+    // 保存配置
+    function saveConfig() {
+        axios.post('/api/audio_trim/config', {
+            method: currentMethod,
+            ...config
+        })
+        .then(response => {
+            showAlert('配置保存成功', 'success');
+        })
+        .catch(error => {
+            showAlert('保存失败: ' + (error.response?.data?.detail || error.message), 'danger');
+        });
+    }
+
+    // 加载配置
+    function loadConfig() {
+        axios.get('/api/audio_trim/config')
+        .then(response => {
+            const data = response.data;
+            if (data.method) {
+                selectMethod(data.method);
+            }
+            if (data.silence_threshold) {
+                document.getElementById('silenceThreshold').value = data.silence_threshold;
+                updateThresholdLabel();
+            }
+            if (data.min_silence_duration) {
+                document.getElementById('minSilenceDuration').value = data.min_silence_duration;
+                updateDurationLabel();
+            }
+            if (data.tail_buffer) {
+                document.getElementById('tailBuffer').value = data.tail_buffer;
+                updateBufferLabel();
+            }
+            if (data.energy_threshold) {
+                document.getElementById('energyThreshold').value = data.energy_threshold;
+                updateEnergyLabel();
+            }
+        })
+        .catch(error => {
+            console.error('加载配置失败:', error);
+        });
+    }
+
+    // 检测静音
+    function detectSilence() {
+        const videoPath = document.getElementById('testVideoPath').value;
+        if (!videoPath) {
+            showAlert('请输入视频路径', 'warning');
+            return;
+        }
+
+        const resultDiv = document.getElementById('detectResult');
+        const contentDiv = document.getElementById('detectResultContent');
+
+        contentDiv.innerHTML = '<div class="text-center"><div class="spinner-border spinner-border-sm"></div> 检测中...</div>';
+        resultDiv.classList.remove('d-none');
+
+        axios.post('/api/audio_trim/detect', {
+            video_path: videoPath,
+            threshold_db: config.silence_threshold,
+            min_duration: config.min_silence_duration
+        })
+        .then(response => {
+            const data = response.data;
+            if (data.tail_silence) {
+                const s = data.tail_silence;
+                contentDiv.innerHTML = `
+                    <div class="result-card card warning p-3">
+                        <div class="row">
+                            <div class="col-6">
+                                <strong>视频时长:</strong> ${data.video_duration?.toFixed(2) || 'N/A'}s
+                            </div>
+                            <div class="col-6">
+                                <strong>静音起始:</strong> ${s.start.toFixed(2)}s
+                            </div>
+                            <div class="col-6">
+                                <strong>静音结束:</strong> ${s.end.toFixed(2)}s
+                            </div>
+                            <div class="col-6">
+                                <strong>静音时长:</strong> <span class="badge bg-warning">${s.duration.toFixed(2)}s</span>
+                            </div>
+                        </div>
+                        <div class="mt-3">
+                            <div class="duration-bar" style="--kept: ${((s.start / data.video_duration) * 100).toFixed(1)}%"
+                                 data-label="保留 ${s.start.toFixed(1)}s | 静音 ${s.duration.toFixed(1)}s"></div>
+                        </div>
+                    </div>
+                `;
+            } else {
+                contentDiv.innerHTML = `
+                    <div class="result-card card success p-3">
+                        <i class="bi bi-check-circle text-success"></i>
+                        未检测到末尾静音（视频时长: ${data.video_duration?.toFixed(2) || 'N/A'}s）
+                    </div>
+                `;
+            }
+        })
+        .catch(error => {
+            contentDiv.innerHTML = `
+                <div class="result-card card error p-3">
+                    <i class="bi bi-exclamation-circle text-danger"></i>
+                    检测失败: ${error.response?.data?.detail || error.message}
+                </div>
+            `;
+        });
+    }
+
+    // 测试裁剪
+    function testTrim() {
+        const videoPath = document.getElementById('testVideoPath').value;
+        if (!videoPath) {
+            showAlert('请输入视频路径', 'warning');
+            return;
+        }
+
+        if (!confirm('确定要裁剪此视频的末尾静音吗？此操作会直接修改原文件。')) {
+            return;
+        }
+
+        const resultDiv = document.getElementById('trimResult');
+        const contentDiv = document.getElementById('trimResultContent');
+
+        contentDiv.innerHTML = '<div class="text-center"><div class="spinner-border spinner-border-sm"></div> 裁剪中...</div>';
+        resultDiv.classList.remove('d-none');
+
+        axios.post('/api/audio_trim/trim', {
+            video_path: videoPath,
+            method: currentMethod,
+            ...config
+        })
+        .then(response => {
+            const data = response.data;
+            const statusClass = data.success ? (data.removed_duration > 0 ? 'success' : 'warning') : 'error';
+
+            contentDiv.innerHTML = `
+                <div class="result-card card ${statusClass} p-3">
+                    <div class="row">
+                        <div class="col-6">
+                            <strong>状态:</strong>
+                            <span class="badge ${data.success ? 'bg-success' : 'bg-danger'}">
+                                ${data.success ? '成功' : '失败'}
+                            </span>
+                        </div>
+                        <div class="col-6">
+                            <strong>使用方法:</strong> ${data.method || 'N/A'}
+                        </div>
+                        <div class="col-6">
+                            <strong>原始时长:</strong> ${data.original_duration?.toFixed(2) || 'N/A'}s
+                        </div>
+                        <div class="col-6">
+                            <strong>处理后时长:</strong> ${data.trimmed_duration?.toFixed(2) || 'N/A'}s
+                        </div>
+                        <div class="col-12 mt-2">
+                            <strong>裁剪时长:</strong>
+                            <span class="badge ${data.removed_duration > 0 ? 'bg-success' : 'bg-secondary'}">
+                                ${data.removed_duration?.toFixed(2) || 0}s
+                            </span>
+                        </div>
+                        <div class="col-12 mt-2">
+                            <strong>消息:</strong> ${data.message || 'N/A'}
+                        </div>
+                    </div>
+                </div>
+            `;
+
+            // 刷新统计
+            loadStatistics();
+        })
+        .catch(error => {
+            contentDiv.innerHTML = `
+                <div class="result-card card error p-3">
+                    <i class="bi bi-exclamation-circle text-danger"></i>
+                    裁剪失败: ${error.response?.data?.detail || error.message}
+                </div>
+            `;
+        });
+    }
+
+    // 加载统计
+    function loadStatistics() {
+        axios.get('/api/audio_trim/statistics')
+        .then(response => {
+            const data = response.data;
+            document.getElementById('statTotal').textContent = data.total_processed || 0;
+            document.getElementById('statTrimmed').textContent = data.total_trimmed || 0;
+            document.getElementById('statSaved').textContent = (data.total_saved_duration || 0).toFixed(1) + 's';
+
+            // 更新方法分布
+            const total = (data.method_counts?.silence_detect || 0) +
+                         (data.method_counts?.duration_align || 0) +
+                         (data.method_counts?.waveform_analysis || 0);
+
+            if (total > 0) {
+                const silencePercent = ((data.method_counts?.silence_detect || 0) / total * 100).toFixed(0);
+                const alignPercent = ((data.method_counts?.duration_align || 0) / total * 100).toFixed(0);
+                const waveformPercent = ((data.method_counts?.waveform_analysis || 0) / total * 100).toFixed(0);
+
+                document.getElementById('methodSilence').style.width = silencePercent + '%';
+                document.getElementById('methodAlign').style.width = alignPercent + '%';
+                document.getElementById('methodWaveform').style.width = waveformPercent + '%';
+            }
+
+            // 更新历史记录
+            if (data.recent_history && data.recent_history.length > 0) {
+                let historyHtml = '';
+                data.recent_history.forEach(item => {
+                    historyHtml += `
+                        <div class="history-item">
+                            <div class="d-flex justify-content-between">
+                                <span class="text-truncate" style="max-width: 200px;" title="${item.file_name}">
+                                    <i class="bi bi-file-earmark-play"></i> ${item.file_name}
+                                </span>
+                                <span class="badge ${item.removed_duration > 0 ? 'bg-success' : 'bg-secondary'}">
+                                    -${item.removed_duration?.toFixed(1) || 0}s
+                                </span>
+                            </div>
+                            <small class="text-muted">${item.method} | ${item.timestamp || ''}</small>
+                        </div>
+                    `;
+                });
+                document.getElementById('historyList').innerHTML = historyHtml;
+            }
+        })
+        .catch(error => {
+            console.error('加载统计失败:', error);
+        });
+    }
+
+    // 页面加载
+    document.addEventListener('DOMContentLoaded', function() {
+        loadConfig();
+        loadStatistics();
+    });
+</script>
+{% endblock %}

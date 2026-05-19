@@ -1,0 +1,487 @@
+{% extends "base.html" %}
+
+{% block title %}人声分离工具 - HeyGem 管理系统{% endblock %}
+
+{% block page_title %}🎵 人声分离工具{% endblock %}
+
+{% block page_actions %}
+<button type="button" class="btn btn-outline-info" onclick="refreshQuota()">
+    <i class="bi bi-arrow-clockwise"></i> 刷新配额
+</button>
+{% endblock %}
+
+{% block content %}
+<div id="alert-container"></div>
+
+<!-- 配额显示 -->
+<div class="row mb-4">
+    <div class="col-md-12">
+        <div class="card border-info">
+            <div class="card-body">
+                <div class="row text-center">
+                    <div class="col-md-6">
+                        <h6 class="text-muted mb-1">今日配额</h6>
+                        <h3 class="mb-0" id="dailyQuota">
+                            <span id="dailyUsed">-</span> / <span id="dailyLimit">-</span>
+                        </h3>
+                        <small class="text-muted">剩余 <span id="dailyRemaining" class="text-info">-</span> 次</small>
+                    </div>
+                    <div class="col-md-6">
+                        <h6 class="text-muted mb-1">本月配额</h6>
+                        <h3 class="mb-0" id="monthlyQuota">
+                            <span id="monthlyUsed">-</span> / <span id="monthlyLimit">-</span>
+                        </h3>
+                        <small class="text-muted">剩余 <span id="monthlyRemaining" class="text-info">-</span> 次</small>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row">
+    <!-- 左侧：上传和设置 -->
+    <div class="col-md-5">
+        <div class="card mb-4">
+            <div class="card-header">
+                <h5 class="card-title mb-0"><i class="bi bi-cloud-upload"></i> 上传音频文件</h5>
+            </div>
+            <div class="card-body">
+                <form id="uploadForm" enctype="multipart/form-data">
+                    <div class="mb-3">
+                        <label for="audioFile" class="form-label">选择音频文件</label>
+                        <input type="file" class="form-control" id="audioFile" accept=".mp3,.wav,.flac,.ogg,.m4a,.aac" required>
+                        <div class="form-text">
+                            支持格式: MP3, WAV, FLAC, OGG, M4A, AAC<br>
+                            最大文件大小: 100MB
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label for="taskName" class="form-label">任务名称</label>
+                        <input type="text" class="form-control" id="taskName" placeholder="例如: 我的歌曲" required>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">分离模式</label>
+                        <div class="form-check">
+                            <input class="form-check-input" type="radio" name="separationMode" id="mode2stem" value="2stem" checked>
+                            <label class="form-check-label" for="mode2stem">
+                                <strong>2轨分离</strong> （人声 + 伴奏）
+                            </label>
+                        </div>
+                        <div class="form-check">
+                            <input class="form-check-input" type="radio" name="separationMode" id="mode4stem" value="4stem">
+                            <label class="form-check-label" for="mode4stem">
+                                <strong>4轨分离</strong> （人声 + 鼓 + 贝斯 + 其他）
+                            </label>
+                        </div>
+                        <div class="form-text">4轨分离耗时更长，但可获得更细致的分轨</div>
+                    </div>
+
+                    <button type="submit" class="btn btn-primary w-100" id="uploadBtn">
+                        <i class="bi bi-upload"></i> 开始分离
+                    </button>
+                </form>
+            </div>
+        </div>
+
+        <!-- 说明卡片 -->
+        <div class="card">
+            <div class="card-header">
+                <h6 class="card-title mb-0"><i class="bi bi-info-circle"></i> 使用说明</h6>
+            </div>
+            <div class="card-body">
+                <ol class="small mb-0">
+                    <li>选择音频文件并设置任务名称</li>
+                    <li>选择分离模式（2轨或4轨）</li>
+                    <li>点击"开始分离"上传并创建任务</li>
+                    <li>等待处理完成（通常1-5分钟）</li>
+                    <li>下载分离结果文件</li>
+                </ol>
+                <hr>
+                <p class="small mb-0"><i class="bi bi-lightbulb"></i> <strong>提示:</strong> 使用GPU加速，音质更好但需排队等待</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- 右侧：任务列表 -->
+    <div class="col-md-7">
+        <div class="card">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <h5 class="card-title mb-0"><i class="bi bi-list-task"></i> 我的任务</h5>
+                <button type="button" class="btn btn-sm btn-outline-secondary" onclick="loadTasks()">
+                    <i class="bi bi-arrow-clockwise"></i> 刷新
+                </button>
+            </div>
+            <div class="card-body" style="max-height: 600px; overflow-y: auto;">
+                <div id="tasksList">
+                    <div class="text-center text-muted py-5">
+                        <i class="bi bi-inbox" style="font-size: 3rem;"></i>
+                        <p class="mt-3">暂无任务</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 上传进度模态框 -->
+<div class="modal fade" id="uploadProgressModal" tabindex="-1" aria-hidden="true" data-bs-backdrop="static" data-bs-keyboard="false">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">正在上传...</h5>
+            </div>
+            <div class="modal-body">
+                <div class="progress">
+                    <div class="progress-bar progress-bar-striped progress-bar-animated" id="uploadProgressBar"
+                         role="progressbar" style="width: 0%">0%</div>
+                </div>
+                <p class="mt-3 mb-0 text-center" id="uploadStatus">准备上传...</p>
+            </div>
+        </div>
+    </div>
+</div>
+
+{% endblock %}
+
+{% block extra_js %}
+<script>
+let currentFileInfo = null;
+let taskRefreshInterval = null;
+
+// 页面加载时初始化
+document.addEventListener('DOMContentLoaded', function() {
+    loadQuota();
+    loadTasks();
+    startAutoRefresh();
+});
+
+// 加载配额信息
+async function loadQuota() {
+    try {
+        const response = await fetch('/api/vocal-separation/quota', {
+            headers: {
+                'Authorization': `Bearer ${localStorage.getItem('access_token')}`
+            }
+        });
+
+        if (response.ok) {
+            const quota = await response.json();
+
+            if (quota.is_unlimited) {
+                document.getElementById('dailyQuota').innerHTML = '<span class="badge bg-success">无限制</span>';
+                document.getElementById('monthlyQuota').innerHTML = '<span class="badge bg-success">无限制</span>';
+                document.getElementById('dailyRemaining').textContent = '∞';
+                document.getElementById('monthlyRemaining').textContent = '∞';
+            } else {
+                document.getElementById('dailyUsed').textContent = quota.daily_used;
+                document.getElementById('dailyLimit').textContent = quota.daily_limit;
+                document.getElementById('dailyRemaining').textContent = quota.daily_remaining;
+                document.getElementById('monthlyUsed').textContent = quota.monthly_used;
+                document.getElementById('monthlyLimit').textContent = quota.monthly_limit;
+                document.getElementById('monthlyRemaining').textContent = quota.monthly_remaining;
+            }
+        }
+    } catch (error) {
+        console.error('加载配额失败:', error);
+    }
+}
+
+// 刷新配额
+function refreshQuota() {
+    loadQuota();
+    showAlert('配额信息已刷新', 'success');
+}
+
+// 处理文件上传表单提交
+document.getElementById('uploadForm').addEventListener('submit', async function(e) {
+    e.preventDefault();
+
+    const fileInput = document.getElementById('audioFile');
+    const taskName = document.getElementById('taskName').value;
+    const mode = document.querySelector('input[name="separationMode"]:checked').value;
+
+    if (!fileInput.files[0]) {
+        showAlert('请选择音频文件', 'warning');
+        return;
+    }
+
+    // 检查文件大小
+    const maxSize = 100 * 1024 * 1024; // 100MB
+    if (fileInput.files[0].size > maxSize) {
+        showAlert('文件过大！最大支持100MB', 'danger');
+        return;
+    }
+
+    // 显示上传进度模态框
+    const modal = new bootstrap.Modal(document.getElementById('uploadProgressModal'));
+    modal.show();
+
+    try {
+        // 第1步：上传文件
+        updateUploadStatus('正在上传文件...', 20);
+        const formData = new FormData();
+        formData.append('file', fileInput.files[0]);
+
+        const uploadResponse = await fetch('/api/vocal-separation/upload', {
+            method: 'POST',
+            headers: {
+                'Authorization': `Bearer ${localStorage.getItem('access_token')}`
+            },
+            body: formData
+        });
+
+        if (!uploadResponse.ok) {
+            const error = await uploadResponse.json();
+            throw new Error(error.detail || '上传失败');
+        }
+
+        const fileInfo = await uploadResponse.json();
+        updateUploadStatus('文件上传成功，正在创建任务...', 60);
+
+        // 第2步：创建分离任务
+        const taskData = new FormData();
+        taskData.append('task_name', taskName);
+        taskData.append('input_file_path', fileInfo.file_path);
+        taskData.append('separation_mode', mode);
+
+        const taskResponse = await fetch('/api/vocal-separation/tasks', {
+            method: 'POST',
+            headers: {
+                'Authorization': `Bearer ${localStorage.getItem('access_token')}`
+            },
+            body: taskData
+        });
+
+        if (!taskResponse.ok) {
+            const error = await taskResponse.json();
+            throw new Error(error.detail || '创建任务失败');
+        }
+
+        updateUploadStatus('任务创建成功！', 100);
+
+        setTimeout(() => {
+            modal.hide();
+            showAlert('任务已提交，正在处理中...', 'success');
+            loadTasks();
+            loadQuota();
+            document.getElementById('uploadForm').reset();
+        }, 1000);
+
+    } catch (error) {
+        modal.hide();
+        showAlert(error.message, 'danger');
+    }
+});
+
+// 更新上传状态
+function updateUploadStatus(message, progress) {
+    document.getElementById('uploadStatus').textContent = message;
+    const bar = document.getElementById('uploadProgressBar');
+    bar.style.width = progress + '%';
+    bar.textContent = progress + '%';
+}
+
+// 加载任务列表
+async function loadTasks() {
+    try {
+        const response = await fetch('/api/vocal-separation/tasks?limit=20', {
+            headers: {
+                'Authorization': `Bearer ${localStorage.getItem('access_token')}`
+            }
+        });
+
+        if (response.ok) {
+            const tasks = await response.json();
+            renderTasks(tasks);
+        }
+    } catch (error) {
+        console.error('加载任务失败:', error);
+    }
+}
+
+// 渲染任务列表
+function renderTasks(tasks) {
+    const container = document.getElementById('tasksList');
+
+    if (tasks.length === 0) {
+        container.innerHTML = `
+            <div class="text-center text-muted py-5">
+                <i class="bi bi-inbox" style="font-size: 3rem;"></i>
+                <p class="mt-3">暂无任务</p>
+            </div>
+        `;
+        return;
+    }
+
+    container.innerHTML = tasks.map(task => renderTask(task)).join('');
+}
+
+// 渲染单个任务
+function renderTask(task) {
+    const statusBadge = getStatusBadge(task.status);
+    let progressBar = '';
+
+    if (task.status === 'processing' || task.status === 'queued') {
+        const progress = task.progress || 0;
+        const progressColor = progress < 30 ? 'bg-info' : progress < 70 ? 'bg-primary' : 'bg-success';
+        const progressText = task.status === 'queued' ? '等待中...' : `处理中: ${progress}%`;
+
+        progressBar = `
+            <div class="progress mt-2" style="height: 20px;">
+                <div class="progress-bar progress-bar-striped progress-bar-animated ${progressColor}"
+                     role="progressbar" style="width: ${Math.max(progress, 5)}%"
+                     aria-valuenow="${progress}" aria-valuemin="0" aria-valuemax="100">
+                    ${progress}%
+                </div>
+            </div>
+            <small class="text-muted">${progressText}</small>
+        `;
+    }
+
+    const downloadButtons = task.status === 'completed' ? renderDownloadButtons(task) : '';
+    const deleteButton = `
+        <button class="btn btn-sm btn-outline-danger" onclick="deleteTask('${task.task_uuid}')">
+            <i class="bi bi-trash"></i>
+        </button>
+    `;
+
+    return `
+        <div class="card mb-3">
+            <div class="card-body">
+                <div class="d-flex justify-content-between align-items-start">
+                    <div>
+                        <h6 class="mb-1">
+                            <i class="bi bi-music-note"></i> ${task.task_name}
+                            ${statusBadge}
+                        </h6>
+                        <small class="text-muted">
+                            ${task.separation_mode === '2stem' ? '2轨分离' : '4轨分离'} |
+                            ${new Date(task.created_time).toLocaleString('zh-CN')}
+                        </small>
+                    </div>
+                    <div>
+                        ${deleteButton}
+                    </div>
+                </div>
+                ${progressBar}
+                ${task.error_reason ? `<div class="alert alert-danger mt-2 mb-0 py-1"><small>${task.error_reason}</small></div>` : ''}
+                ${downloadButtons}
+            </div>
+        </div>
+    `;
+}
+
+// 获取状态徽章
+function getStatusBadge(status) {
+    const badges = {
+        'new': '<span class="badge bg-secondary">新建</span>',
+        'queued': '<span class="badge bg-info">排队中</span>',
+        'processing': '<span class="badge bg-primary">处理中</span>',
+        'completed': '<span class="badge bg-success">已完成</span>',
+        'failed': '<span class="badge bg-danger">失败</span>'
+    };
+    return badges[status] || '';
+}
+
+// 渲染下载按钮
+function renderDownloadButtons(task) {
+    const buttons = [];
+
+    if (task.output_vocals_path) {
+        buttons.push(`<a href="/api/vocal-separation/tasks/${task.task_uuid}/download/vocals"
+                         class="btn btn-sm btn-success" download>
+                         <i class="bi bi-download"></i> 人声
+                      </a>`);
+    }
+
+    if (task.output_accompaniment_path) {
+        buttons.push(`<a href="/api/vocal-separation/tasks/${task.task_uuid}/download/accompaniment"
+                         class="btn btn-sm btn-primary" download>
+                         <i class="bi bi-download"></i> 伴奏
+                      </a>`);
+    }
+
+    if (task.separation_mode === '4stem') {
+        if (task.output_drums_path) {
+            buttons.push(`<a href="/api/vocal-separation/tasks/${task.task_uuid}/download/drums"
+                             class="btn btn-sm btn-info" download>
+                             <i class="bi bi-download"></i> 鼓
+                          </a>`);
+        }
+        if (task.output_bass_path) {
+            buttons.push(`<a href="/api/vocal-separation/tasks/${task.task_uuid}/download/bass"
+                             class="btn btn-sm btn-warning" download>
+                             <i class="bi bi-download"></i> 贝斯
+                          </a>`);
+        }
+    }
+
+    return buttons.length > 0 ? `<div class="mt-2">${buttons.join(' ')}</div>` : '';
+}
+
+// 删除任务
+async function deleteTask(taskUuid) {
+    if (!confirm('确定要删除此任务吗？相关文件也将被删除。')) {
+        return;
+    }
+
+    try {
+        const response = await fetch(`/api/vocal-separation/tasks/${taskUuid}`, {
+            method: 'DELETE',
+            headers: {
+                'Authorization': `Bearer ${localStorage.getItem('access_token')}`
+            }
+        });
+
+        if (response.ok) {
+            showAlert('任务已删除', 'success');
+            loadTasks();
+            loadQuota();
+        } else {
+            const error = await response.json();
+            showAlert(error.detail || '删除失败', 'danger');
+        }
+    } catch (error) {
+        showAlert('删除失败: ' + error.message, 'danger');
+    }
+}
+
+// 自动刷新任务列表
+function startAutoRefresh() {
+    // 每5秒刷新一次任务列表
+    taskRefreshInterval = setInterval(() => {
+        loadTasks();
+    }, 5000);
+}
+
+// 停止自动刷新
+function stopAutoRefresh() {
+    if (taskRefreshInterval) {
+        clearInterval(taskRefreshInterval);
+    }
+}
+
+// 显示提示信息
+function showAlert(message, type = 'info') {
+    const alertContainer = document.getElementById('alert-container');
+    const alert = document.createElement('div');
+    alert.className = `alert alert-${type} alert-dismissible fade show`;
+    alert.innerHTML = `
+        ${message}
+        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+    `;
+    alertContainer.appendChild(alert);
+
+    // 3秒后自动关闭
+    setTimeout(() => {
+        alert.remove();
+    }, 3000);
+}
+
+// 页面卸载时停止刷新
+window.addEventListener('beforeunload', stopAutoRefresh);
+</script>
+{% endblock %}

@@ -27,10 +27,211 @@ from database import (
 )
 from auth import require_login, require_admin
 from y_utils.logger import logger
+from config_manager import get_result_dir, get_data_dir
 from process_video import merge_digital_with_material
+from material_sync_service import resolve_material_path, get_material_sync_service
+from bgm_processor import add_bgm_to_video, get_bgm_processor
+import configparser
+import re
 
 # ✅ 线程池配置 - 支持并发处理，每个任务使用独立目录
 grouped_mix_executor = ThreadPoolExecutor(max_workers=3, thread_name_prefix="GroupedMixWorker")
+
+
+def get_grouped_mix_output_path_format() -> str:
+    """
+    从配置文件获取分组混剪输出路径格式
+
+    Returns:
+        'uuid' - 按UUID存放: result/grouped_mix/{uuid}/final_output.mp4
+        'group_video' - 按素材分组+视频名称存放: result/grouped_mix/{group_name}/{video_name}.mp4
+    """
+    try:
+        config = configparser.ConfigParser()
+        config.read('config/config.ini', encoding='utf-8')
+        if config.has_section('GROUPED_MIX'):
+            return config.get('GROUPED_MIX', 'output_path_format', fallback='uuid').strip()
+    except Exception as e:
+        logger.warning(f"读取分组混剪路径配置失败: {e}")
+    return 'uuid'
+
+
+def set_grouped_mix_output_path_format(path_format: str) -> bool:
+    """
+    设置分组混剪输出路径格式
+
+    Args:
+        path_format: 'uuid' 或 'group_video'
+
+    Returns:
+        是否设置成功
+    """
+    try:
+        config = configparser.ConfigParser()
+        config.read('config/config.ini', encoding='utf-8')
+
+        if not config.has_section('GROUPED_MIX'):
+            config.add_section('GROUPED_MIX')
+
+        config.set('GROUPED_MIX', 'output_path_format', path_format)
+
+        with open('config/config.ini', 'w', encoding='utf-8') as f:
+            config.write(f)
+
+        logger.info(f"分组混剪输出路径格式已设置为: {path_format}")
+        return True
+    except Exception as e:
+        logger.error(f"设置分组混剪路径配置失败: {e}")
+        return False
+
+
+def sanitize_filename(name: str) -> str:
+    """
+    清理文件名，移除不合法字符
+    """
+    # 移除或替换不合法的文件名字符
+    sanitized = re.sub(r'[\\/:*?"<>|]', '_', name)
+    # 移除前后空格
+    sanitized = sanitized.strip()
+    # 限制长度
+    if len(sanitized) > 100:
+        sanitized = sanitized[:100]
+    return sanitized or 'unnamed'
+
+
+def normalize_path(path: str) -> str:
+    """
+    标准化路径格式（Windows本地环境）
+
+    示例:
+        E:\\shipin\\sucai\\长城 -> E:/shipin/sucai/长城
+        E:/shipin/sucai/长城 -> E:/shipin/sucai/长城 (不变)
+        /mnt/e/shipin/sucai/长城 -> E:/shipin/sucai/长城 (WSL路径转Windows)
+
+    Args:
+        path: 输入路径（可能是Windows格式或WSL格式）
+
+    Returns:
+        标准化的本地路径（使用正斜杠）
+    """
+    if not path:
+        return path
+
+    path = path.strip()
+
+    # 如果是 WSL 路径格式，转换为 Windows 路径
+    if path.startswith('/mnt/'):
+        # /mnt/e/shipin/sucai -> E:/shipin/sucai
+        parts = path.split('/')
+        if len(parts) >= 3:
+            drive_letter = parts[2].upper()
+            rest_path = '/'.join(parts[3:])
+            path = f"{drive_letter}:/{rest_path}"
+            logger.info(f"路径转换(WSL->Windows): {path}")
+            return path
+
+    # 检测 Windows 路径格式: C:\xxx 或 C:/xxx，统一为正斜杠
+    windows_path_pattern = re.match(r'^([A-Za-z]):[/\\](.*)$', path)
+    if windows_path_pattern:
+        drive_letter = windows_path_pattern.group(1).upper()
+        rest_path = windows_path_pattern.group(2)
+        # 将反斜杠替换为正斜杠
+        rest_path = rest_path.replace('\\', '/')
+        return f"{drive_letter}:/{rest_path}"
+
+    # 其他情况，尝试将反斜杠替换为正斜杠
+    return path.replace('\\', '/')
+
+
+# 检测运行环境
+def is_running_in_wsl() -> bool:
+    """检测当前是否在WSL环境中运行"""
+    try:
+        with open('/proc/version', 'r') as f:
+            content = f.read().lower()
+            return 'microsoft' in content or 'wsl' in content
+    except:
+        return False
+
+
+# 转换Windows路径为WSL路径（当运行在WSL环境时）
+def convert_windows_path_to_wsl(path: str) -> str:
+    """
+    转换Windows路径为WSL路径格式
+
+    当运行在WSL环境时，将Windows路径转换为WSL可识别的格式：
+        E:\\shipin\\sucai -> /mnt/e/shipin/sucai
+        E:/shipin/sucai -> /mnt/e/shipin/sucai
+
+    当运行在Windows原生环境时，返回规范化的Windows路径
+
+    Args:
+        path: 输入路径（可能是Windows格式）
+
+    Returns:
+        转换后的路径
+    """
+    if not path:
+        return path
+
+    path = path.strip()
+
+    # 如果已经是WSL路径格式，直接返回
+    if path.startswith('/mnt/'):
+        return path
+
+    # 检测是否在WSL环境运行
+    running_in_wsl = is_running_in_wsl()
+
+    # 检测 Windows 路径格式: C:\xxx 或 C:/xxx
+    windows_path_pattern = re.match(r'^([A-Za-z]):[/\\](.*)$', path)
+
+    if windows_path_pattern:
+        drive_letter = windows_path_pattern.group(1).lower()
+        rest_path = windows_path_pattern.group(2)
+        # 将反斜杠替换为正斜杠
+        rest_path = rest_path.replace('\\', '/')
+
+        if running_in_wsl:
+            # WSL环境：转换为 /mnt/x/... 格式
+            wsl_path = f"/mnt/{drive_letter}/{rest_path}"
+            logger.info(f"路径转换(Windows->WSL): {path} -> {wsl_path}")
+            return wsl_path
+        else:
+            # Windows原生环境：返回规范化的Windows路径
+            return f"{drive_letter.upper()}:/{rest_path}"
+
+    # 其他情况，尝试将反斜杠替换为正斜杠
+    return path.replace('\\', '/')
+
+
+def generate_grouped_mix_output_path(grouped_mix_uuid: str, group_name: str, video_name: str) -> str:
+    """
+    根据配置生成分组混剪输出路径
+
+    Args:
+        grouped_mix_uuid: 混剪UUID
+        group_name: 素材分组名称
+        video_name: 视频名称
+
+    Returns:
+        输出文件完整路径
+    """
+    path_format = get_grouped_mix_output_path_format()
+    result_base = get_result_dir()
+
+    if path_format == 'group_video':
+        # 按素材分组+视频名称存放
+        safe_group_name = sanitize_filename(group_name)
+        safe_video_name = sanitize_filename(video_name)
+        result_dir = os.path.join(result_base, "grouped_mix", safe_group_name)
+        os.makedirs(result_dir, exist_ok=True)
+        return os.path.join(result_dir, f"{safe_video_name}.mp4")
+    else:
+        # 默认按UUID存放
+        result_dir = os.path.join(result_base, "grouped_mix", grouped_mix_uuid)
+        os.makedirs(result_dir, exist_ok=True)
+        return os.path.join(result_dir, "final_output.mp4")
 
 
 class GroupedMixStartRequest(BaseModel):
@@ -58,6 +259,30 @@ def register_grouped_mix_apis(app: FastAPI):
         # 检查状态（只有新建和失败状态可以重新合成）
         if grouped_mix.status not in ['new', 'failed']:
             raise HTTPException(status_code=400, detail="只有新建或失败状态的分组混剪可以合成")
+
+        # 检查关联的分组任务是否已完成
+        from database import get_grouped_task_by_uuid
+        grouped_task = get_grouped_task_by_uuid(db, grouped_mix.grouped_task_uuid)
+        if not grouped_task:
+            raise HTTPException(status_code=400, detail="关联的分组任务不存在")
+
+        # 状态映射（用于友好显示）
+        status_names = {
+            'new': '新建',
+            'pending': '等待中',
+            'processing': '处理中',
+            'completed': '已完成',
+            'failed': '失败'
+        }
+        task_status_name = status_names.get(grouped_task.status, grouped_task.status)
+
+        if grouped_task.status == 'failed':
+            raise HTTPException(status_code=400,
+                detail=f"关联的分组任务已失败，请先重新处理分组任务")
+
+        if grouped_task.status != 'completed':
+            raise HTTPException(status_code=400,
+                detail=f"分组任务尚未完成（当前状态: {task_status_name}），请等待任务完成后再合成混剪")
 
         # 提交合成任务
         grouped_mix_executor.submit(process_grouped_mix_video, grouped_mix_uuid)
@@ -107,14 +332,25 @@ def process_grouped_mix_video(grouped_mix_uuid: str):
         update_grouped_mix_video_status(db, grouped_mix_uuid, 'processing')
         logger.info(f"开始处理分组混剪任务: {grouped_mix_uuid}")
 
-        # 获取分组任务和素材分组
+        # 获取分组任务
         from database import get_grouped_task_by_uuid
         grouped_task = get_grouped_task_by_uuid(db, grouped_mix.grouped_task_uuid)
-        material_group = get_group_by_uuid(db, grouped_mix.material_group_uuid)
 
-        if not grouped_task or not material_group:
-            update_grouped_mix_video_status(db, grouped_mix_uuid, 'failed', error_reason="关联的分组任务或素材分组不存在")
+        if not grouped_task:
+            update_grouped_mix_video_status(db, grouped_mix_uuid, 'failed', error_reason="关联的分组任务不存在")
             return
+
+        # 检查素材来源：优先使用material_folder_path，其次使用material_group_uuid
+        use_folder_path = bool(grouped_mix.material_folder_path and grouped_mix.material_folder_path.strip())
+        material_group = None
+
+        if not use_folder_path:
+            # 兼容旧逻辑：使用素材分组
+            if grouped_mix.material_group_uuid:
+                material_group = get_group_by_uuid(db, grouped_mix.material_group_uuid)
+            if not material_group:
+                update_grouped_mix_video_status(db, grouped_mix_uuid, 'failed', error_reason="未指定素材文件夹路径或素材分组")
+                return
 
         # 检查分组任务是否已完成
         if grouped_task.status != 'completed':
@@ -150,29 +386,111 @@ def process_grouped_mix_video(grouped_mix_uuid: str):
             
         logger.info(f"使用数字人视频: {digital_human_video_path}")
 
-        # 获取素材分组中的所有素材
+        # 获取素材视频列表
         material_videos = []
-        grouped_materials = db.query(GroupedMaterial).filter(
-            GroupedMaterial.group_uuid == material_group.group_uuid
-        ).order_by(GroupedMaterial.order_index).all()
-        
-        for grouped_material in grouped_materials:
-            material = db.query(Material).filter(
-                Material.material_uuid == grouped_material.material_uuid
-            ).first()
-            if material and os.path.exists(material.file_path):
-                # 检查是否为视频文件
-                file_extension = os.path.splitext(material.file_name)[1].lower()
-                if file_extension in ['.mp4', '.avi', '.mov', '.mkv']:
-                    material_videos.append({
-                        'path': material.file_path,
-                        'order_index': grouped_material.order_index,
-                        'uuid': material.material_uuid
-                    })
+        video_extensions = ['.mp4', '.avi', '.mov', '.mkv', '.wmv', '.flv']
 
-        if not material_videos:
-            update_grouped_mix_video_status(db, grouped_mix_uuid, 'failed', error_reason="素材分组中没有可用的视频素材")
-            return
+        if use_folder_path:
+            # 新逻辑：直接扫描本地文件夹
+            # 自动转换 Windows 路径为 WSL 路径
+            folder_path = convert_windows_path_to_wsl(grouped_mix.material_folder_path.strip())
+            logger.info(f"从本地文件夹扫描素材: {folder_path}")
+
+            if not os.path.isdir(folder_path):
+                error_msg = f"素材文件夹不存在或无法访问: {folder_path}"
+                logger.error(error_msg)
+                update_grouped_mix_video_status(db, grouped_mix_uuid, 'failed', error_reason=error_msg)
+                return
+
+            # 扫描文件夹中的视频文件
+            video_files = []
+            for file_name in os.listdir(folder_path):
+                file_extension = os.path.splitext(file_name)[1].lower()
+                if file_extension in video_extensions:
+                    file_path = os.path.join(folder_path, file_name)
+                    if os.path.isfile(file_path):
+                        video_files.append((file_name, file_path))
+
+            # 按文件名排序
+            video_files.sort(key=lambda x: x[0])
+
+            logger.info(f"文件夹 {folder_path} 包含 {len(video_files)} 个视频文件")
+
+            for idx, (file_name, file_path) in enumerate(video_files):
+                material_videos.append({
+                    'path': file_path,
+                    'order_index': idx,
+                    'uuid': f"folder_{idx}",  # 生成一个唯一标识
+                    'file_name': file_name
+                })
+                logger.info(f"✓ 找到素材: {file_name}")
+
+            if not material_videos:
+                error_msg = f"文件夹中没有视频文件: {folder_path}"
+                logger.error(error_msg)
+                update_grouped_mix_video_status(db, grouped_mix_uuid, 'failed', error_reason=error_msg)
+                return
+
+            logger.info(f"从文件夹扫描到 {len(material_videos)} 个视频文件")
+
+        else:
+            # 旧逻辑：从数据库素材分组获取
+            grouped_materials = db.query(GroupedMaterial).filter(
+                GroupedMaterial.group_uuid == material_group.group_uuid
+            ).order_by(GroupedMaterial.order_index).all()
+
+            # 初始化素材同步服务（确保索引已建立）
+            material_sync_service = get_material_sync_service()
+            if not material_sync_service._file_index:
+                logger.info("素材索引为空，执行一次扫描...")
+                material_sync_service.force_scan()
+
+            logger.info(f"素材分组 {material_group.name} 包含 {len(grouped_materials)} 条素材记录")
+
+            for grouped_material in grouped_materials:
+                material = db.query(Material).filter(
+                    Material.material_uuid == grouped_material.material_uuid
+                ).first()
+                if not material:
+                    logger.warning(f"素材记录不存在: {grouped_material.material_uuid}")
+                    continue
+
+                # 使用智能路径匹配
+                resolved_path = resolve_material_path(material.file_path)
+
+                if resolved_path:
+                    # 如果路径发生变化，更新数据库
+                    if resolved_path != material.file_path:
+                        logger.info(f"更新素材路径: {material.file_name}")
+                        logger.info(f"  旧路径: {material.file_path}")
+                        logger.info(f"  新路径: {resolved_path}")
+                        material.file_path = resolved_path
+                        db.commit()
+
+                    # 检查是否为视频文件
+                    file_extension = os.path.splitext(material.file_name)[1].lower()
+                    if file_extension in video_extensions:
+                        material_videos.append({
+                            'path': resolved_path,
+                            'order_index': grouped_material.order_index,
+                            'uuid': material.material_uuid
+                        })
+                        logger.info(f"✓ 找到素材: {material.file_name}")
+                    else:
+                        logger.warning(f"非视频文件: {material.file_name} ({file_extension})")
+                else:
+                    logger.warning(f"✗ 素材文件不存在且无法匹配: {material.file_name}")
+                    logger.warning(f"  原路径: {material.file_path}")
+
+            if not material_videos:
+                # 提供更详细的错误信息
+                error_msg = f"素材分组中没有可用的视频素材 (共{len(grouped_materials)}条记录均无法解析)"
+                logger.error(error_msg)
+                logger.error(f"请检查素材目录配置: {material_sync_service.base_dir}")
+                update_grouped_mix_video_status(db, grouped_mix_uuid, 'failed', error_reason=error_msg)
+                return
+
+            logger.info(f"成功解析 {len(material_videos)}/{len(grouped_materials)} 个素材文件")
 
         # 将素材拆分成2秒的片段
         logger.info(f"开始将 {len(material_videos)} 个素材拆分成2秒片段")
@@ -185,7 +503,8 @@ def process_grouped_mix_video(grouped_mix_uuid: str):
         os.makedirs(segment_dir, exist_ok=True)
         logger.info(f"使用独立工作目录: {task_work_dir}")
         logger.info(f"segment文件将保存到任务目录: {segment_dir}")
-        
+        target_fps = 50
+
         for mat_idx, material_video in enumerate(material_videos):
             try:
                 logger.info(f"拆分素材 {mat_idx + 1}/{len(material_videos)}: {material_video['uuid']}")
@@ -216,31 +535,48 @@ def process_grouped_mix_video(grouped_mix_uuid: str):
                     
                     # 尝试写入视频文件，处理音频可能出错的情况
                     try:
-                        segment_clip.write_videofile(
-                            segment_path,
-                            codec='libx264',
-                            audio_codec='aac',
-                            fps=25,
-                            preset='ultrafast',
-                            bitrate='2000k',
-                            logger=None,  # 减少日志输出
-                            temp_audiofile=os.path.join(task_work_dir, f"temp_audio_{mat_idx}_{seg_idx}.m4a")  # 指定临时音频文件路径
-                        )
-                    except (AttributeError, OSError) as audio_error:
+                        # ✅ 检查片段是否有音频，没有音频就直接无音频输出
+                        has_audio = segment_clip.audio is not None
+
+                        if has_audio:
+                            segment_clip.write_videofile(
+                                segment_path,
+                                codec='libx264',
+                                audio_codec='aac',
+                                fps=50,
+                                preset='ultrafast',
+                                bitrate='2000k',
+                                logger=None,  # 减少日志输出
+                                temp_audiofile=os.path.join(task_work_dir, f"temp_audio_{mat_idx}_{seg_idx}.m4a")  # 指定临时音频文件路径
+                            )
+                        else:
+                            # 片段本身没有音频，直接无音频输出
+                            logger.info(f"片段 {mat_idx}_{seg_idx} 无音频轨道，使用无音频输出")
+                            segment_clip.write_videofile(
+                                segment_path,
+                                codec='libx264',
+                                audio=False,
+                                fps=50,
+                                preset='ultrafast',
+                                bitrate='2000k',
+                                logger=None
+                            )
+                    except (AttributeError, OSError, TypeError) as audio_error:
                         # 如果音频处理失败，尝试不带音频输出
-                        logger.warning(f"音频处理失败，尝试无音频输出: {audio_error}")
+                        logger.warning(f"音频处理失败(片段 {mat_idx}_{seg_idx})，尝试无音频输出: {audio_error}")
                         try:
                             segment_clip.write_videofile(
                                 segment_path,
                                 codec='libx264',
                                 audio=False,
-                                fps=25,
+                                fps=50,
                                 preset='ultrafast',
                                 bitrate='2000k',
                                 logger=None
                             )
+                            logger.info(f"✓ 片段 {mat_idx}_{seg_idx} 已使用无音频输出成功生成")
                         except Exception as e:
-                            logger.error(f"无音频输出也失败: {e}")
+                            logger.error(f"✗ 无音频输出也失败(片段 {mat_idx}_{seg_idx}): {e}")
                             segment_clip.close()
                             continue
                     
@@ -313,6 +649,7 @@ def process_grouped_mix_video(grouped_mix_uuid: str):
         # 获取数字人视频时长，用于合理分配素材
         dh_clip = VideoFileClip(digital_human_video_path)
         dh_duration = dh_clip.duration
+        dh_clip.close()
         logger.info(f"数字人视频总时长: {dh_duration:.2f}秒")
         
         # 循环使用所有素材片段创建一个完整的素材背景视频
@@ -354,7 +691,7 @@ def process_grouped_mix_video(grouped_mix_uuid: str):
             temp_material_bg,
             codec='libx264',
             audio=False,  # 素材背景不需要音频
-            fps=25,
+            fps=50,
             preset='ultrafast',
             bitrate='2000k',
             logger=None
@@ -370,15 +707,29 @@ def process_grouped_mix_video(grouped_mix_uuid: str):
         logger.info(f"混剪数字人视频与素材背景")
         
         try:
+            # 转场参数
+            transition_enabled = getattr(grouped_mix, 'transition_enabled', 'false') == 'true'
+            transition_type = getattr(grouped_mix, 'transition_type', 'fade')
+            transition_duration = float(getattr(grouped_mix, 'transition_duration', '0.5') or '0.5')
+            dm_transition = getattr(grouped_mix, 'digital_material_transition', 'true') == 'true'
+            mm_transition = getattr(grouped_mix, 'material_material_transition', 'true') == 'true'
+
             merge_digital_with_material(
                 digital_video=digital_human_video_path,
                 material_video=temp_material_bg,
                 output_video=final_output,
+                target_fps=target_fps,
                 subtitles=None,  # 分组混剪暂不添加字幕
                 material_percent=material_ratio,
                 highlight_color=["#F3DF07"],
                 min_segment_duration=1.0,  # 最小1秒片段
-                max_segment_duration=3.0   # 最大3秒片段
+                max_segment_duration=3.0,  # 最大3秒片段
+                # 转场配置
+                transition_enabled=transition_enabled,
+                transition_type=transition_type,
+                transition_duration=transition_duration,
+                dm_transition=dm_transition,
+                mm_transition=mm_transition
             )
             
             dh_clip.close()
@@ -415,18 +766,244 @@ def process_grouped_mix_video(grouped_mix_uuid: str):
             
             # 检查输出文件是否生成
             if os.path.exists(final_output):
-                # ✅ 移动最终文件到结果目录
-                result_dir = os.path.join("result", "grouped_mix", grouped_mix_uuid)
-                os.makedirs(result_dir, exist_ok=True)
-                final_result_path = os.path.join(result_dir, "final_output.mp4")
-                
+                # ✅ 使用配置的路径格式生成输出路径
+                final_result_path = generate_grouped_mix_output_path(
+                    grouped_mix_uuid=grouped_mix_uuid,
+                    group_name=material_group.name if material_group else 'unknown',
+                    video_name=grouped_mix.name if grouped_mix else grouped_mix_uuid
+                )
+                # 确保目录存在
+                os.makedirs(os.path.dirname(final_result_path), exist_ok=True)
+
                 try:
                     shutil.move(final_output, final_result_path)
                     logger.info(f"✓ 最终文件已移动到: {final_result_path}")
                 except Exception as e:
                     logger.error(f"移动最终文件失败: {e}")
                     final_result_path = final_output  # 使用原路径
-                
+
+                # ✅ 封面处理 - 在BGM之前添加封面
+                if grouped_mix.cover_enabled == 'true':
+                    logger.info("=" * 60)
+                    logger.info("开始添加视频封面...")
+                    logger.info(f"封面标题: {grouped_mix.cover_title or grouped_mix.name}")
+                    logger.info(f"文字位置: {grouped_mix.cover_position or 'center'}")
+                    logger.info(f"封面时长: {grouped_mix.cover_duration or '2.0'}秒")
+                    logger.info(f"自定义封面图: {grouped_mix.cover_image_path or '从视频提取'}")
+                    logger.info("=" * 60)
+
+                    try:
+                        from cover_generator import CoverGenerator, CoverConfig
+
+                        # 创建封面配置
+                        cover_config = CoverConfig(
+                            text_position=grouped_mix.cover_position or 'center',
+                            cover_duration=float(grouped_mix.cover_duration or 2.0)
+                        )
+
+                        generator = CoverGenerator(cover_config)
+
+                        # 封面标题（优先使用配置的标题，否则使用任务名称）
+                        cover_title = grouped_mix.cover_title or grouped_mix.name or "精彩视频"
+
+                        # 封面图片和输出路径
+                        cover_output_dir = os.path.dirname(final_result_path)
+                        cover_image_path = os.path.join(cover_output_dir, f"{grouped_mix_uuid}_cover.jpg")
+                        cover_video_output = final_result_path.replace('.mp4', '_with_cover.mp4')
+
+                        # 如果用户提供了自定义封面图片
+                        # 转换封面图片路径（Windows -> WSL）
+                        custom_cover_path = convert_windows_path_to_wsl(grouped_mix.cover_image_path) if grouped_mix.cover_image_path else None
+                        if custom_cover_path and os.path.exists(custom_cover_path):
+                            logger.info(f"使用自定义封面图: {custom_cover_path}")
+                            # 直接使用自定义封面添加到视频
+                            cover_success = generator.add_cover_to_video(
+                                video_path=final_result_path,
+                                cover_image_path=custom_cover_path,
+                                output_path=cover_video_output
+                            )
+                            if cover_success:
+                                cover_image_path = custom_cover_path
+                        else:
+                            # 从视频生成封面
+                            result = generator.process_video_with_cover(
+                                video_path=final_result_path,
+                                title=cover_title,
+                                output_video_path=cover_video_output,
+                                cover_image_path=cover_image_path
+                            )
+                            cover_success = result.get('success', False)
+                            if result.get('cover_image_path'):
+                                cover_image_path = result['cover_image_path']
+
+                        if cover_success and os.path.exists(cover_video_output):
+                            # 替换原视频
+                            os.remove(final_result_path)
+                            shutil.move(cover_video_output, final_result_path)
+                            logger.info(f"✓ 封面添加成功: {final_result_path}")
+                            logger.info(f"✓ 封面图片: {cover_image_path}")
+
+                            # 更新数据库中的封面图片路径
+                            try:
+                                grouped_mix.cover_image_path = cover_image_path
+                                db.commit()
+                            except Exception as db_e:
+                                logger.warning(f"更新封面图片路径失败: {db_e}")
+                        else:
+                            logger.warning("⚠️ 封面处理失败，继续使用原视频")
+                            # 清理临时文件
+                            if os.path.exists(cover_video_output):
+                                os.remove(cover_video_output)
+
+                    except Exception as cover_e:
+                        logger.error(f"封面处理异常: {cover_e}")
+                        import traceback
+                        traceback.print_exc()
+                        logger.warning("⚠️ 封面处理失败，继续使用原视频")
+
+                # ✅ BGM背景音乐处理 - 在开拍处理之前添加BGM
+                if grouped_mix.bgm_enabled == 'true':
+                    logger.info("=" * 60)
+                    logger.info("开始添加背景音乐...")
+                    logger.info(f"BGM文件: {grouped_mix.bgm_path or '随机选择'}")
+                    logger.info(f"BGM音量: {grouped_mix.bgm_volume}")
+                    logger.info(f"淡入时长: {grouped_mix.bgm_fade_in}秒")
+                    logger.info(f"淡出时长: {grouped_mix.bgm_fade_out}秒")
+                    logger.info(f"智能闪避: {grouped_mix.bgm_smart_duck}")
+                    logger.info("=" * 60)
+
+                    try:
+                        # 创建临时输出文件路径
+                        bgm_temp_output = final_result_path.replace('.mp4', '_with_bgm.mp4')
+
+                        # 获取BGM处理器
+                        bgm_processor = get_bgm_processor()
+
+                        # 解析参数
+                        bgm_volume = float(grouped_mix.bgm_volume) if grouped_mix.bgm_volume else 0.20
+                        fade_in = float(grouped_mix.bgm_fade_in) if grouped_mix.bgm_fade_in else 1.5
+                        fade_out = float(grouped_mix.bgm_fade_out) if grouped_mix.bgm_fade_out else 2.5
+                        smart_duck = grouped_mix.bgm_smart_duck == 'true'
+
+                        # 转换BGM路径（Windows -> WSL）
+                        bgm_file_path = convert_windows_path_to_wsl(grouped_mix.bgm_path) if grouped_mix.bgm_path else None
+
+                        # 添加BGM
+                        if smart_duck and bgm_file_path:
+                            success, msg = bgm_processor.add_background_music_smart_duck(
+                                video_path=final_result_path,
+                                output_path=bgm_temp_output,
+                                bgm_path=bgm_file_path,
+                                bgm_volume=bgm_volume
+                            )
+                        else:
+                            success, msg = bgm_processor.add_background_music(
+                                video_path=final_result_path,
+                                output_path=bgm_temp_output,
+                                bgm_path=bgm_file_path,
+                                bgm_volume=bgm_volume,
+                                fade_in=fade_in,
+                                fade_out=fade_out
+                            )
+
+                        if success and os.path.exists(bgm_temp_output):
+                            # 替换原文件
+                            os.remove(final_result_path)
+                            shutil.move(bgm_temp_output, final_result_path)
+                            logger.info(f"✓ 背景音乐添加成功: {final_result_path}")
+                        else:
+                            logger.warning(f"⚠️ 背景音乐添加失败: {msg}，继续使用原视频")
+                            # 清理临时文件
+                            if os.path.exists(bgm_temp_output):
+                                os.remove(bgm_temp_output)
+
+                    except Exception as bgm_e:
+                        logger.error(f"BGM处理异常: {bgm_e}")
+                        import traceback
+                        traceback.print_exc()
+                        logger.warning("⚠️ BGM处理失败，继续使用原视频")
+
+                # ✅ 特效处理 - 随机特效叠加 + 字幕特效
+                effects_enabled = getattr(grouped_mix, 'effects_enabled', 'false') == 'true'
+                camera_hit_enabled = getattr(grouped_mix, 'camera_hit_enabled', 'false') == 'true'
+                subtitle_effect_enabled = getattr(grouped_mix, 'subtitle_effect_enabled', 'false') == 'true'
+
+                # 任一特效启用时进入处理流程
+                if effects_enabled or camera_hit_enabled or subtitle_effect_enabled:
+                    logger.info("=" * 60)
+                    logger.info("开始添加视频/字幕特效...")
+                    effects_density = getattr(grouped_mix, 'effects_density', 'medium')
+                    effects_seed = getattr(grouped_mix, 'effects_random_seed', None)
+                    render_quality = getattr(grouped_mix, 'render_quality', 'high')
+                    camera_hit_intensity = getattr(grouped_mix, 'camera_hit_intensity', 'high')
+                    # 新增参数
+                    trigger_mode = getattr(grouped_mix, 'trigger_mode', 'random')
+                    atmosphere_filter = getattr(grouped_mix, 'atmosphere_filter', None)
+                    # subtitle_effect_enabled 已在条件判断前获取
+                    subtitle_effect_type = getattr(grouped_mix, 'subtitle_effect_type', 'outline')
+                    logger.info(f"特效密度: {effects_density}")
+                    logger.info(f"随机种子: {effects_seed or '随机'}")
+                    logger.info(f"渲染质量: {render_quality}")
+                    logger.info(f"镜头裂纹: {camera_hit_enabled}, 强度: {camera_hit_intensity}")
+                    logger.info(f"触发模式: {trigger_mode}")
+                    logger.info(f"氛围滤镜: {atmosphere_filter or '无'}")
+                    logger.info(f"字幕特效: {subtitle_effect_enabled}, 类型: {subtitle_effect_type}")
+                    logger.info("=" * 60)
+
+                    try:
+                        from video_effects_system import process_video_with_effects_and_transitions
+
+                        effects_temp_output = final_result_path.replace('.mp4', '_with_effects.mp4')
+
+                        # 解析随机种子
+                        seed_value = None
+                        if effects_seed:
+                            try:
+                                seed_value = int(effects_seed)
+                            except ValueError:
+                                pass
+
+                        success, msg = process_video_with_effects_and_transitions(
+                            video_path=final_result_path,
+                            output_path=effects_temp_output,
+                            transition_enabled=False,  # 转场已在混剪时处理
+                            effects_enabled=effects_enabled,
+                            effects_density=effects_density,
+                            random_seed=seed_value,
+                            camera_hit_enabled=camera_hit_enabled,
+                            camera_hit_intensity=camera_hit_intensity,
+                            render_quality=render_quality,
+                            # 新增参数
+                            trigger_mode=trigger_mode,
+                            atmosphere_filter=atmosphere_filter,
+                            subtitle_effect_enabled=subtitle_effect_enabled,
+                            subtitle_effect_type=subtitle_effect_type
+                        )
+
+                        if success and os.path.exists(effects_temp_output):
+                            # 比较文件大小以确认特效已应用
+                            original_size = os.path.getsize(final_result_path) / (1024*1024)
+                            effects_size = os.path.getsize(effects_temp_output) / (1024*1024)
+                            logger.info(f"  原始文件大小: {original_size:.2f}MB")
+                            logger.info(f"  特效文件大小: {effects_size:.2f}MB")
+
+                            os.remove(final_result_path)
+                            shutil.move(effects_temp_output, final_result_path)
+                            logger.info(f"✅ 特效添加成功: {final_result_path}")
+                            logger.info(f"  处理结果: {msg}")
+                        else:
+                            logger.warning(f"⚠️ 特效添加失败: {msg}，继续使用原视频")
+                            if os.path.exists(effects_temp_output):
+                                os.remove(effects_temp_output)
+
+                    except ImportError as ie:
+                        logger.warning(f"⚠️ 特效模块未安装: {ie}，跳过特效处理")
+                    except Exception as effects_e:
+                        logger.error(f"特效处理异常: {effects_e}")
+                        import traceback
+                        traceback.print_exc()
+                        logger.warning("⚠️ 特效处理失败，继续使用原视频")
+
                 # ✅ 清理临时工作文件和segment文件
                 logger.info("开始清理临时文件...")
                 try:
@@ -449,63 +1026,93 @@ def process_grouped_mix_video(grouped_mix_uuid: str):
                 except Exception as e:
                     logger.warning(f"清理临时文件失败: {e}")
                 
-                # 检查是否需要使用开拍模板处理
+                # 检查是否需要使用网感效果处理
+                wanggan_success = False  # 标记网感效果是否成功
+                wanggan_error_msg = None  # 网感失败原因
+                wanggan_method = None  # 使用的处理方式 (kaipai/local)
+
                 if grouped_mix.use_kaipai == 'true' and grouped_mix.kaipai_recipe_id:
                     logger.info("=" * 60)
-                    logger.info("开始使用开拍模板处理视频...")
+                    logger.info("开始网感效果处理（智能路由）...")
                     logger.info(f"开拍模板ID: {grouped_mix.kaipai_recipe_id}")
                     logger.info("=" * 60)
-                    
+
                     try:
-                        # 创建开拍任务记录
-                        from database import create_grouped_mix_kaipai_task, get_grouped_mix_kaipai_task
-                        kaipai_task = get_grouped_mix_kaipai_task(db, grouped_mix_uuid)
-                        if not kaipai_task:
-                            kaipai_task = create_grouped_mix_kaipai_task(db, grouped_mix_uuid, grouped_mix.kaipai_recipe_id)
-                        
-                        # 准备开拍处理的输出路径 - 使用与普通混剪相同的路径
-                        kaipai_output_dir = os.path.join("result", "grouped_mix", grouped_mix_uuid)
-                        os.makedirs(kaipai_output_dir, exist_ok=True)
-                        kaipai_output_path = os.path.join(kaipai_output_dir, "final_output.mp4")
-                        
-                        # 调用完整的开拍工作流处理器
-                        # 调用正式开拍工作流
-                        from kaipai_workflow import process_kaipai_workflow
-                        success = process_kaipai_workflow(
-                            db,
-                            grouped_mix_uuid,
-                            final_result_path,
-                            str(grouped_mix.kaipai_recipe_id),
-                            kaipai_output_path
+                        # 使用智能路由处理器
+                        from wanggan_processor import process_wanggan_effect
+
+                        # 准备输出路径
+                        wanggan_output_dir = os.path.join(get_result_dir(), "grouped_mix", grouped_mix_uuid)
+                        os.makedirs(wanggan_output_dir, exist_ok=True)
+                        wanggan_output_path = os.path.join(wanggan_output_dir, "final_output.mp4")
+
+                        # 获取标题文本（用于本地渲染或开拍备用文本）
+                        title_text = grouped_mix.cover_title or grouped_mix.name
+
+                        # 调用智能路由处理
+                        # 策略: kaipai_first - 优先使用开拍，失败自动降级到本地渲染
+                        wanggan_success, wanggan_final_path, wanggan_msg = process_wanggan_effect(
+                            video_path=final_result_path,
+                            output_path=wanggan_output_path,
+                            db=db,
+                            grouped_mix_uuid=grouped_mix_uuid,
+                            recipe_id=grouped_mix.kaipai_recipe_id,
+                            title_text=title_text,
+                            strategy="kaipai_first"  # 开拍优先，失败降级本地
                         )
-                        
-                        if success and os.path.exists(kaipai_output_path):
-                            # 开拍处理成功，使用开拍输出作为最终成品
-                            logger.info("✓ 开拍模板处理成功")
-                            logger.info(f"✓ 开拍输出: {kaipai_output_path}")
-                            
-                            # 可以选择删除原始混剪文件以节省空间
-                            # try:
-                            #     os.remove(final_result_path)
-                            #     logger.info(f"✓ 已删除原始混剪文件: {final_result_path}")
-                            # except Exception as e:
-                            #     logger.warning(f"删除原始混剪文件失败: {e}")
-                            
-                            # 更新最终输出路径为开拍输出
-                            final_result_path = kaipai_output_path
+
+                        if wanggan_success:
+                            # 网感处理成功（可能是开拍或本地降级）
+                            if "[本地降级]" in wanggan_msg or "[本地]" in wanggan_msg:
+                                wanggan_method = "local"
+                            else:
+                                wanggan_method = "kaipai"
+
+                            # 更新最终输出路径
+                            if os.path.exists(wanggan_final_path):
+                                final_result_path = wanggan_final_path
+                                logger.info(f"✓ 网感效果处理成功 ({wanggan_method})")
+                                logger.info(f"✓ 输出: {wanggan_final_path}")
+                            else:
+                                wanggan_success = False
+                                wanggan_error_msg = "网感输出文件不存在"
                         else:
-                            logger.error("✗ 开拍模板处理失败，使用原始混剪视频")
-                    
+                            wanggan_error_msg = wanggan_msg
+                            logger.warning(f"✗ 网感效果处理失败: {wanggan_error_msg}")
+
                     except Exception as e:
-                        logger.error(f"开拍模板处理异常: {e}")
+                        wanggan_error_msg = str(e)
+                        logger.error(f"网感效果处理异常: {e}")
                         logger.exception("详细错误信息:")
-                        # 继续使用原始混剪视频，不因开拍失败而整体失败
+
+                    # 网感处理失败的处理
+                    if not wanggan_success:
+                        logger.error(f"✗ 网感效果处理失败，使用原始混剪视频")
+                        logger.error(f"✗ 失败原因: {wanggan_error_msg}")
                 
                 # 更新状态为完成
-                update_grouped_mix_video_status(db, grouped_mix_uuid, 'completed', output_file_path=final_result_path)
+                # 如果设置了use_kaipai但网感处理失败，在error_reason中记录
+                if grouped_mix.use_kaipai == 'true' and grouped_mix.kaipai_recipe_id and not wanggan_success:
+                    wanggan_fail_note = f"[网感效果渲染失败: {wanggan_error_msg}] - 已使用原始混剪视频"
+                    update_grouped_mix_video_status(db, grouped_mix_uuid, 'completed',
+                                                    output_file_path=final_result_path,
+                                                    error_reason=wanggan_fail_note)
+                    logger.warning(f"⚠️ 任务已完成，但网感效果渲染失败: {wanggan_error_msg}")
+                else:
+                    update_grouped_mix_video_status(db, grouped_mix_uuid, 'completed', output_file_path=final_result_path)
+                    if wanggan_success:
+                        method_desc = "开拍" if wanggan_method == "kaipai" else "本地渲染"
+                        logger.info(f"✓ 网感效果渲染成功 (使用{method_desc})")
+
                 logger.info("=" * 60)
                 logger.info(f"✓ 分组混剪合成完成: {grouped_mix_uuid}")
                 logger.info(f"✓ 输出文件: {final_result_path}")
+                if grouped_mix.use_kaipai == 'true':
+                    if wanggan_success:
+                        method_desc = "开拍API" if wanggan_method == "kaipai" else "本地渲染"
+                        logger.info(f"✓ 网感效果: 已渲染 ({method_desc})")
+                    else:
+                        logger.info(f"✓ 网感效果: 未渲染(失败)")
                 logger.info("✓ 临时文件已清理")
                 logger.info("=" * 60)
             else:

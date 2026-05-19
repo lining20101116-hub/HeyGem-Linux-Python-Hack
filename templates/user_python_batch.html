@@ -1,0 +1,968 @@
+{% extends "base.html" %}
+
+{% block title %}Python批量处理 - HeyGem 管理系统{% endblock %}
+
+{% block page_title %}Python批量处理{% endblock %}
+
+{% block page_actions %}
+<div class="d-flex gap-2">
+    <button type="button" class="btn btn-success" onclick="startBatchProcessing()" id="startBtn">
+        <i class="bi bi-play-fill"></i> 开始处理
+    </button>
+    <button type="button" class="btn btn-outline-secondary" onclick="refreshStatus()">
+        <i class="bi bi-arrow-clockwise"></i> 刷新
+    </button>
+</div>
+{% endblock %}
+
+{% block content %}
+<div id="alert-container"></div>
+
+<div class="row">
+    <!-- 配置区域 -->
+    <div class="col-md-6">
+        <div class="card mb-4">
+            <div class="card-header">
+                <h5 class="card-title mb-0"><i class="bi bi-folder2-open"></i> 路径配置</h5>
+            </div>
+            <div class="card-body">
+                <div class="mb-3">
+                    <label class="form-label">素材文件夹路径 <span class="text-danger">*</span></label>
+                    <div id="materialFoldersList">
+                        <div class="input-group mb-2 material-folder-input">
+                            <input type="text" class="form-control material-folder-path" placeholder="例如: D:\素材库\美女\北京 或 D:/素材库/美女/北京">
+                            <button type="button" class="btn btn-outline-danger" onclick="removeMaterialFolder(this)">
+                                <i class="bi bi-trash"></i>
+                            </button>
+                        </div>
+                    </div>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" onclick="addMaterialFolder()">
+                        <i class="bi bi-plus"></i> 添加素材文件夹
+                    </button>
+                    <div class="form-text">支持Windows路径格式（如 D:\素材库 或 D:/素材库），系统会自动转换</div>
+                </div>
+                <div class="mb-3">
+                    <label for="materialAssignment" class="form-label">素材分配方式</label>
+                    <select class="form-select" id="materialAssignment">
+                        <option value="all" selected>全部使用 - 每个文案 x 每个素材文件夹</option>
+                        <option value="random">随机选择 - 每个文案随机选一个素材文件夹</option>
+                    </select>
+                </div>
+                <div class="mb-3">
+                    <label for="articlesPath" class="form-label">文案文件夹路径 <span class="text-danger">*</span></label>
+                    <input type="text" class="form-control" id="articlesPath" placeholder="例如: D:\文案库\美女文案 或 E:/wenan">
+                    <div class="form-text">支持Windows路径格式，每个txt文件将创建为一个分组任务</div>
+                </div>
+                <button type="button" class="btn btn-primary" onclick="scanFolders()">
+                    <i class="bi bi-search"></i> 扫描验证
+                </button>
+            </div>
+        </div>
+
+        <div class="card mb-4">
+            <div class="card-header">
+                <h5 class="card-title mb-0"><i class="bi bi-sliders"></i> 处理配置</h5>
+            </div>
+            <div class="card-body">
+                <div class="mb-3">
+                    <label for="groupSelect" class="form-label">目标分组 <span class="text-danger">*</span></label>
+                    <select class="form-select" id="groupSelect">
+                        <option value="">请选择分组</option>
+                    </select>
+                </div>
+                <div class="mb-3">
+                    <label for="digitalHumanCount" class="form-label">数字人数量</label>
+                    <input type="number" class="form-control" id="digitalHumanCount" value="1" min="1" max="10">
+                </div>
+                <div class="mb-3">
+                    <label for="digitalHumanOrder" class="form-label">出镜顺序</label>
+                    <select class="form-select" id="digitalHumanOrder">
+                        <option value="random" selected>随机</option>
+                        <option value="sequential">顺序</option>
+                        <option value="reverse">倒序</option>
+                    </select>
+                </div>
+                <div class="mb-3">
+                    <label for="voiceModel" class="form-label">声音模型</label>
+                    <select class="form-select" id="voiceModel">
+                        <option value="">无（使用系统默认）</option>
+                    </select>
+                </div>
+                <div class="mb-3">
+                    <label for="materialRatio" class="form-label">素材占用比例</label>
+                    <select class="form-select" id="materialRatio">
+                        <option value="0.3">0.3</option>
+                        <option value="0.4">0.4</option>
+                        <option value="0.5" selected>0.5</option>
+                        <option value="0.6">0.6</option>
+                        <option value="0.7">0.7</option>
+                    </select>
+                </div>
+                <div class="mb-3">
+                    <label for="materialOrder" class="form-label">素材合成顺序</label>
+                    <select class="form-select" id="materialOrder">
+                        <option value="random" selected>随机</option>
+                        <option value="sequential">顺序</option>
+                        <option value="reverse">倒序</option>
+                    </select>
+                </div>
+
+                <!-- 默认开拍模板信息 -->
+                <div class="alert alert-light border mt-3 mb-0">
+                    <div class="d-flex align-items-center">
+                        <i class="bi bi-star text-warning me-2"></i>
+                        <strong>网感模板：</strong>
+                        <span id="defaultTemplateInfo" class="ms-1">加载中...</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 随机封面配置 -->
+        <div class="card mb-4">
+            <div class="card-header">
+                <h5 class="card-title mb-0"><i class="bi bi-image"></i> 随机封面配置</h5>
+            </div>
+            <div class="card-body">
+                <div class="mb-3">
+                    <div class="form-check form-switch">
+                        <input class="form-check-input" type="checkbox" id="coverEnabled" onchange="toggleCoverSettings()">
+                        <label class="form-check-label" for="coverEnabled">启用随机封面</label>
+                    </div>
+                    <div class="form-text">为混剪视频自动生成封面，随机选择模板和效果</div>
+                </div>
+
+                <div id="coverSettings" style="display: none;">
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label for="coverDuration" class="form-label">封面时长 (秒)</label>
+                            <select class="form-select" id="coverDuration">
+                                <option value="1.0">1.0秒</option>
+                                <option value="1.5">1.5秒</option>
+                                <option value="2.0" selected>2.0秒</option>
+                                <option value="2.5">2.5秒</option>
+                                <option value="3.0">3.0秒</option>
+                            </select>
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <label for="coverPosition" class="form-label">文字位置</label>
+                            <select class="form-select" id="coverPosition">
+                                <option value="top">顶部</option>
+                                <option value="center" selected>居中</option>
+                                <option value="bottom">底部</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="alert alert-light border mb-0">
+                        <i class="bi bi-info-circle text-info"></i>
+                        <strong>封面标题：</strong>使用文案文件名作为标题<br>
+                        <i class="bi bi-shuffle text-primary"></i>
+                        <strong>随机效果：</strong>随机选择系统模板 + 随机发光/阴影效果
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 转场效果配置 -->
+        <div class="card mb-4">
+            <div class="card-header">
+                <h5 class="card-title mb-0"><i class="bi bi-film"></i> 转场效果配置</h5>
+            </div>
+            <div class="card-body">
+                <div class="mb-3">
+                    <div class="form-check form-switch">
+                        <input class="form-check-input" type="checkbox" id="transitionEnabled" onchange="toggleTransitionSettings()">
+                        <label class="form-check-label" for="transitionEnabled">启用转场效果</label>
+                    </div>
+                    <div class="form-text">在片段切换时添加过渡效果，增强视觉流畅度</div>
+                </div>
+
+                <div id="transitionSettings" style="display: none;">
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label for="transitionType" class="form-label">转场类型</label>
+                            <select class="form-select" id="transitionType">
+                                <option value="fade" selected>淡入淡出 (fade)</option>
+                                <option value="dissolve">溶解 (dissolve)</option>
+                                <option value="wipeleft">左擦除 (wipeleft)</option>
+                                <option value="wiperight">右擦除 (wiperight)</option>
+                                <option value="slideright">右滑动 (slideright)</option>
+                                <option value="slideleft">左滑动 (slideleft)</option>
+                                <option value="pixelize">像素化 (pixelize)</option>
+                            </select>
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <label for="transitionDuration" class="form-label">转场时长 (秒)</label>
+                            <select class="form-select" id="transitionDuration">
+                                <option value="0.3">0.3秒 - 快速</option>
+                                <option value="0.5" selected>0.5秒 - 标准</option>
+                                <option value="0.8">0.8秒 - 适中</option>
+                                <option value="1.0">1.0秒 - 较慢</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="dmTransition" checked>
+                                <label class="form-check-label" for="dmTransition">数字人↔素材切换添加转场</label>
+                            </div>
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="mmTransition" checked>
+                                <label class="form-check-label" for="mmTransition">素材↔素材切换添加转场</label>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 随机特效配置 -->
+        <div class="card mb-4">
+            <div class="card-header">
+                <h5 class="card-title mb-0"><i class="bi bi-stars"></i> 随机特效配置</h5>
+            </div>
+            <div class="card-body">
+                <div class="mb-3">
+                    <div class="form-check form-switch">
+                        <input class="form-check-input" type="checkbox" id="effectsEnabled" onchange="toggleEffectsSettings()">
+                        <label class="form-check-label" for="effectsEnabled">启用随机特效</label>
+                    </div>
+                    <div class="form-text">自动在视频中添加随机视觉特效，增强爆款感</div>
+                </div>
+
+                <div id="effectsSettings" style="display: none;">
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label for="effectsDensity" class="form-label">特效密度</label>
+                            <select class="form-select" id="effectsDensity">
+                                <option value="low">低 - 每分钟1-2个特效</option>
+                                <option value="medium" selected>中 - 每分钟3-5个特效</option>
+                                <option value="high">高 - 每分钟6-10个特效</option>
+                            </select>
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <label for="renderQuality" class="form-label">渲染质量</label>
+                            <select class="form-select" id="renderQuality">
+                                <option value="fast">快速 - 速度优先</option>
+                                <option value="balanced">平衡 - 速度与质量</option>
+                                <option value="high" selected>高质量 - 质量优先</option>
+                                <option value="ultra">超高质量 - 最佳效果</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label for="effectsRandomSeed" class="form-label">随机种子 <span class="text-muted">(可选)</span></label>
+                        <input type="text" class="form-control" id="effectsRandomSeed" placeholder="留空则完全随机">
+                        <div class="form-text">相同种子可重现相同的特效组合</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 镜头裂纹特效配置 -->
+        <div class="card mb-4">
+            <div class="card-header">
+                <h5 class="card-title mb-0"><i class="bi bi-lightning-charge"></i> 镜头裂纹特效</h5>
+            </div>
+            <div class="card-body">
+                <div class="mb-3">
+                    <div class="form-check form-switch">
+                        <input class="form-check-input" type="checkbox" id="cameraHitEnabled" onchange="toggleCameraHitSettings()">
+                        <label class="form-check-label" for="cameraHitEnabled">启用镜头裂纹特效</label>
+                    </div>
+                    <div class="form-text">添加镜头砸碎/裂纹效果，增强冲击力和节奏感</div>
+                </div>
+
+                <div id="cameraHitSettings" style="display: none;">
+                    <div class="mb-3">
+                        <label for="cameraHitIntensity" class="form-label">裂纹强度</label>
+                        <select class="form-select" id="cameraHitIntensity">
+                            <option value="low">低 - 细微裂纹</option>
+                            <option value="medium">中 - 明显裂纹</option>
+                            <option value="high" selected>高 - 强烈冲击</option>
+                        </select>
+                    </div>
+                    <div class="alert alert-light border mb-0">
+                        <i class="bi bi-info-circle text-info"></i>
+                        <strong>效果说明：</strong>在片段切换或节奏点添加玻璃破碎、镜头撞击等特效
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 预览和状态区域 -->
+    <div class="col-md-6">
+        <div class="card mb-4">
+            <div class="card-header">
+                <h5 class="card-title mb-0"><i class="bi bi-eye"></i> 扫描预览</h5>
+            </div>
+            <div class="card-body">
+                <div id="scanResult" class="text-muted">
+                    请输入文件夹路径并点击"扫描文件夹"
+                </div>
+            </div>
+        </div>
+
+        <div class="card mb-4">
+            <div class="card-header">
+                <h5 class="card-title mb-0"><i class="bi bi-activity"></i> 处理状态</h5>
+            </div>
+            <div class="card-body">
+                <div id="processingStatus">
+                    <div class="text-muted">尚未开始处理</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header">
+                <h5 class="card-title mb-0"><i class="bi bi-journal-text"></i> 处理日志</h5>
+            </div>
+            <div class="card-body">
+                <div id="processingLog" style="height: 300px; overflow-y: auto; font-family: monospace; font-size: 0.85em; background: #f8f9fa; padding: 10px; border-radius: 5px;">
+                    <div class="text-muted">等待处理...</div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 历史记录 -->
+<div class="card mt-4">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <h5 class="card-title mb-0"><i class="bi bi-clock-history"></i> 历史记录</h5>
+        <div>
+            <button type="button" class="btn btn-sm btn-outline-danger" onclick="batchDeleteHistory()" id="batchDeleteBtn" disabled>
+                <i class="bi bi-trash"></i> 批量删除 (<span id="selectedCount">0</span>)
+            </button>
+        </div>
+    </div>
+    <div class="card-body">
+        <div class="table-responsive">
+            <table class="table table-hover">
+                <thead>
+                    <tr>
+                        <th style="width: 40px;">
+                            <input type="checkbox" class="form-check-input" id="selectAllHistory" onchange="toggleSelectAllHistory()">
+                        </th>
+                        <th>批次ID</th>
+                        <th>素材路径</th>
+                        <th>文案路径</th>
+                        <th>任务数</th>
+                        <th>混剪数</th>
+                        <th>渲染启动</th>
+                        <th>状态</th>
+                        <th>创建时间</th>
+                    </tr>
+                </thead>
+                <tbody id="historyTable">
+                    <tr>
+                        <td colspan="9" class="text-center text-muted">暂无历史记录</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    let scanData = null;
+    let processingInterval = null;
+
+    // 页面加载时初始化
+    document.addEventListener('DOMContentLoaded', function() {
+        loadGroups();
+        loadVoiceModels();
+        loadHistory();
+        loadDefaultTemplateInfo();
+    });
+
+    // 添加素材文件夹输入框
+    function addMaterialFolder() {
+        const list = document.getElementById('materialFoldersList');
+        const div = document.createElement('div');
+        div.className = 'input-group mb-2 material-folder-input';
+        div.innerHTML = `
+            <input type="text" class="form-control material-folder-path" placeholder="例如: D:\\素材库\\美女\\上海">
+            <button type="button" class="btn btn-outline-danger" onclick="removeMaterialFolder(this)">
+                <i class="bi bi-trash"></i>
+            </button>
+        `;
+        list.appendChild(div);
+    }
+
+    // 移除素材文件夹输入框
+    function removeMaterialFolder(btn) {
+        const list = document.getElementById('materialFoldersList');
+        if (list.children.length > 1) {
+            btn.closest('.material-folder-input').remove();
+        } else {
+            showAlert('至少需要一个素材文件夹', 'warning');
+        }
+    }
+
+    // 获取所有素材文件夹路径
+    function getMaterialFolderPaths() {
+        const inputs = document.querySelectorAll('.material-folder-path');
+        const paths = [];
+        inputs.forEach(input => {
+            const path = input.value.trim();
+            if (path) {
+                paths.push(path);
+            }
+        });
+        return paths;
+    }
+
+    // 切换封面设置显示
+    function toggleCoverSettings() {
+        const enabled = document.getElementById('coverEnabled').checked;
+        const settings = document.getElementById('coverSettings');
+        settings.style.display = enabled ? 'block' : 'none';
+    }
+
+    // 切换转场设置显示
+    function toggleTransitionSettings() {
+        const enabled = document.getElementById('transitionEnabled').checked;
+        const settings = document.getElementById('transitionSettings');
+        settings.style.display = enabled ? 'block' : 'none';
+    }
+
+    // 切换特效设置显示
+    function toggleEffectsSettings() {
+        const enabled = document.getElementById('effectsEnabled').checked;
+        const settings = document.getElementById('effectsSettings');
+        settings.style.display = enabled ? 'block' : 'none';
+    }
+
+    // 切换镜头裂纹设置显示
+    function toggleCameraHitSettings() {
+        const enabled = document.getElementById('cameraHitEnabled').checked;
+        const settings = document.getElementById('cameraHitSettings');
+        settings.style.display = enabled ? 'block' : 'none';
+    }
+
+    // 加载默认模板信息
+    async function loadDefaultTemplateInfo() {
+        try {
+            // 先获取数据库中的模板数量
+            const recipesResponse = await axios.get('/api/kaipai/recipes?limit=100');
+            const recipesCount = recipesResponse.data.data?.length || 0;
+
+            // 获取默认模板配置
+            const defaultResponse = await axios.get('/api/python_batch/default_kaipai_template');
+            const defaultTemplate = defaultResponse.data.data;
+
+            const infoEl = document.getElementById('defaultTemplateInfo');
+
+            if (recipesCount > 0) {
+                infoEl.innerHTML = `<span class="text-success">已同步 ${recipesCount} 个模板</span>`;
+            } else if (defaultTemplate && defaultTemplate.recipe_id) {
+                infoEl.innerHTML = `<span class="text-primary">使用默认模板: ${defaultTemplate.recipe_name}</span>`;
+            } else {
+                infoEl.innerHTML = `<span class="text-warning">未配置，混剪将不使用网感效果</span>`;
+            }
+        } catch (error) {
+            console.error('加载模板信息失败:', error);
+            document.getElementById('defaultTemplateInfo').innerHTML =
+                '<span class="text-muted">加载失败</span>';
+        }
+    }
+
+    // 加载分组列表
+    function loadGroups() {
+        axios.get('/api/groups?category=digital_human')
+            .then(response => {
+                const groups = response.data.data || [];
+                const select = document.getElementById('groupSelect');
+                select.innerHTML = '<option value="">请选择分组</option>';
+                groups.forEach(group => {
+                    const option = document.createElement('option');
+                    option.value = group.group_uuid;
+                    option.textContent = group.name;
+                    select.appendChild(option);
+                });
+            })
+            .catch(error => {
+                console.error('加载分组失败:', error);
+            });
+    }
+
+    // 加载声音模型列表
+    function loadVoiceModels() {
+        axios.get('/api/models')
+            .then(response => {
+                const models = response.data.data || [];
+                const select = document.getElementById('voiceModel');
+                select.innerHTML = '<option value="">无（使用系统默认）</option>';
+                models.forEach(model => {
+                    if (model.status === 'completed') {
+                        const option = document.createElement('option');
+                        option.value = model.model_uuid;
+                        option.textContent = model.model_name;
+                        select.appendChild(option);
+                    }
+                });
+            })
+            .catch(error => {
+                console.error('加载声音模型失败:', error);
+            });
+    }
+
+    // 扫描验证文件夹
+    function scanFolders() {
+        const materialFolderPaths = getMaterialFolderPaths();
+        const articlesPath = document.getElementById('articlesPath').value.trim();
+
+        if (materialFolderPaths.length === 0) {
+            showAlert('请填写至少一个素材文件夹路径', 'warning');
+            return;
+        }
+
+        if (!articlesPath) {
+            showAlert('请填写文案文件夹路径', 'warning');
+            return;
+        }
+
+        const resultDiv = document.getElementById('scanResult');
+        resultDiv.innerHTML = '<div class="spinner-border spinner-border-sm" role="status"></div> 正在验证...';
+
+        // 使用原有的扫描接口验证文案文件夹
+        axios.post('/api/python_batch/scan', {
+            materials_path: materialFolderPaths[0],  // 用第一个路径的父目录
+            articles_path: articlesPath
+        })
+        .then(response => {
+            scanData = response.data.data;
+            // 覆盖素材文件夹信息为用户指定的路径
+            scanData.material_folder_paths = materialFolderPaths;
+            renderScanResult(scanData);
+        })
+        .catch(error => {
+            console.error('扫描失败:', error);
+            resultDiv.innerHTML = '<div class="text-danger">扫描失败: ' + (error.response?.data?.detail || error.message) + '</div>';
+            scanData = null;
+        });
+    }
+
+    // 渲染扫描结果
+    function renderScanResult(data) {
+        const resultDiv = document.getElementById('scanResult');
+
+        if (!data) {
+            resultDiv.innerHTML = '<div class="text-danger">无扫描数据</div>';
+            return;
+        }
+
+        const materialFolderPaths = data.material_folder_paths || [];
+        const materialAssignment = document.getElementById('materialAssignment').value;
+
+        let html = `
+            <div class="mb-3">
+                <h6><i class="bi bi-folder"></i> 素材文件夹 (${materialFolderPaths.length}个)</h6>
+                <ul class="list-unstyled ms-3" style="max-height: 150px; overflow-y: auto;">
+        `;
+
+        materialFolderPaths.forEach((path, index) => {
+            const folderName = path.split(/[/\\]/).pop() || path;
+            html += `<li><i class="bi bi-folder-fill text-warning"></i> ${folderName} <span class="text-muted small">(${path})</span></li>`;
+        });
+
+        html += `
+                </ul>
+            </div>
+            <div class="mb-3">
+                <h6><i class="bi bi-file-text"></i> 文案文件 (${data.article_files.length}个txt文件)</h6>
+                <ul class="list-unstyled ms-3" style="max-height: 150px; overflow-y: auto;">
+        `;
+
+        data.article_files.forEach(file => {
+            html += `<li><i class="bi bi-file-text-fill text-primary"></i> ${file.name} <span class="text-muted">(${file.line_count}行)</span></li>`;
+        });
+
+        // 根据分配方式计算混剪数量
+        let mixCount = materialAssignment === 'all'
+            ? data.article_files.length * materialFolderPaths.length
+            : data.article_files.length;
+
+        html += `
+                </ul>
+            </div>
+            <div class="alert alert-info mb-0">
+                <strong>预计创建：</strong><br>
+                - ${data.article_files.length} 个分组任务<br>
+                - ${mixCount} 个分组混剪<br>
+                <span class="text-muted small">素材文件夹不入库，运行时直接扫描</span>
+            </div>
+        `;
+
+        // 显示路径转换信息
+        if (data.articles_wsl_path) {
+            html += `
+            <div class="alert alert-success mt-2 mb-0 py-2">
+                <i class="bi bi-check-circle"></i> <strong>路径转换成功</strong><br>
+                <small class="text-muted">WSL路径: ${data.articles_wsl_path}</small>
+            </div>
+            `;
+        }
+
+        resultDiv.innerHTML = html;
+    }
+
+    // 开始批量处理
+    function startBatchProcessing() {
+        const materialFolderPaths = getMaterialFolderPaths();
+        const articlesPath = document.getElementById('articlesPath').value.trim();
+        const groupUuid = document.getElementById('groupSelect').value;
+        const digitalHumanCount = parseInt(document.getElementById('digitalHumanCount').value) || 1;
+        const digitalHumanOrder = document.getElementById('digitalHumanOrder').value;
+        const voiceModel = document.getElementById('voiceModel').value;
+        const materialRatio = document.getElementById('materialRatio').value;
+        const materialOrder = document.getElementById('materialOrder').value;
+        const materialAssignment = document.getElementById('materialAssignment').value;
+
+        // 随机封面配置
+        const coverEnabled = document.getElementById('coverEnabled').checked ? 'true' : 'false';
+        const coverDuration = document.getElementById('coverDuration').value;
+        const coverPosition = document.getElementById('coverPosition').value;
+
+        // 转场效果配置
+        const transitionEnabled = document.getElementById('transitionEnabled').checked ? 'true' : 'false';
+        const transitionType = document.getElementById('transitionType').value;
+        const transitionDuration = document.getElementById('transitionDuration').value;
+        const dmTransition = document.getElementById('dmTransition').checked ? 'true' : 'false';
+        const mmTransition = document.getElementById('mmTransition').checked ? 'true' : 'false';
+
+        // 随机特效配置
+        const effectsEnabled = document.getElementById('effectsEnabled').checked ? 'true' : 'false';
+        const effectsDensity = document.getElementById('effectsDensity').value;
+        const effectsRandomSeed = document.getElementById('effectsRandomSeed').value.trim() || null;
+        const renderQuality = document.getElementById('renderQuality').value;
+
+        // 镜头裂纹特效配置
+        const cameraHitEnabled = document.getElementById('cameraHitEnabled').checked ? 'true' : 'false';
+        const cameraHitIntensity = document.getElementById('cameraHitIntensity').value;
+
+        if (materialFolderPaths.length === 0) {
+            showAlert('请填写至少一个素材文件夹路径', 'warning');
+            return;
+        }
+
+        if (!articlesPath) {
+            showAlert('请填写文案文件夹路径', 'warning');
+            return;
+        }
+
+        if (!groupUuid) {
+            showAlert('请选择目标分组', 'warning');
+            return;
+        }
+
+        if (!scanData) {
+            showAlert('请先扫描文件夹', 'warning');
+            return;
+        }
+
+        // 禁用开始按钮
+        const startBtn = document.getElementById('startBtn');
+        startBtn.disabled = true;
+        startBtn.innerHTML = '<span class="spinner-border spinner-border-sm" role="status"></span> 处理中...';
+
+        // 清空日志
+        document.getElementById('processingLog').innerHTML = '';
+        addLog('开始批量处理...');
+        addLog(`素材文件夹: ${materialFolderPaths.length}个, 分配方式: ${materialAssignment === 'all' ? '全部使用' : '随机选择'}`);
+        if (coverEnabled === 'true') {
+            addLog(`随机封面: 已启用 (时长: ${coverDuration}秒, 位置: ${coverPosition})`);
+        }
+        if (transitionEnabled === 'true') {
+            addLog(`转场效果: 已启用 (类型: ${transitionType}, 时长: ${transitionDuration}秒)`);
+        }
+        if (effectsEnabled === 'true') {
+            addLog(`随机特效: 已启用 (密度: ${effectsDensity}, 质量: ${renderQuality})`);
+        }
+        if (cameraHitEnabled === 'true') {
+            addLog(`镜头裂纹: 已启用 (强度: ${cameraHitIntensity})`);
+        }
+
+        axios.post('/api/python_batch/process', {
+            material_folder_paths: materialFolderPaths,
+            articles_path: articlesPath,
+            group_uuid: groupUuid,
+            digital_human_count: digitalHumanCount,
+            digital_human_order: digitalHumanOrder,
+            voice_model_uuid: voiceModel || null,
+            material_ratio: materialRatio,
+            material_order: materialOrder,
+            material_assignment: materialAssignment,
+            cover_enabled: coverEnabled,
+            cover_duration: coverDuration,
+            cover_position: coverPosition,
+            // 转场效果配置
+            transition_enabled: transitionEnabled,
+            transition_type: transitionType,
+            transition_duration: transitionDuration,
+            digital_material_transition: dmTransition,
+            material_material_transition: mmTransition,
+            // 随机特效配置
+            effects_enabled: effectsEnabled,
+            effects_density: effectsDensity,
+            effects_random_seed: effectsRandomSeed,
+            render_quality: renderQuality,
+            // 镜头裂纹特效配置
+            camera_hit_enabled: cameraHitEnabled,
+            camera_hit_intensity: cameraHitIntensity
+        })
+        .then(response => {
+            const batchId = response.data.data.batch_id;
+            addLog('批次创建成功: ' + batchId);
+            // 开始轮询状态
+            startPolling(batchId);
+        })
+        .catch(error => {
+            console.error('处理失败:', error);
+            addLog('处理失败: ' + (error.response?.data?.detail || error.message), 'error');
+            startBtn.disabled = false;
+            startBtn.innerHTML = '<i class="bi bi-play-fill"></i> 开始处理';
+        });
+    }
+
+    // 开始轮询状态
+    function startPolling(batchId) {
+        if (processingInterval) {
+            clearInterval(processingInterval);
+        }
+
+        processingInterval = setInterval(() => {
+            axios.get('/api/python_batch/status/' + batchId)
+                .then(response => {
+                    const status = response.data.data;
+                    updateStatus(status);
+
+                    if (status.status === 'completed' || status.status === 'failed') {
+                        clearInterval(processingInterval);
+                        processingInterval = null;
+
+                        const startBtn = document.getElementById('startBtn');
+                        startBtn.disabled = false;
+                        startBtn.innerHTML = '<i class="bi bi-play-fill"></i> 开始处理';
+
+                        loadHistory();
+
+                        if (status.status === 'completed') {
+                            showAlert('批量处理完成！', 'success');
+                        } else {
+                            showAlert('批量处理失败: ' + status.error, 'danger');
+                        }
+                    }
+                })
+                .catch(error => {
+                    console.error('获取状态失败:', error);
+                });
+        }, 2000);
+    }
+
+    // 更新状态显示
+    function updateStatus(status) {
+        const statusDiv = document.getElementById('processingStatus');
+
+        let statusBadge = '';
+        switch(status.status) {
+            case 'pending': statusBadge = '<span class="badge bg-secondary">待处理</span>'; break;
+            case 'processing': statusBadge = '<span class="badge bg-primary">处理中</span>'; break;
+            case 'completed': statusBadge = '<span class="badge bg-success">已完成</span>'; break;
+            case 'failed': statusBadge = '<span class="badge bg-danger">失败</span>'; break;
+        }
+
+        let html = `
+            <div class="mb-2">状态: ${statusBadge}</div>
+            <div class="progress mb-2" style="height: 25px;">
+                <div class="progress-bar" role="progressbar" style="width: ${status.progress || 0}%">
+                    ${status.progress || 0}%
+                </div>
+            </div>
+            <div class="small text-muted">
+                素材分组: ${status.material_groups_created || 0} |
+                分组任务: ${status.tasks_created || 0} |
+                分组混剪: ${status.mix_videos_created || 0}
+            </div>
+        `;
+
+        // 显示渲染启动信息
+        if (status.synthesis_started !== undefined && status.synthesis_started > 0) {
+            html += `<div class="small text-info mt-2"><i class="bi bi-film"></i> 已启动渲染: ${status.synthesis_started} 个任务</div>`;
+        }
+
+        if (status.current_step) {
+            html += `<div class="small text-primary mt-2">${status.current_step}</div>`;
+        }
+
+        if (status.error) {
+            html += `<div class="small text-danger mt-2">错误: ${status.error}</div>`;
+        }
+
+        statusDiv.innerHTML = html;
+
+        // 添加日志
+        if (status.logs && status.logs.length > 0) {
+            status.logs.forEach(log => {
+                if (!document.querySelector(`[data-log-id="${log.id}"]`)) {
+                    addLog(log.message, log.level, log.id);
+                }
+            });
+        }
+    }
+
+    // 添加日志
+    function addLog(message, level = 'info', logId = null) {
+        const logDiv = document.getElementById('processingLog');
+        const time = new Date().toLocaleTimeString();
+
+        let colorClass = '';
+        switch(level) {
+            case 'error': colorClass = 'text-danger'; break;
+            case 'warning': colorClass = 'text-warning'; break;
+            case 'success': colorClass = 'text-success'; break;
+            default: colorClass = '';
+        }
+
+        const logEntry = document.createElement('div');
+        logEntry.className = colorClass;
+        if (logId) {
+            logEntry.setAttribute('data-log-id', logId);
+        }
+        logEntry.innerHTML = `<span class="text-muted">[${time}]</span> ${message}`;
+        logDiv.appendChild(logEntry);
+        logDiv.scrollTop = logDiv.scrollHeight;
+    }
+
+    // 刷新状态
+    function refreshStatus() {
+        loadHistory();
+        showAlert('已刷新', 'info');
+    }
+
+    // 加载历史记录
+    function loadHistory() {
+        axios.get('/api/python_batch/history')
+            .then(response => {
+                const history = response.data.data || [];
+                const tbody = document.getElementById('historyTable');
+
+                if (history.length === 0) {
+                    tbody.innerHTML = '<tr><td colspan="9" class="text-center text-muted">暂无历史记录</td></tr>';
+                    document.getElementById('selectAllHistory').checked = false;
+                    updateSelectedCount();
+                    return;
+                }
+
+                let html = '';
+                history.forEach(item => {
+                    let statusBadge = '';
+                    let canDelete = item.status !== 'processing';
+                    switch(item.status) {
+                        case 'pending': statusBadge = '<span class="badge bg-secondary">待处理</span>'; break;
+                        case 'processing': statusBadge = '<span class="badge bg-primary">处理中</span>'; break;
+                        case 'completed': statusBadge = '<span class="badge bg-success">已完成</span>'; break;
+                        case 'failed': statusBadge = '<span class="badge bg-danger">失败</span>'; break;
+                    }
+
+                    html += `
+                        <tr data-batch-id="${item.batch_id}">
+                            <td>
+                                <input type="checkbox" class="form-check-input history-checkbox"
+                                       value="${item.batch_id}"
+                                       onchange="updateSelectedCount()"
+                                       ${canDelete ? '' : 'disabled title="处理中的任务无法删除"'}>
+                            </td>
+                            <td><code>${item.batch_id.substring(0, 8)}...</code></td>
+                            <td title="${item.materials_path}">${truncatePath(item.materials_path)}</td>
+                            <td title="${item.articles_path}">${truncatePath(item.articles_path)}</td>
+                            <td>${item.tasks_created || 0}</td>
+                            <td>${item.mix_videos_created || 0}</td>
+                            <td>${item.synthesis_started || 0}</td>
+                            <td>${statusBadge}</td>
+                            <td>${formatDate(item.created_at)}</td>
+                        </tr>
+                    `;
+                });
+
+                tbody.innerHTML = html;
+                document.getElementById('selectAllHistory').checked = false;
+                updateSelectedCount();
+            })
+            .catch(error => {
+                console.error('加载历史记录失败:', error);
+            });
+    }
+
+    // 全选/取消全选历史记录
+    function toggleSelectAllHistory() {
+        const selectAll = document.getElementById('selectAllHistory').checked;
+        const checkboxes = document.querySelectorAll('.history-checkbox:not(:disabled)');
+        checkboxes.forEach(cb => cb.checked = selectAll);
+        updateSelectedCount();
+    }
+
+    // 更新选中数量
+    function updateSelectedCount() {
+        const checkboxes = document.querySelectorAll('.history-checkbox:checked');
+        const count = checkboxes.length;
+        document.getElementById('selectedCount').textContent = count;
+        document.getElementById('batchDeleteBtn').disabled = count === 0;
+    }
+
+    // 批量删除历史记录
+    function batchDeleteHistory() {
+        const checkboxes = document.querySelectorAll('.history-checkbox:checked');
+        const batchIds = Array.from(checkboxes).map(cb => cb.value);
+
+        if (batchIds.length === 0) {
+            showAlert('请选择要删除的记录', 'warning');
+            return;
+        }
+
+        if (!confirm(`确定要删除选中的 ${batchIds.length} 条历史记录吗？\n\n注意：这只会删除历史记录，不会删除已创建的分组任务和混剪。`)) {
+            return;
+        }
+
+        const btn = document.getElementById('batchDeleteBtn');
+        btn.disabled = true;
+        btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> 删除中...';
+
+        axios.post('/api/python_batch/batch_delete', { batch_ids: batchIds })
+            .then(response => {
+                const result = response.data;
+                showAlert(result.msg, result.data.failed_count > 0 ? 'warning' : 'success');
+
+                if (result.data.errors && result.data.errors.length > 0) {
+                    console.warn('删除错误:', result.data.errors);
+                }
+
+                loadHistory();
+            })
+            .catch(error => {
+                console.error('批量删除失败:', error);
+                showAlert('批量删除失败: ' + (error.response?.data?.detail || error.message), 'danger');
+            })
+            .finally(() => {
+                btn.innerHTML = '<i class="bi bi-trash"></i> 批量删除 (<span id="selectedCount">0</span>)';
+                updateSelectedCount();
+            });
+    }
+
+    // 截断路径显示
+    function truncatePath(path) {
+        if (path.length > 30) {
+            return '...' + path.substring(path.length - 27);
+        }
+        return path;
+    }
+</script>
+{% endblock %}

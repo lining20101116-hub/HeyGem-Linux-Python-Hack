@@ -1,0 +1,1598 @@
+{% extends "base.html" %}
+
+{% block title %}视频封面设置 - HeyGem 管理系统{% endblock %}
+
+{% block page_title %}视频封面设置{% endblock %}
+
+{% block extra_css %}
+<style>
+/* 模板卡片 */
+.template-card {
+    cursor: pointer;
+    border: 2px solid transparent;
+    transition: all 0.2s ease;
+    background: #f8f9fa;
+}
+.template-card:hover {
+    border-color: #0d6efd;
+    transform: translateY(-2px);
+}
+.template-card.selected {
+    border-color: #0d6efd;
+    background: #e7f1ff;
+}
+.template-preview {
+    aspect-ratio: 9/16;
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 10px;
+    color: white;
+    text-shadow: 1px 1px 0 black;
+    padding: 5px;
+    text-align: center;
+    overflow: hidden;
+}
+.template-preview.horizontal {
+    aspect-ratio: 16/9;
+}
+.template-name {
+    font-size: 12px;
+    margin-top: 5px;
+    text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* 字体选择 */
+.font-item {
+    cursor: pointer;
+    padding: 8px 12px;
+    border: 1px solid #dee2e6;
+    border-radius: 4px;
+    margin-bottom: 5px;
+    transition: all 0.2s ease;
+}
+.font-item:hover {
+    background: #f8f9fa;
+}
+.font-item.selected {
+    border-color: #0d6efd;
+    background: #e7f1ff;
+}
+.font-item .font-preview {
+    font-size: 16px;
+}
+
+/* 效果配置区 */
+.effect-type-btn {
+    padding: 8px 12px;
+    border: 1px solid #dee2e6;
+    border-radius: 4px;
+    cursor: pointer;
+    text-align: center;
+    transition: all 0.2s ease;
+}
+.effect-type-btn:hover {
+    background: #f8f9fa;
+}
+.effect-type-btn.selected {
+    border-color: #0d6efd;
+    background: #0d6efd;
+    color: white;
+}
+
+/* 预览区 */
+.preview-container {
+    width: 100%;
+    max-width: 270px;
+    margin: 0 auto;
+}
+.preview-container.horizontal {
+    max-width: 480px;
+}
+.preview-box {
+    aspect-ratio: 9/16;
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    background-size: cover;
+    background-position: center;
+    position: relative;
+    border-radius: 8px;
+    overflow: hidden;
+}
+.preview-box.horizontal {
+    aspect-ratio: 16/9;
+}
+
+/* 颜色组 */
+.color-group {
+    display: flex;
+    gap: 5px;
+    align-items: center;
+}
+.color-group input[type="color"] {
+    width: 40px;
+    height: 32px;
+    padding: 2px;
+    cursor: pointer;
+}
+
+/* 滚动容器 */
+.scroll-container {
+    max-height: 400px;
+    overflow-y: auto;
+}
+
+/* 分类标签 */
+.category-tabs {
+    display: flex;
+    gap: 5px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+}
+.category-tab {
+    padding: 4px 10px;
+    border-radius: 15px;
+    font-size: 12px;
+    cursor: pointer;
+    background: #f0f0f0;
+    border: none;
+    transition: all 0.2s;
+}
+.category-tab:hover {
+    background: #e0e0e0;
+}
+.category-tab.active {
+    background: #0d6efd;
+    color: white;
+}
+</style>
+{% endblock %}
+
+{% block content %}
+<div id="alert-container"></div>
+
+<div class="row">
+    <!-- 左侧：模板选择 -->
+    <div class="col-lg-3 col-md-4">
+        <div class="card mb-3">
+            <div class="card-header py-2">
+                <h6 class="mb-0"><i class="bi bi-grid-3x3"></i> 模板选择</h6>
+            </div>
+            <div class="card-body p-2">
+                <!-- 模板类型标签 -->
+                <ul class="nav nav-tabs nav-fill mb-2" role="tablist">
+                    <li class="nav-item">
+                        <button class="nav-link active py-1 px-2" data-bs-toggle="tab" data-bs-target="#systemTemplates">系统</button>
+                    </li>
+                    <li class="nav-item">
+                        <button class="nav-link py-1 px-2" data-bs-toggle="tab" data-bs-target="#userTemplates">我的</button>
+                    </li>
+                </ul>
+
+                <!-- 方向筛选 -->
+                <div class="btn-group btn-group-sm w-100 mb-2">
+                    <input type="radio" class="btn-check" name="orientationFilter" id="filterAll" value="all" checked>
+                    <label class="btn btn-outline-secondary" for="filterAll">全部</label>
+                    <input type="radio" class="btn-check" name="orientationFilter" id="filterVertical" value="vertical">
+                    <label class="btn btn-outline-secondary" for="filterVertical">竖版</label>
+                    <input type="radio" class="btn-check" name="orientationFilter" id="filterHorizontal" value="horizontal">
+                    <label class="btn btn-outline-secondary" for="filterHorizontal">横版</label>
+                </div>
+
+                <!-- 模板列表 -->
+                <div class="tab-content">
+                    <div class="tab-pane fade show active" id="systemTemplates">
+                        <div class="scroll-container" id="systemTemplateGrid" style="max-height: 350px;">
+                            <div class="row g-2" id="systemTemplateList">
+                                <!-- 动态加载 -->
+                            </div>
+                        </div>
+                    </div>
+                    <div class="tab-pane fade" id="userTemplates">
+                        <div class="scroll-container" id="userTemplateGrid" style="max-height: 350px;">
+                            <div class="row g-2" id="userTemplateList">
+                                <!-- 动态加载 -->
+                            </div>
+                        </div>
+                        <button class="btn btn-sm btn-outline-primary w-100 mt-2" onclick="saveAsTemplate()">
+                            <i class="bi bi-plus"></i> 保存当前配置为模板
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 中间：配置区 -->
+    <div class="col-lg-5 col-md-4">
+        <div class="card mb-3">
+            <div class="card-header py-2">
+                <h6 class="mb-0"><i class="bi bi-sliders"></i> 封面配置</h6>
+            </div>
+            <div class="card-body">
+                <form id="coverConfigForm">
+                    <!-- 方向选择 -->
+                    <div class="mb-3">
+                        <label class="form-label">画面方向</label>
+                        <div class="btn-group w-100">
+                            <input type="radio" class="btn-check" name="orientation" id="orientVertical" value="vertical" checked>
+                            <label class="btn btn-outline-primary" for="orientVertical">
+                                <i class="bi bi-phone"></i> 竖版 9:16
+                            </label>
+                            <input type="radio" class="btn-check" name="orientation" id="orientHorizontal" value="horizontal">
+                            <label class="btn btn-outline-primary" for="orientHorizontal">
+                                <i class="bi bi-display"></i> 横版 16:9
+                            </label>
+                        </div>
+                    </div>
+
+                    <!-- 字体选择 -->
+                    <div class="mb-3">
+                        <label class="form-label">字体选择</label>
+                        <div class="category-tabs" id="fontCategoryTabs">
+                            <button type="button" class="category-tab active" data-category="all">全部</button>
+                            <button type="button" class="category-tab" data-category="heiti">黑体</button>
+                            <button type="button" class="category-tab" data-category="kaiti">楷体</button>
+                            <button type="button" class="category-tab" data-category="songti">宋体</button>
+                            <button type="button" class="category-tab" data-category="shouxie">手写</button>
+                            <button type="button" class="category-tab" data-category="yishu">艺术</button>
+                        </div>
+                        <div class="scroll-container" id="fontList" style="max-height: 150px;">
+                            <!-- 动态加载 -->
+                        </div>
+                    </div>
+
+                    <!-- 字体大小 -->
+                    <div class="mb-3">
+                        <label for="fontSize" class="form-label">字体大小</label>
+                        <div class="d-flex align-items-center gap-2">
+                            <input type="range" class="form-range flex-grow-1" id="fontSize" min="36" max="120" step="4" value="72">
+                            <span class="badge bg-secondary" id="fontSizeDisplay" style="min-width: 50px;">72px</span>
+                        </div>
+                    </div>
+
+                    <!-- 行间距 -->
+                    <div class="mb-3">
+                        <label for="lineSpacing" class="form-label">行间距</label>
+                        <div class="d-flex align-items-center gap-2">
+                            <input type="range" class="form-range flex-grow-1" id="lineSpacing" min="1.0" max="2.0" step="0.1" value="1.2">
+                            <span class="badge bg-secondary" id="lineSpacingDisplay" style="min-width: 40px;">1.2</span>
+                        </div>
+                    </div>
+
+                    <!-- 文字位置 -->
+                    <div class="row mb-3">
+                        <div class="col-6">
+                            <label class="form-label">垂直位置</label>
+                            <select class="form-select form-select-sm" id="textPosition">
+                                <option value="top">顶部</option>
+                                <option value="center" selected>居中</option>
+                                <option value="bottom">底部</option>
+                            </select>
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label">水平对齐</label>
+                            <select class="form-select form-select-sm" id="textAlign">
+                                <option value="left">左对齐</option>
+                                <option value="center" selected>居中</option>
+                                <option value="right">右对齐</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <!-- 网感效果 -->
+                    <div class="mb-3">
+                        <label class="form-label">网感效果</label>
+                        <div class="row g-2 mb-2">
+                            <div class="col-4">
+                                <div class="effect-type-btn selected" data-effect="stroke" onclick="selectEffect('stroke')">
+                                    <i class="bi bi-fonts"></i><br>
+                                    <small>描边</small>
+                                </div>
+                            </div>
+                            <div class="col-4">
+                                <div class="effect-type-btn" data-effect="glow" onclick="selectEffect('glow')">
+                                    <i class="bi bi-brightness-high"></i><br>
+                                    <small>发光</small>
+                                </div>
+                            </div>
+                            <div class="col-4">
+                                <div class="effect-type-btn" data-effect="shadow" onclick="selectEffect('shadow')">
+                                    <i class="bi bi-layers"></i><br>
+                                    <small>阴影</small>
+                                </div>
+                            </div>
+                            <div class="col-4">
+                                <div class="effect-type-btn" data-effect="gradient" onclick="selectEffect('gradient')">
+                                    <i class="bi bi-palette"></i><br>
+                                    <small>渐变</small>
+                                </div>
+                            </div>
+                            <div class="col-4">
+                                <div class="effect-type-btn" data-effect="multi_stroke" onclick="selectEffect('multi_stroke')">
+                                    <i class="bi bi-stack"></i><br>
+                                    <small>多层描边</small>
+                                </div>
+                            </div>
+                            <div class="col-4">
+                                <div class="effect-type-btn" data-effect="neon" onclick="selectEffect('neon')">
+                                    <i class="bi bi-lightning"></i><br>
+                                    <small>霓虹</small>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 效果配置面板 -->
+                        <div id="effectConfigPanel">
+                            <!-- 描边配置 -->
+                            <div class="effect-config" id="strokeConfig">
+                                <div class="row g-2">
+                                    <div class="col-6">
+                                        <label class="form-label small">文字颜色</label>
+                                        <input type="color" class="form-control form-control-sm" id="fontColor" value="#FFFFFF">
+                                    </div>
+                                    <div class="col-6">
+                                        <label class="form-label small">描边颜色</label>
+                                        <input type="color" class="form-control form-control-sm" id="strokeColor" value="#000000">
+                                    </div>
+                                    <div class="col-12">
+                                        <label class="form-label small">描边宽度</label>
+                                        <select class="form-select form-select-sm" id="strokeWidth">
+                                            <option value="0">无描边</option>
+                                            <option value="2">细 (2px)</option>
+                                            <option value="4" selected>标准 (4px)</option>
+                                            <option value="6">粗 (6px)</option>
+                                            <option value="8">超粗 (8px)</option>
+                                        </select>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- 发光配置 -->
+                            <div class="effect-config d-none" id="glowConfig">
+                                <div class="row g-2">
+                                    <div class="col-6">
+                                        <label class="form-label small">文字颜色</label>
+                                        <input type="color" class="form-control form-control-sm" id="glowFontColor" value="#FFFFFF">
+                                    </div>
+                                    <div class="col-6">
+                                        <label class="form-label small">发光颜色</label>
+                                        <input type="color" class="form-control form-control-sm" id="glowColor" value="#00FFFF">
+                                    </div>
+                                    <div class="col-6">
+                                        <label class="form-label small">发光半径</label>
+                                        <input type="number" class="form-control form-control-sm" id="glowRadius" value="10" min="5" max="30">
+                                    </div>
+                                    <div class="col-6">
+                                        <label class="form-label small">发光强度</label>
+                                        <input type="number" class="form-control form-control-sm" id="glowIntensity" value="0.8" min="0.1" max="1.0" step="0.1">
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- 阴影配置 -->
+                            <div class="effect-config d-none" id="shadowConfig">
+                                <div class="row g-2">
+                                    <div class="col-6">
+                                        <label class="form-label small">文字颜色</label>
+                                        <input type="color" class="form-control form-control-sm" id="shadowFontColor" value="#FFFFFF">
+                                    </div>
+                                    <div class="col-6">
+                                        <label class="form-label small">阴影颜色</label>
+                                        <input type="color" class="form-control form-control-sm" id="shadowColor" value="#000000">
+                                    </div>
+                                    <div class="col-4">
+                                        <label class="form-label small">X偏移</label>
+                                        <input type="number" class="form-control form-control-sm" id="shadowOffsetX" value="5" min="-20" max="20">
+                                    </div>
+                                    <div class="col-4">
+                                        <label class="form-label small">Y偏移</label>
+                                        <input type="number" class="form-control form-control-sm" id="shadowOffsetY" value="5" min="-20" max="20">
+                                    </div>
+                                    <div class="col-4">
+                                        <label class="form-label small">模糊</label>
+                                        <input type="number" class="form-control form-control-sm" id="shadowBlur" value="8" min="0" max="20">
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- 渐变配置 -->
+                            <div class="effect-config d-none" id="gradientConfig">
+                                <div class="row g-2">
+                                    <div class="col-4">
+                                        <label class="form-label small">颜色1</label>
+                                        <input type="color" class="form-control form-control-sm" id="gradientColor1" value="#FF6B6B">
+                                    </div>
+                                    <div class="col-4">
+                                        <label class="form-label small">颜色2</label>
+                                        <input type="color" class="form-control form-control-sm" id="gradientColor2" value="#4ECDC4">
+                                    </div>
+                                    <div class="col-4">
+                                        <label class="form-label small">颜色3</label>
+                                        <input type="color" class="form-control form-control-sm" id="gradientColor3" value="#45B7D1">
+                                    </div>
+                                    <div class="col-12">
+                                        <label class="form-label small">渐变方向</label>
+                                        <select class="form-select form-select-sm" id="gradientDirection">
+                                            <option value="vertical" selected>垂直</option>
+                                            <option value="horizontal">水平</option>
+                                            <option value="diagonal">对角线</option>
+                                        </select>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- 多层描边配置 -->
+                            <div class="effect-config d-none" id="multiStrokeConfig">
+                                <div class="row g-2">
+                                    <div class="col-6">
+                                        <label class="form-label small">文字颜色</label>
+                                        <input type="color" class="form-control form-control-sm" id="multiStrokeFontColor" value="#FFFFFF">
+                                    </div>
+                                    <div class="col-6">
+                                        <label class="form-label small">内层颜色</label>
+                                        <input type="color" class="form-control form-control-sm" id="multiStrokeInner" value="#FFFF00">
+                                    </div>
+                                    <div class="col-6">
+                                        <label class="form-label small">外层颜色</label>
+                                        <input type="color" class="form-control form-control-sm" id="multiStrokeOuter" value="#000000">
+                                    </div>
+                                    <div class="col-6">
+                                        <label class="form-label small">描边层数</label>
+                                        <select class="form-select form-select-sm" id="multiStrokeLayers">
+                                            <option value="2" selected>2层</option>
+                                            <option value="3">3层</option>
+                                        </select>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- 霓虹配置 -->
+                            <div class="effect-config d-none" id="neonConfig">
+                                <div class="row g-2">
+                                    <div class="col-6">
+                                        <label class="form-label small">核心颜色</label>
+                                        <input type="color" class="form-control form-control-sm" id="neonCoreColor" value="#FFFFFF">
+                                    </div>
+                                    <div class="col-6">
+                                        <label class="form-label small">发光颜色</label>
+                                        <input type="color" class="form-control form-control-sm" id="neonGlowColor" value="#FF00FF">
+                                    </div>
+                                    <div class="col-6">
+                                        <label class="form-label small">发光层数</label>
+                                        <input type="number" class="form-control form-control-sm" id="neonLayers" value="3" min="2" max="5">
+                                    </div>
+                                    <div class="col-6">
+                                        <label class="form-label small">扩散范围</label>
+                                        <input type="number" class="form-control form-control-sm" id="neonSpread" value="8" min="4" max="15">
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 遮罩设置 -->
+                    <div class="mb-3">
+                        <div class="form-check form-switch">
+                            <input class="form-check-input" type="checkbox" id="overlayEnabled" checked>
+                            <label class="form-check-label" for="overlayEnabled">启用遮罩层</label>
+                        </div>
+                        <div id="overlaySettings" class="mt-2">
+                            <label class="form-label small">遮罩透明度</label>
+                            <div class="d-flex align-items-center gap-2">
+                                <input type="range" class="form-range flex-grow-1" id="overlayOpacity" min="0" max="200" value="100">
+                                <span class="badge bg-secondary" id="overlayOpacityDisplay" style="min-width: 40px;">100</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 封面时长 -->
+                    <div class="mb-3">
+                        <label for="coverDuration" class="form-label">封面时长</label>
+                        <select class="form-select form-select-sm" id="coverDuration">
+                            <option value="1.0">1 秒</option>
+                            <option value="1.5">1.5 秒</option>
+                            <option value="2.0" selected>2 秒</option>
+                            <option value="2.5">2.5 秒</option>
+                            <option value="3.0">3 秒</option>
+                        </select>
+                    </div>
+
+                    <!-- 高级功能折叠面板 -->
+                    <div class="accordion mb-3" id="advancedFeatures">
+                        <!-- 背景滤镜 -->
+                        <div class="accordion-item">
+                            <h2 class="accordion-header">
+                                <button class="accordion-button collapsed py-2" type="button" data-bs-toggle="collapse" data-bs-target="#filterPanel">
+                                    <i class="bi bi-filter me-2"></i> 背景滤镜
+                                </button>
+                            </h2>
+                            <div id="filterPanel" class="accordion-collapse collapse" data-bs-parent="#advancedFeatures">
+                                <div class="accordion-body p-2">
+                                    <div class="mb-2">
+                                        <label class="form-label small">预设滤镜</label>
+                                        <div class="d-flex flex-wrap gap-1" id="filterPresets">
+                                            <button type="button" class="btn btn-sm btn-outline-secondary filter-preset" data-filter="none">无</button>
+                                            <button type="button" class="btn btn-sm btn-outline-secondary filter-preset" data-filter="模糊背景">模糊</button>
+                                            <button type="button" class="btn btn-sm btn-outline-secondary filter-preset" data-filter="暗角效果">暗角</button>
+                                            <button type="button" class="btn btn-sm btn-outline-secondary filter-preset" data-filter="黑白经典">黑白</button>
+                                            <button type="button" class="btn btn-sm btn-outline-secondary filter-preset" data-filter="复古怀旧">复古</button>
+                                            <button type="button" class="btn btn-sm btn-outline-secondary filter-preset" data-filter="暖色调">暖色</button>
+                                            <button type="button" class="btn btn-sm btn-outline-secondary filter-preset" data-filter="冷色调">冷色</button>
+                                            <button type="button" class="btn btn-sm btn-outline-secondary filter-preset" data-filter="电影感">电影</button>
+                                        </div>
+                                    </div>
+                                    <div class="mb-2">
+                                        <label class="form-label small">滤镜强度</label>
+                                        <div class="d-flex align-items-center gap-2">
+                                            <input type="range" class="form-range flex-grow-1" id="filterIntensity" min="0" max="1" step="0.1" value="0.5">
+                                            <span class="badge bg-secondary" id="filterIntensityDisplay" style="min-width: 40px;">0.5</span>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 装饰元素 -->
+                        <div class="accordion-item">
+                            <h2 class="accordion-header">
+                                <button class="accordion-button collapsed py-2" type="button" data-bs-toggle="collapse" data-bs-target="#decorationPanel">
+                                    <i class="bi bi-emoji-smile me-2"></i> 装饰元素
+                                </button>
+                            </h2>
+                            <div id="decorationPanel" class="accordion-collapse collapse" data-bs-parent="#advancedFeatures">
+                                <div class="accordion-body p-2">
+                                    <div class="mb-2">
+                                        <label class="form-label small">快速添加Emoji</label>
+                                        <div class="category-tabs mb-1" id="emojiCategoryTabs">
+                                            <button type="button" class="category-tab active" data-emoji-cat="hot">热门</button>
+                                            <button type="button" class="category-tab" data-emoji-cat="like">点赞</button>
+                                            <button type="button" class="category-tab" data-emoji-cat="alert">提醒</button>
+                                            <button type="button" class="category-tab" data-emoji-cat="money">财富</button>
+                                            <button type="button" class="category-tab" data-emoji-cat="emotion">表情</button>
+                                        </div>
+                                        <div class="d-flex flex-wrap gap-1" id="emojiList">
+                                            <span class="emoji-item btn btn-sm btn-outline-secondary">🔥</span>
+                                            <span class="emoji-item btn btn-sm btn-outline-secondary">💥</span>
+                                            <span class="emoji-item btn btn-sm btn-outline-secondary">⚡</span>
+                                            <span class="emoji-item btn btn-sm btn-outline-secondary">💯</span>
+                                            <span class="emoji-item btn btn-sm btn-outline-secondary">🚀</span>
+                                        </div>
+                                    </div>
+                                    <div class="mb-2">
+                                        <label class="form-label small">形状</label>
+                                        <div class="d-flex flex-wrap gap-1" id="shapeList">
+                                            <button type="button" class="btn btn-sm btn-outline-secondary shape-item" data-shape="circle">⭕</button>
+                                            <button type="button" class="btn btn-sm btn-outline-secondary shape-item" data-shape="star">⭐</button>
+                                            <button type="button" class="btn btn-sm btn-outline-secondary shape-item" data-shape="triangle">🔺</button>
+                                            <button type="button" class="btn btn-sm btn-outline-secondary shape-item" data-shape="diamond">💎</button>
+                                            <button type="button" class="btn btn-sm btn-outline-secondary shape-item" data-shape="arrow_up">⬆️</button>
+                                            <button type="button" class="btn btn-sm btn-outline-secondary shape-item" data-shape="arrow_down">⬇️</button>
+                                        </div>
+                                    </div>
+                                    <div class="row g-2">
+                                        <div class="col-6">
+                                            <label class="form-label small">装饰位置</label>
+                                            <select class="form-select form-select-sm" id="decorationPosition">
+                                                <option value="top-left">左上角</option>
+                                                <option value="top-right">右上角</option>
+                                                <option value="bottom-left">左下角</option>
+                                                <option value="bottom-right">右下角</option>
+                                            </select>
+                                        </div>
+                                        <div class="col-6">
+                                            <label class="form-label small">装饰大小</label>
+                                            <select class="form-select form-select-sm" id="decorationSize">
+                                                <option value="32">小</option>
+                                                <option value="48" selected>中</option>
+                                                <option value="64">大</option>
+                                                <option value="96">特大</option>
+                                            </select>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 气泡框 -->
+                        <div class="accordion-item">
+                            <h2 class="accordion-header">
+                                <button class="accordion-button collapsed py-2" type="button" data-bs-toggle="collapse" data-bs-target="#bubblePanel">
+                                    <i class="bi bi-chat-square-text me-2"></i> 气泡框
+                                </button>
+                            </h2>
+                            <div id="bubblePanel" class="accordion-collapse collapse" data-bs-parent="#advancedFeatures">
+                                <div class="accordion-body p-2">
+                                    <div class="form-check form-switch mb-2">
+                                        <input class="form-check-input" type="checkbox" id="bubbleEnabled">
+                                        <label class="form-check-label" for="bubbleEnabled">启用气泡框</label>
+                                    </div>
+                                    <div id="bubbleSettings" style="display: none;">
+                                        <div class="mb-2">
+                                            <label class="form-label small">气泡样式</label>
+                                            <select class="form-select form-select-sm" id="bubbleStyle">
+                                                <option value="round">圆角矩形</option>
+                                                <option value="rectangle">直角矩形</option>
+                                                <option value="cloud">云朵形</option>
+                                                <option value="explosion">爆炸形</option>
+                                                <option value="thought">思考泡泡</option>
+                                            </select>
+                                        </div>
+                                        <div class="row g-2 mb-2">
+                                            <div class="col-6">
+                                                <label class="form-label small">背景色</label>
+                                                <input type="color" class="form-control form-control-sm" id="bubbleBgColor" value="#FFFFFF">
+                                            </div>
+                                            <div class="col-6">
+                                                <label class="form-label small">边框色</label>
+                                                <input type="color" class="form-control form-control-sm" id="bubbleBorderColor" value="#000000">
+                                            </div>
+                                        </div>
+                                        <div class="form-check mb-2">
+                                            <input class="form-check-input" type="checkbox" id="bubbleShadow" checked>
+                                            <label class="form-check-label small" for="bubbleShadow">显示阴影</label>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="d-flex gap-2">
+                        <button type="button" class="btn btn-primary flex-grow-1" onclick="saveConfig()">
+                            <i class="bi bi-save"></i> 保存为全局配置
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- 右侧：预览区 -->
+    <div class="col-lg-4 col-md-4">
+        <div class="card mb-3">
+            <div class="card-header py-2 d-flex justify-content-between align-items-center">
+                <h6 class="mb-0"><i class="bi bi-eye"></i> 实时预览</h6>
+                <button type="button" class="btn btn-sm btn-outline-primary" onclick="refreshPreview()">
+                    <i class="bi bi-arrow-clockwise"></i>
+                </button>
+            </div>
+            <div class="card-body">
+                <div class="mb-3">
+                    <input type="text" class="form-control form-control-sm" id="previewTitle"
+                           value="这是一个测试标题文字" placeholder="输入预览标题">
+                </div>
+
+                <!-- 预览画布 -->
+                <div class="preview-container" id="previewWrapper">
+                    <div class="preview-box" id="previewBox">
+                        <div id="previewOverlay" style="position: absolute; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.4);"></div>
+                        <div id="previewText" style="position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); text-align: center; padding: 10px; width: 90%;">
+                            <span id="previewTextSpan" style="font-size: 18px; color: white; text-shadow: 2px 2px 0 black, -2px -2px 0 black, 2px -2px 0 black, -2px 2px 0 black;">这是一个测试标题文字</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="text-center text-muted small mt-2">
+                    <i class="bi bi-info-circle"></i> CSS模拟预览，保存后生效
+                </div>
+            </div>
+        </div>
+
+        <!-- 快速生成 -->
+        <div class="card">
+            <div class="card-header py-2">
+                <h6 class="mb-0"><i class="bi bi-lightning"></i> 快速生成封面</h6>
+            </div>
+            <div class="card-body">
+                <div class="mb-2">
+                    <input type="text" class="form-control form-control-sm" id="videoPath" placeholder="视频文件路径">
+                </div>
+                <div class="mb-2">
+                    <input type="text" class="form-control form-control-sm" id="coverTitle" placeholder="封面标题文字">
+                </div>
+                <button type="button" class="btn btn-success btn-sm w-100" onclick="generateCover()">
+                    <i class="bi bi-image"></i> 生成封面
+                </button>
+                <div id="generateResult" class="mt-2 small" style="display: none;">
+                    <div class="alert alert-success py-1 px-2 mb-0">
+                        <i class="bi bi-check-circle"></i> 生成成功: <code id="resultPath" class="small"></code>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 保存模板弹窗 -->
+<div class="modal fade" id="saveTemplateModal" tabindex="-1">
+    <div class="modal-dialog modal-sm">
+        <div class="modal-content">
+            <div class="modal-header py-2">
+                <h6 class="modal-title">保存为模板</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-3">
+                    <label class="form-label">模板名称</label>
+                    <input type="text" class="form-control form-control-sm" id="templateName" placeholder="输入模板名称">
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">描述 (可选)</label>
+                    <input type="text" class="form-control form-control-sm" id="templateDescription" placeholder="简短描述">
+                </div>
+            </div>
+            <div class="modal-footer py-2">
+                <button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">取消</button>
+                <button type="button" class="btn btn-sm btn-primary" onclick="confirmSaveTemplate()">保存</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+// 全局状态
+let currentEffect = 'stroke';
+let selectedFontFile = 'simhei.ttf';
+let selectedTemplateUuid = null;
+let fonts = [];
+let systemTemplates = [];
+let userTemplates = [];
+
+document.addEventListener('DOMContentLoaded', function() {
+    loadFonts();
+    loadTemplates();
+    loadConfig();
+    bindEvents();
+    updatePreview();
+});
+
+function bindEvents() {
+    // 预览标题输入
+    document.getElementById('previewTitle').addEventListener('input', updatePreview);
+
+    // 字体大小
+    document.getElementById('fontSize').addEventListener('input', function() {
+        document.getElementById('fontSizeDisplay').textContent = this.value + 'px';
+        updatePreview();
+    });
+
+    // 行间距
+    document.getElementById('lineSpacing').addEventListener('input', function() {
+        document.getElementById('lineSpacingDisplay').textContent = this.value;
+        updatePreview();
+    });
+
+    // 遮罩透明度
+    document.getElementById('overlayOpacity').addEventListener('input', function() {
+        document.getElementById('overlayOpacityDisplay').textContent = this.value;
+        updatePreview();
+    });
+
+    // 遮罩开关
+    document.getElementById('overlayEnabled').addEventListener('change', function() {
+        document.getElementById('overlaySettings').style.display = this.checked ? 'block' : 'none';
+        updatePreview();
+    });
+
+    // 方向切换
+    document.querySelectorAll('input[name="orientation"]').forEach(radio => {
+        radio.addEventListener('change', function() {
+            updatePreviewOrientation(this.value);
+            updatePreview();
+        });
+    });
+
+    // 方向筛选
+    document.querySelectorAll('input[name="orientationFilter"]').forEach(radio => {
+        radio.addEventListener('change', filterTemplates);
+    });
+
+    // 位置和对齐
+    document.getElementById('textPosition').addEventListener('change', updatePreview);
+    document.getElementById('textAlign').addEventListener('change', updatePreview);
+
+    // 字体分类标签
+    document.querySelectorAll('.category-tab').forEach(tab => {
+        tab.addEventListener('click', function() {
+            document.querySelectorAll('.category-tab').forEach(t => t.classList.remove('active'));
+            this.classList.add('active');
+            filterFonts(this.dataset.category);
+        });
+    });
+
+    // 效果配置变化
+    document.querySelectorAll('#effectConfigPanel input, #effectConfigPanel select').forEach(el => {
+        el.addEventListener('input', updatePreview);
+        el.addEventListener('change', updatePreview);
+    });
+}
+
+// 加载字体列表
+async function loadFonts() {
+    try {
+        const response = await axios.get('/api/cover/fonts');
+        if (response.data.code === 200) {
+            fonts = response.data.data;
+            renderFontList(fonts);
+        }
+    } catch (error) {
+        console.error('加载字体失败:', error);
+        // 使用默认字体
+        fonts = [
+            {font_name: '黑体', font_file: 'simhei.ttf', font_category: 'heiti'},
+            {font_name: '宋体', font_file: 'simsun.ttc', font_category: 'songti'}
+        ];
+        renderFontList(fonts);
+    }
+}
+
+function renderFontList(fontList) {
+    const container = document.getElementById('fontList');
+    container.innerHTML = fontList.map(font => `
+        <div class="font-item ${font.font_file === selectedFontFile ? 'selected' : ''}"
+             data-font="${font.font_file}" data-category="${font.font_category}"
+             onclick="selectFont('${font.font_file}')">
+            <span class="font-preview">${font.font_name}</span>
+            <small class="text-muted ms-2">${font.description || ''}</small>
+        </div>
+    `).join('');
+}
+
+function filterFonts(category) {
+    const items = document.querySelectorAll('.font-item');
+    items.forEach(item => {
+        if (category === 'all' || item.dataset.category === category) {
+            item.style.display = 'block';
+        } else {
+            item.style.display = 'none';
+        }
+    });
+}
+
+function selectFont(fontFile) {
+    selectedFontFile = fontFile;
+    document.querySelectorAll('.font-item').forEach(item => {
+        item.classList.toggle('selected', item.dataset.font === fontFile);
+    });
+    updatePreview();
+}
+
+// 加载模板
+async function loadTemplates() {
+    try {
+        const response = await axios.get('/api/cover/templates');
+        if (response.data.code === 200) {
+            const templates = response.data.data;
+            systemTemplates = templates.filter(t => t.template_type === 'system');
+            userTemplates = templates.filter(t => t.template_type === 'user');
+            renderTemplates();
+        }
+    } catch (error) {
+        console.error('加载模板失败:', error);
+    }
+}
+
+function renderTemplates() {
+    renderTemplateList('systemTemplateList', systemTemplates);
+    renderTemplateList('userTemplateList', userTemplates);
+}
+
+function renderTemplateList(containerId, templates) {
+    const filter = document.querySelector('input[name="orientationFilter"]:checked').value;
+    const filtered = filter === 'all' ? templates : templates.filter(t => t.orientation === filter);
+
+    const container = document.getElementById(containerId);
+    if (filtered.length === 0) {
+        container.innerHTML = '<div class="col-12 text-center text-muted py-3">暂无模板</div>';
+        return;
+    }
+
+    container.innerHTML = filtered.map(template => `
+        <div class="col-6">
+            <div class="template-card p-2 rounded ${selectedTemplateUuid === template.template_uuid ? 'selected' : ''}"
+                 onclick="applyTemplate('${template.template_uuid}')">
+                <div class="template-preview ${template.orientation === 'horizontal' ? 'horizontal' : ''} rounded">
+                    ${template.name}
+                </div>
+                <div class="template-name">${template.name}</div>
+            </div>
+        </div>
+    `).join('');
+}
+
+function filterTemplates() {
+    renderTemplates();
+}
+
+async function applyTemplate(uuid) {
+    selectedTemplateUuid = uuid;
+
+    // 更新选中状态
+    document.querySelectorAll('.template-card').forEach(card => {
+        card.classList.remove('selected');
+    });
+    event.currentTarget.classList.add('selected');
+
+    // 获取模板详情并应用
+    try {
+        const response = await axios.get(`/api/cover/templates/${uuid}`);
+        if (response.data.code === 200) {
+            const template = response.data.data;
+            applyTemplateConfig(template);
+        }
+    } catch (error) {
+        console.error('获取模板详情失败:', error);
+    }
+}
+
+function applyTemplateConfig(template) {
+    const config = typeof template.config_json === 'string' ?
+        JSON.parse(template.config_json) : template.config_json;
+
+    // 应用方向
+    const orientation = config.layout?.orientation || template.orientation || 'vertical';
+    document.getElementById(orientation === 'horizontal' ? 'orientHorizontal' : 'orientVertical').checked = true;
+    updatePreviewOrientation(orientation);
+
+    // 应用字体
+    if (config.font?.font_file) {
+        selectFont(config.font.font_file);
+    }
+    if (config.font?.font_size) {
+        document.getElementById('fontSize').value = config.font.font_size;
+        document.getElementById('fontSizeDisplay').textContent = config.font.font_size + 'px';
+    }
+    if (config.font?.line_spacing) {
+        document.getElementById('lineSpacing').value = config.font.line_spacing;
+        document.getElementById('lineSpacingDisplay').textContent = config.font.line_spacing;
+    }
+
+    // 应用位置
+    if (config.layout?.text_position) {
+        document.getElementById('textPosition').value = config.layout.text_position;
+    }
+    if (config.layout?.text_align) {
+        document.getElementById('textAlign').value = config.layout.text_align;
+    }
+
+    // 应用效果
+    applyEffectsFromConfig(config);
+
+    // 应用遮罩
+    if (config.overlay) {
+        document.getElementById('overlayEnabled').checked = config.overlay.enabled !== false;
+        if (config.overlay.color && Array.isArray(config.overlay.color)) {
+            document.getElementById('overlayOpacity').value = config.overlay.color[3] || 100;
+            document.getElementById('overlayOpacityDisplay').textContent = config.overlay.color[3] || 100;
+        }
+    }
+
+    // 应用时长
+    if (config.cover_duration) {
+        document.getElementById('coverDuration').value = config.cover_duration;
+    }
+
+    updatePreview();
+}
+
+function applyEffectsFromConfig(config) {
+    // 检测主要效果类型
+    if (config.effects?.neon?.enabled) {
+        selectEffect('neon');
+        document.getElementById('neonCoreColor').value = config.effects.neon.core_color || '#FFFFFF';
+        document.getElementById('neonGlowColor').value = config.effects.neon.glow_color || '#FF00FF';
+        document.getElementById('neonLayers').value = config.effects.neon.glow_layers || 3;
+        document.getElementById('neonSpread').value = config.effects.neon.glow_spread || 8;
+    } else if (config.effects?.gradient?.enabled) {
+        selectEffect('gradient');
+        const colors = config.effects.gradient.colors || ['#FF6B6B', '#4ECDC4', '#45B7D1'];
+        document.getElementById('gradientColor1').value = colors[0] || '#FF6B6B';
+        document.getElementById('gradientColor2').value = colors[1] || '#4ECDC4';
+        document.getElementById('gradientColor3').value = colors[2] || '#45B7D1';
+        document.getElementById('gradientDirection').value = config.effects.gradient.direction || 'vertical';
+    } else if (config.effects?.multi_stroke?.enabled) {
+        selectEffect('multi_stroke');
+        const layers = config.effects.multi_stroke.layers || [];
+        if (layers[0]) document.getElementById('multiStrokeInner').value = layers[0].color || '#FFFF00';
+        if (layers[1]) document.getElementById('multiStrokeOuter').value = layers[1].color || '#000000';
+    } else if (config.effects?.shadow?.enabled) {
+        selectEffect('shadow');
+        document.getElementById('shadowColor').value = config.effects.shadow.color || '#000000';
+        document.getElementById('shadowOffsetX').value = config.effects.shadow.offset_x || 5;
+        document.getElementById('shadowOffsetY').value = config.effects.shadow.offset_y || 5;
+        document.getElementById('shadowBlur').value = config.effects.shadow.blur || 8;
+    } else if (config.effects?.glow?.enabled) {
+        selectEffect('glow');
+        document.getElementById('glowColor').value = config.effects.glow.color || '#00FFFF';
+        document.getElementById('glowRadius').value = config.effects.glow.radius || 10;
+        document.getElementById('glowIntensity').value = config.effects.glow.intensity || 0.8;
+    } else {
+        selectEffect('stroke');
+    }
+
+    // 应用基础颜色
+    if (config.text_style?.primary_color) {
+        document.getElementById('fontColor').value = config.text_style.primary_color;
+        document.getElementById('glowFontColor').value = config.text_style.primary_color;
+        document.getElementById('shadowFontColor').value = config.text_style.primary_color;
+        document.getElementById('multiStrokeFontColor').value = config.text_style.primary_color;
+    }
+    if (config.text_style?.effect_config?.stroke_color) {
+        document.getElementById('strokeColor').value = config.text_style.effect_config.stroke_color;
+    }
+    if (config.text_style?.effect_config?.stroke_width) {
+        document.getElementById('strokeWidth').value = config.text_style.effect_config.stroke_width;
+    }
+}
+
+function updatePreviewOrientation(orientation) {
+    const wrapper = document.getElementById('previewWrapper');
+    const box = document.getElementById('previewBox');
+
+    if (orientation === 'horizontal') {
+        wrapper.classList.add('horizontal');
+        box.classList.add('horizontal');
+    } else {
+        wrapper.classList.remove('horizontal');
+        box.classList.remove('horizontal');
+    }
+}
+
+// 效果选择
+function selectEffect(effect) {
+    currentEffect = effect;
+
+    // 更新按钮状态
+    document.querySelectorAll('.effect-type-btn').forEach(btn => {
+        btn.classList.toggle('selected', btn.dataset.effect === effect);
+    });
+
+    // 显示对应配置面板
+    document.querySelectorAll('.effect-config').forEach(panel => {
+        panel.classList.add('d-none');
+    });
+    document.getElementById(effect + 'Config').classList.remove('d-none');
+
+    updatePreview();
+}
+
+// 更新CSS预览
+function updatePreview() {
+    const title = document.getElementById('previewTitle').value || '预览标题';
+    const fontSize = parseInt(document.getElementById('fontSize').value) / 4;
+    const position = document.getElementById('textPosition').value;
+    const align = document.getElementById('textAlign').value;
+    const overlayEnabled = document.getElementById('overlayEnabled').checked;
+    const overlayOpacity = parseInt(document.getElementById('overlayOpacity').value);
+
+    // 更新遮罩
+    const overlay = document.getElementById('previewOverlay');
+    overlay.style.display = overlayEnabled ? 'block' : 'none';
+    overlay.style.background = `rgba(0,0,0,${overlayOpacity / 255})`;
+
+    // 更新文字位置
+    const textDiv = document.getElementById('previewText');
+    textDiv.style.textAlign = align;
+
+    // 垂直位置
+    switch (position) {
+        case 'top':
+            textDiv.style.top = '15%';
+            textDiv.style.transform = 'translateX(-50%)';
+            break;
+        case 'bottom':
+            textDiv.style.top = '75%';
+            textDiv.style.transform = 'translateX(-50%)';
+            break;
+        default:
+            textDiv.style.top = '50%';
+            textDiv.style.transform = 'translate(-50%, -50%)';
+    }
+
+    // 更新文字样式
+    const span = document.getElementById('previewTextSpan');
+    span.textContent = title;
+    span.style.fontSize = fontSize + 'px';
+
+    // 根据效果类型设置样式
+    applyEffectStyle(span);
+}
+
+function applyEffectStyle(span) {
+    // 重置样式
+    span.style.textShadow = 'none';
+    span.style.background = 'none';
+    span.style.backgroundClip = 'unset';
+    span.style.webkitBackgroundClip = 'unset';
+    span.style.webkitTextFillColor = 'unset';
+
+    switch (currentEffect) {
+        case 'stroke':
+            const fontColor = document.getElementById('fontColor').value;
+            const strokeColor = document.getElementById('strokeColor').value;
+            const strokeWidth = parseInt(document.getElementById('strokeWidth').value) / 2;
+            span.style.color = fontColor;
+            if (strokeWidth > 0) {
+                span.style.textShadow = `
+                    ${strokeWidth}px ${strokeWidth}px 0 ${strokeColor},
+                    -${strokeWidth}px -${strokeWidth}px 0 ${strokeColor},
+                    ${strokeWidth}px -${strokeWidth}px 0 ${strokeColor},
+                    -${strokeWidth}px ${strokeWidth}px 0 ${strokeColor}
+                `;
+            }
+            break;
+
+        case 'glow':
+            const glowFontColor = document.getElementById('glowFontColor').value;
+            const glowColor = document.getElementById('glowColor').value;
+            const glowRadius = parseInt(document.getElementById('glowRadius').value);
+            span.style.color = glowFontColor;
+            span.style.textShadow = `0 0 ${glowRadius}px ${glowColor}, 0 0 ${glowRadius*2}px ${glowColor}`;
+            break;
+
+        case 'shadow':
+            const shadowFontColor = document.getElementById('shadowFontColor').value;
+            const shadowColor = document.getElementById('shadowColor').value;
+            const offsetX = parseInt(document.getElementById('shadowOffsetX').value) / 2;
+            const offsetY = parseInt(document.getElementById('shadowOffsetY').value) / 2;
+            const blur = parseInt(document.getElementById('shadowBlur').value) / 2;
+            span.style.color = shadowFontColor;
+            span.style.textShadow = `${offsetX}px ${offsetY}px ${blur}px ${shadowColor}`;
+            break;
+
+        case 'gradient':
+            const color1 = document.getElementById('gradientColor1').value;
+            const color2 = document.getElementById('gradientColor2').value;
+            const color3 = document.getElementById('gradientColor3').value;
+            const direction = document.getElementById('gradientDirection').value;
+            const gradientDir = direction === 'horizontal' ? 'to right' :
+                               direction === 'diagonal' ? '45deg' : 'to bottom';
+            span.style.background = `linear-gradient(${gradientDir}, ${color1}, ${color2}, ${color3})`;
+            span.style.backgroundClip = 'text';
+            span.style.webkitBackgroundClip = 'text';
+            span.style.webkitTextFillColor = 'transparent';
+            break;
+
+        case 'multi_stroke':
+            const msFontColor = document.getElementById('multiStrokeFontColor').value;
+            const innerColor = document.getElementById('multiStrokeInner').value;
+            const outerColor = document.getElementById('multiStrokeOuter').value;
+            span.style.color = msFontColor;
+            span.style.textShadow = `
+                1px 1px 0 ${innerColor}, -1px -1px 0 ${innerColor},
+                1px -1px 0 ${innerColor}, -1px 1px 0 ${innerColor},
+                3px 3px 0 ${outerColor}, -3px -3px 0 ${outerColor},
+                3px -3px 0 ${outerColor}, -3px 3px 0 ${outerColor}
+            `;
+            break;
+
+        case 'neon':
+            const neonCore = document.getElementById('neonCoreColor').value;
+            const neonGlow = document.getElementById('neonGlowColor').value;
+            const spread = parseInt(document.getElementById('neonSpread').value);
+            span.style.color = neonCore;
+            span.style.textShadow = `
+                0 0 ${spread}px ${neonGlow},
+                0 0 ${spread*2}px ${neonGlow},
+                0 0 ${spread*3}px ${neonGlow}
+            `;
+            break;
+    }
+}
+
+// 构建当前配置
+function buildCurrentConfig() {
+    const orientation = document.querySelector('input[name="orientation"]:checked').value;
+    const config = {
+        version: "1.0",
+        layout: {
+            orientation: orientation,
+            text_position: document.getElementById('textPosition').value,
+            text_align: document.getElementById('textAlign').value
+        },
+        font: {
+            font_file: selectedFontFile,
+            font_size: parseInt(document.getElementById('fontSize').value),
+            line_spacing: parseFloat(document.getElementById('lineSpacing').value)
+        },
+        text_style: {
+            primary_color: document.getElementById('fontColor').value
+        },
+        effects: {},
+        overlay: {
+            enabled: document.getElementById('overlayEnabled').checked,
+            color: [0, 0, 0, parseInt(document.getElementById('overlayOpacity').value)]
+        },
+        cover_duration: parseFloat(document.getElementById('coverDuration').value)
+    };
+
+    // 添加效果配置
+    switch (currentEffect) {
+        case 'stroke':
+            config.text_style.effect_type = 'stroke';
+            config.text_style.effect_config = {
+                stroke_color: document.getElementById('strokeColor').value,
+                stroke_width: parseInt(document.getElementById('strokeWidth').value)
+            };
+            break;
+        case 'glow':
+            config.text_style.primary_color = document.getElementById('glowFontColor').value;
+            config.effects.glow = {
+                enabled: true,
+                color: document.getElementById('glowColor').value,
+                radius: parseInt(document.getElementById('glowRadius').value),
+                intensity: parseFloat(document.getElementById('glowIntensity').value)
+            };
+            break;
+        case 'shadow':
+            config.text_style.primary_color = document.getElementById('shadowFontColor').value;
+            config.effects.shadow = {
+                enabled: true,
+                color: document.getElementById('shadowColor').value,
+                offset_x: parseInt(document.getElementById('shadowOffsetX').value),
+                offset_y: parseInt(document.getElementById('shadowOffsetY').value),
+                blur: parseInt(document.getElementById('shadowBlur').value),
+                opacity: 1.0
+            };
+            break;
+        case 'gradient':
+            config.effects.gradient = {
+                enabled: true,
+                type: 'linear',
+                direction: document.getElementById('gradientDirection').value,
+                colors: [
+                    document.getElementById('gradientColor1').value,
+                    document.getElementById('gradientColor2').value,
+                    document.getElementById('gradientColor3').value
+                ]
+            };
+            break;
+        case 'multi_stroke':
+            config.text_style.primary_color = document.getElementById('multiStrokeFontColor').value;
+            config.effects.multi_stroke = {
+                enabled: true,
+                layers: [
+                    {color: document.getElementById('multiStrokeInner').value, width: 3},
+                    {color: document.getElementById('multiStrokeOuter').value, width: 6}
+                ]
+            };
+            break;
+        case 'neon':
+            config.effects.neon = {
+                enabled: true,
+                core_color: document.getElementById('neonCoreColor').value,
+                glow_color: document.getElementById('neonGlowColor').value,
+                glow_layers: parseInt(document.getElementById('neonLayers').value),
+                glow_spread: parseInt(document.getElementById('neonSpread').value)
+            };
+            break;
+    }
+
+    return config;
+}
+
+// 保存全局配置
+async function saveConfig() {
+    try {
+        const config = buildCurrentConfig();
+
+        // 转换为旧API格式
+        const apiConfig = {
+            font_size: config.font.font_size,
+            stroke_width: config.text_style.effect_config?.stroke_width || 4,
+            overlay_enabled: config.overlay.enabled,
+            default_position: config.layout.text_position,
+            default_duration: config.cover_duration,
+            font_color: config.text_style.primary_color,
+            stroke_color: config.text_style.effect_config?.stroke_color || '#000000',
+            font_file: config.font.font_file,
+            line_spacing: config.font.line_spacing,
+            text_align: config.layout.text_align,
+            orientation: config.layout.orientation,
+            overlay_opacity: config.overlay.color[3],
+            effect_type: currentEffect,
+            effects: config.effects
+        };
+
+        const response = await axios.put('/api/cover/config', apiConfig);
+        if (response.data.code === 200) {
+            showAlert('配置已保存', 'success');
+        } else {
+            showAlert('保存失败: ' + response.data.msg, 'danger');
+        }
+    } catch (error) {
+        console.error('保存配置失败:', error);
+        showAlert('保存失败: ' + (error.response?.data?.detail || error.message), 'danger');
+    }
+}
+
+// 加载配置
+async function loadConfig() {
+    try {
+        const response = await axios.get('/api/cover/config');
+        if (response.data.code === 200) {
+            const config = response.data.data;
+
+            // 应用基础配置
+            document.getElementById('fontSize').value = config.font_size || 72;
+            document.getElementById('fontSizeDisplay').textContent = (config.font_size || 72) + 'px';
+            document.getElementById('strokeWidth').value = config.stroke_width || 4;
+            document.getElementById('overlayEnabled').checked = config.overlay_enabled !== false;
+            document.getElementById('textPosition').value = config.default_position || 'center';
+            document.getElementById('coverDuration').value = config.default_duration || 2.0;
+            document.getElementById('fontColor').value = config.font_color || '#FFFFFF';
+            document.getElementById('strokeColor').value = config.stroke_color || '#000000';
+
+            if (config.font_file) {
+                selectedFontFile = config.font_file;
+            }
+            if (config.line_spacing) {
+                document.getElementById('lineSpacing').value = config.line_spacing;
+                document.getElementById('lineSpacingDisplay').textContent = config.line_spacing;
+            }
+            if (config.text_align) {
+                document.getElementById('textAlign').value = config.text_align;
+            }
+            if (config.orientation) {
+                document.getElementById(config.orientation === 'horizontal' ? 'orientHorizontal' : 'orientVertical').checked = true;
+                updatePreviewOrientation(config.orientation);
+            }
+            if (config.overlay_opacity !== undefined) {
+                document.getElementById('overlayOpacity').value = config.overlay_opacity;
+                document.getElementById('overlayOpacityDisplay').textContent = config.overlay_opacity;
+            }
+
+            updatePreview();
+        }
+    } catch (error) {
+        console.error('加载配置失败:', error);
+    }
+}
+
+// 保存为模板
+function saveAsTemplate() {
+    const modal = new bootstrap.Modal(document.getElementById('saveTemplateModal'));
+    modal.show();
+}
+
+async function confirmSaveTemplate() {
+    const name = document.getElementById('templateName').value.trim();
+    const description = document.getElementById('templateDescription').value.trim();
+
+    if (!name) {
+        showAlert('请输入模板名称', 'warning');
+        return;
+    }
+
+    try {
+        const config = buildCurrentConfig();
+        const orientation = document.querySelector('input[name="orientation"]:checked').value;
+
+        const response = await axios.post('/api/cover/templates', {
+            name: name,
+            description: description || null,
+            orientation: orientation,
+            config_json: config
+        });
+
+        if (response.data.code === 200) {
+            showAlert('模板保存成功', 'success');
+            bootstrap.Modal.getInstance(document.getElementById('saveTemplateModal')).hide();
+            document.getElementById('templateName').value = '';
+            document.getElementById('templateDescription').value = '';
+            loadTemplates();
+        } else {
+            showAlert('保存失败: ' + response.data.msg, 'danger');
+        }
+    } catch (error) {
+        console.error('保存模板失败:', error);
+        showAlert('保存失败: ' + (error.response?.data?.detail || error.message), 'danger');
+    }
+}
+
+// 刷新预览
+async function refreshPreview() {
+    updatePreview();
+    showAlert('预览已刷新', 'info');
+}
+
+// 生成封面
+async function generateCover() {
+    const videoPath = document.getElementById('videoPath').value.trim();
+    const title = document.getElementById('coverTitle').value.trim();
+
+    if (!videoPath) {
+        showAlert('请输入视频文件路径', 'warning');
+        return;
+    }
+    if (!title) {
+        showAlert('请输入封面标题', 'warning');
+        return;
+    }
+
+    try {
+        showAlert('正在生成封面...', 'info');
+        const response = await axios.post('/api/cover/generate', {
+            video_path: videoPath,
+            title: title,
+            position: document.getElementById('textPosition').value
+        });
+
+        if (response.data.code === 200) {
+            showAlert('封面生成成功', 'success');
+            document.getElementById('resultPath').textContent = response.data.data.cover_path;
+            document.getElementById('generateResult').style.display = 'block';
+        } else {
+            showAlert('生成失败: ' + response.data.msg, 'danger');
+        }
+    } catch (error) {
+        console.error('生成封面失败:', error);
+        showAlert('生成失败: ' + (error.response?.data?.detail || error.message), 'danger');
+    }
+}
+
+// ==================== 第二阶段功能 ====================
+
+// 预设emoji数据
+const presetEmojis = {
+    hot: ['🔥', '💥', '⚡', '💯', '🚀'],
+    like: ['👍', '❤️', '💖', '💕', '😍'],
+    alert: ['⚠️', '🚨', '📢', '💡', '❗'],
+    money: ['💰', '💵', '💎', '🏆', '⭐'],
+    emotion: ['😊', '😎', '🤩', '😱', '🥳']
+};
+
+// 当前选中的滤镜
+let selectedFilter = 'none';
+// 当前选中的装饰
+let selectedDecoration = null;
+
+// 初始化第二阶段功能
+document.addEventListener('DOMContentLoaded', function() {
+    initPhase2Features();
+});
+
+function initPhase2Features() {
+    // 滤镜预设点击
+    document.querySelectorAll('.filter-preset').forEach(btn => {
+        btn.addEventListener('click', function() {
+            document.querySelectorAll('.filter-preset').forEach(b => b.classList.remove('btn-primary'));
+            document.querySelectorAll('.filter-preset').forEach(b => b.classList.add('btn-outline-secondary'));
+            this.classList.remove('btn-outline-secondary');
+            this.classList.add('btn-primary');
+            selectedFilter = this.dataset.filter;
+            updatePreviewWithFilter();
+        });
+    });
+
+    // 滤镜强度
+    document.getElementById('filterIntensity')?.addEventListener('input', function() {
+        document.getElementById('filterIntensityDisplay').textContent = this.value;
+        updatePreviewWithFilter();
+    });
+
+    // Emoji分类切换
+    document.querySelectorAll('#emojiCategoryTabs .category-tab').forEach(tab => {
+        tab.addEventListener('click', function() {
+            document.querySelectorAll('#emojiCategoryTabs .category-tab').forEach(t => t.classList.remove('active'));
+            this.classList.add('active');
+            const category = this.dataset.emojiCat;
+            renderEmojiList(category);
+        });
+    });
+
+    // 气泡框开关
+    document.getElementById('bubbleEnabled')?.addEventListener('change', function() {
+        document.getElementById('bubbleSettings').style.display = this.checked ? 'block' : 'none';
+        updatePreview();
+    });
+}
+
+function renderEmojiList(category) {
+    const container = document.getElementById('emojiList');
+    const emojis = presetEmojis[category] || presetEmojis.hot;
+    container.innerHTML = emojis.map(emoji =>
+        `<span class="emoji-item btn btn-sm btn-outline-secondary" onclick="selectEmoji('${emoji}')">${emoji}</span>`
+    ).join('');
+}
+
+function selectEmoji(emoji) {
+    selectedDecoration = { type: 'emoji', content: emoji };
+    showAlert(`已选择装饰: ${emoji}`, 'info');
+    updatePreviewDecoration();
+}
+
+function selectShape(shape) {
+    selectedDecoration = { type: 'shape', content: shape };
+    showAlert(`已选择形状: ${shape}`, 'info');
+    updatePreviewDecoration();
+}
+
+function updatePreviewWithFilter() {
+    // CSS滤镜模拟
+    const previewBox = document.getElementById('previewBox');
+    if (!previewBox) return;
+
+    const intensity = parseFloat(document.getElementById('filterIntensity')?.value || 0.5);
+
+    switch (selectedFilter) {
+        case '模糊背景':
+            previewBox.style.filter = `blur(${intensity * 5}px)`;
+            break;
+        case '黑白经典':
+            previewBox.style.filter = `grayscale(${intensity * 100}%)`;
+            break;
+        case '复古怀旧':
+            previewBox.style.filter = `sepia(${intensity * 100}%)`;
+            break;
+        case '暖色调':
+            previewBox.style.filter = `saturate(${100 + intensity * 50}%) hue-rotate(-10deg)`;
+            break;
+        case '冷色调':
+            previewBox.style.filter = `saturate(${100 + intensity * 30}%) hue-rotate(10deg)`;
+            break;
+        case '高对比度':
+            previewBox.style.filter = `contrast(${100 + intensity * 50}%)`;
+            break;
+        case '暗角效果':
+        case '电影感':
+            // CSS不支持暗角，使用阴影模拟
+            previewBox.style.boxShadow = `inset 0 0 ${50 * intensity}px rgba(0,0,0,${intensity})`;
+            previewBox.style.filter = 'none';
+            break;
+        default:
+            previewBox.style.filter = 'none';
+            previewBox.style.boxShadow = 'none';
+    }
+}
+
+function updatePreviewDecoration() {
+    // 装饰预览
+    let decorEl = document.getElementById('previewDecoration');
+    if (!decorEl) {
+        decorEl = document.createElement('div');
+        decorEl.id = 'previewDecoration';
+        decorEl.style.cssText = 'position: absolute; z-index: 10; font-size: 24px;';
+        document.getElementById('previewBox')?.appendChild(decorEl);
+    }
+
+    if (!selectedDecoration) {
+        decorEl.style.display = 'none';
+        return;
+    }
+
+    decorEl.style.display = 'block';
+    const position = document.getElementById('decorationPosition')?.value || 'top-right';
+    const size = parseInt(document.getElementById('decorationSize')?.value || 48) / 2;
+
+    // 设置位置
+    decorEl.style.top = position.includes('top') ? '10px' : 'auto';
+    decorEl.style.bottom = position.includes('bottom') ? '10px' : 'auto';
+    decorEl.style.left = position.includes('left') ? '10px' : 'auto';
+    decorEl.style.right = position.includes('right') ? '10px' : 'auto';
+    decorEl.style.fontSize = size + 'px';
+
+    if (selectedDecoration.type === 'emoji') {
+        decorEl.textContent = selectedDecoration.content;
+    } else {
+        // 形状用emoji替代
+        const shapeEmojis = {
+            circle: '⭕', star: '⭐', triangle: '🔺',
+            diamond: '💎', arrow_up: '⬆️', arrow_down: '⬇️'
+        };
+        decorEl.textContent = shapeEmojis[selectedDecoration.content] || '●';
+    }
+}
+
+// 形状点击
+document.querySelectorAll('.shape-item').forEach(item => {
+    item.addEventListener('click', function() {
+        selectShape(this.dataset.shape);
+    });
+});
+</script>
+{% endblock %}

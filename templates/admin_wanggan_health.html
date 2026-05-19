@@ -1,0 +1,465 @@
+{% extends "base.html" %}
+
+{% block title %}网感效果健康监控 - HeyGem 管理系统{% endblock %}
+
+{% block page_title %}网感效果健康监控{% endblock %}
+
+{% block page_actions %}
+<div class="d-flex gap-2">
+    <button type="button" class="btn btn-primary" onclick="refreshHealthData()">
+        <i class="bi bi-arrow-clockwise"></i> 刷新数据
+    </button>
+</div>
+{% endblock %}
+
+{% block content %}
+<!-- 健康状态概览 -->
+<div class="row mb-4">
+    <div class="col-md-3">
+        <div class="card bg-primary text-white">
+            <div class="card-body">
+                <div class="d-flex justify-content-between">
+                    <div>
+                        <h6 class="card-title mb-1">开拍API健康度</h6>
+                        <h2 class="mb-0" id="kaipaiScore">--</h2>
+                    </div>
+                    <div class="align-self-center">
+                        <i class="bi bi-cloud-check" style="font-size: 2.5rem; opacity: 0.7;"></i>
+                    </div>
+                </div>
+                <small id="kaipaiStatus">加载中...</small>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card bg-success text-white">
+            <div class="card-body">
+                <div class="d-flex justify-content-between">
+                    <div>
+                        <h6 class="card-title mb-1">本地渲染健康度</h6>
+                        <h2 class="mb-0" id="localScore">--</h2>
+                    </div>
+                    <div class="align-self-center">
+                        <i class="bi bi-pc-display" style="font-size: 2.5rem; opacity: 0.7;"></i>
+                    </div>
+                </div>
+                <small id="localStatus">加载中...</small>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card bg-info text-white">
+            <div class="card-body">
+                <div class="d-flex justify-content-between">
+                    <div>
+                        <h6 class="card-title mb-1">总处理次数</h6>
+                        <h2 class="mb-0" id="totalRequests">--</h2>
+                    </div>
+                    <div class="align-self-center">
+                        <i class="bi bi-graph-up" style="font-size: 2.5rem; opacity: 0.7;"></i>
+                    </div>
+                </div>
+                <small id="requestsBreakdown">--</small>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card bg-warning text-dark">
+            <div class="card-body">
+                <div class="d-flex justify-content-between">
+                    <div>
+                        <h6 class="card-title mb-1">降级次数</h6>
+                        <h2 class="mb-0" id="degradationCount">--</h2>
+                    </div>
+                    <div class="align-self-center">
+                        <i class="bi bi-arrow-down-circle" style="font-size: 2.5rem; opacity: 0.7;"></i>
+                    </div>
+                </div>
+                <small>开拍失败降级到本地</small>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 策略配置和详细信息 -->
+<div class="row mb-4">
+    <div class="col-md-6">
+        <div class="card">
+            <div class="card-header">
+                <h5 class="mb-0"><i class="bi bi-sliders"></i> 路由策略配置</h5>
+            </div>
+            <div class="card-body">
+                <div class="mb-3">
+                    <label class="form-label">当前策略</label>
+                    <div class="input-group">
+                        <select class="form-select" id="strategySelect">
+                            <option value="kaipai_first">开拍优先 - 失败时降级到本地</option>
+                            <option value="local_first">本地优先 - 特定场景用开拍</option>
+                            <option value="smart">智能选择 - 根据健康评分自动选择</option>
+                            <option value="kaipai_only">仅开拍 - 不使用本地降级</option>
+                            <option value="local_only">仅本地 - 不调用开拍API</option>
+                        </select>
+                        <button class="btn btn-primary" onclick="updateStrategy()">
+                            <i class="bi bi-check-lg"></i> 应用
+                        </button>
+                    </div>
+                </div>
+                <div class="alert alert-info mb-0">
+                    <i class="bi bi-lightbulb"></i>
+                    <strong>推荐策略：</strong> <span id="recommendedStrategy">--</span>
+                    <p class="mb-0 mt-2 small" id="strategyDescription">--</p>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-6">
+        <div class="card">
+            <div class="card-header">
+                <h5 class="mb-0"><i class="bi bi-bar-chart"></i> 成功率对比</h5>
+            </div>
+            <div class="card-body">
+                <div class="mb-3">
+                    <div class="d-flex justify-content-between mb-1">
+                        <span>开拍API成功率</span>
+                        <span id="kaipaiSuccessRate">--%</span>
+                    </div>
+                    <div class="progress" style="height: 20px;">
+                        <div class="progress-bar bg-primary" id="kaipaiProgressBar" style="width: 0%"></div>
+                    </div>
+                </div>
+                <div class="mb-3">
+                    <div class="d-flex justify-content-between mb-1">
+                        <span>本地渲染成功率</span>
+                        <span id="localSuccessRate">--%</span>
+                    </div>
+                    <div class="progress" style="height: 20px;">
+                        <div class="progress-bar bg-success" id="localProgressBar" style="width: 0%"></div>
+                    </div>
+                </div>
+                <div class="text-muted small">
+                    <i class="bi bi-info-circle"></i> 成功率基于历史处理记录计算
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 详细健康指标 -->
+<div class="row mb-4">
+    <div class="col-md-6">
+        <div class="card">
+            <div class="card-header bg-primary text-white">
+                <h5 class="mb-0"><i class="bi bi-cloud"></i> 开拍API详情</h5>
+            </div>
+            <div class="card-body">
+                <table class="table table-sm mb-0">
+                    <tbody>
+                        <tr>
+                            <td>健康状态</td>
+                            <td><span id="kaipaiHealthy" class="badge">--</span></td>
+                        </tr>
+                        <tr>
+                            <td>总请求数</td>
+                            <td id="kaipaiTotalRequests">--</td>
+                        </tr>
+                        <tr>
+                            <td>成功次数</td>
+                            <td id="kaipaiSuccessCount">--</td>
+                        </tr>
+                        <tr>
+                            <td>失败次数</td>
+                            <td id="kaipaiFailCount">--</td>
+                        </tr>
+                        <tr>
+                            <td>连续失败</td>
+                            <td id="kaipaiConsecutiveFails">--</td>
+                        </tr>
+                        <tr>
+                            <td>平均延迟</td>
+                            <td id="kaipaiAvgLatency">--</td>
+                        </tr>
+                        <tr>
+                            <td>最后成功</td>
+                            <td id="kaipaiLastSuccess">--</td>
+                        </tr>
+                        <tr>
+                            <td>最后失败</td>
+                            <td id="kaipaiLastFailure">--</td>
+                        </tr>
+                        <tr>
+                            <td>最后错误</td>
+                            <td id="kaipaiLastError" class="text-danger small">--</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-6">
+        <div class="card">
+            <div class="card-header bg-success text-white">
+                <h5 class="mb-0"><i class="bi bi-pc-display"></i> 本地渲染详情</h5>
+            </div>
+            <div class="card-body">
+                <table class="table table-sm mb-0">
+                    <tbody>
+                        <tr>
+                            <td>健康状态</td>
+                            <td><span id="localHealthy" class="badge">--</span></td>
+                        </tr>
+                        <tr>
+                            <td>总请求数</td>
+                            <td id="localTotalRequests">--</td>
+                        </tr>
+                        <tr>
+                            <td>成功次数</td>
+                            <td id="localSuccessCount">--</td>
+                        </tr>
+                        <tr>
+                            <td>失败次数</td>
+                            <td id="localFailCount">--</td>
+                        </tr>
+                        <tr>
+                            <td>平均延迟</td>
+                            <td id="localAvgLatency">--</td>
+                        </tr>
+                        <tr>
+                            <td>最后成功</td>
+                            <td id="localLastSuccess">--</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 本地效果列表 -->
+<div class="card">
+    <div class="card-header">
+        <h5 class="mb-0"><i class="bi bi-stars"></i> 可用本地效果</h5>
+    </div>
+    <div class="card-body">
+        <div class="row" id="effectsList">
+            <div class="col-12 text-center py-3">
+                <div class="spinner-border text-primary" role="status">
+                    <span class="visually-hidden">加载中...</span>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+let healthData = null;
+let effectsData = null;
+
+document.addEventListener('DOMContentLoaded', function() {
+    loadHealthData();
+    loadEffects();
+});
+
+async function loadHealthData() {
+    try {
+        const response = await axios.get('/api/wanggan/health');
+        if (response.data.code === 0) {
+            healthData = response.data.data;
+            renderHealthData();
+        } else {
+            throw new Error(response.data.message || '加载失败');
+        }
+    } catch (error) {
+        console.error('Failed to load health data:', error);
+        showAlert('加载健康数据失败: ' + (error.response?.data?.detail || error.message), 'danger');
+    }
+}
+
+async function loadEffects() {
+    try {
+        const response = await axios.get('/api/wanggan/effects');
+        if (response.data.code === 0) {
+            effectsData = response.data.data;
+            renderEffects();
+        }
+    } catch (error) {
+        console.error('Failed to load effects:', error);
+    }
+}
+
+function renderHealthData() {
+    if (!healthData) return;
+
+    const kaipai = healthData.kaipai || {};
+    const local = healthData.local || {};
+
+    // 概览卡片
+    document.getElementById('kaipaiScore').textContent = (kaipai.health_score || 0).toFixed(0) + '分';
+    document.getElementById('kaipaiStatus').textContent = kaipai.is_healthy ? '运行正常' : '需要关注';
+
+    document.getElementById('localScore').textContent = (local.health_score || 0).toFixed(0) + '分';
+    document.getElementById('localStatus').textContent = local.is_healthy ? '运行正常' : '需要关注';
+
+    const totalRequests = (kaipai.total_requests || 0) + (local.total_requests || 0);
+    document.getElementById('totalRequests').textContent = totalRequests;
+    document.getElementById('requestsBreakdown').textContent =
+        `开拍: ${kaipai.total_requests || 0} | 本地: ${local.total_requests || 0}`;
+
+    document.getElementById('degradationCount').textContent = healthData.degradation_count || 0;
+
+    // 策略
+    const currentStrategy = healthData.current_strategy || 'kaipai_first';
+    document.getElementById('strategySelect').value = currentStrategy;
+
+    const recommendedStrategy = healthData.recommended_strategy || 'kaipai_first';
+    const strategyNames = {
+        'kaipai_first': '开拍优先',
+        'local_first': '本地优先',
+        'smart': '智能选择',
+        'kaipai_only': '仅开拍',
+        'local_only': '仅本地'
+    };
+    document.getElementById('recommendedStrategy').textContent = strategyNames[recommendedStrategy] || recommendedStrategy;
+
+    // 策略说明
+    updateStrategyDescription(currentStrategy);
+
+    // 成功率进度条
+    const kaipaiSuccessRate = ((kaipai.success_rate || 0) * 100).toFixed(1);
+    const localSuccessRate = ((local.success_rate || 0) * 100).toFixed(1);
+
+    document.getElementById('kaipaiSuccessRate').textContent = kaipaiSuccessRate + '%';
+    document.getElementById('kaipaiProgressBar').style.width = kaipaiSuccessRate + '%';
+
+    document.getElementById('localSuccessRate').textContent = localSuccessRate + '%';
+    document.getElementById('localProgressBar').style.width = localSuccessRate + '%';
+
+    // 开拍详情
+    document.getElementById('kaipaiHealthy').textContent = kaipai.is_healthy ? '健康' : '异常';
+    document.getElementById('kaipaiHealthy').className = 'badge ' + (kaipai.is_healthy ? 'bg-success' : 'bg-danger');
+    document.getElementById('kaipaiTotalRequests').textContent = kaipai.total_requests || 0;
+    document.getElementById('kaipaiSuccessCount').textContent =
+        Math.round((kaipai.success_rate || 0) * (kaipai.total_requests || 0));
+    document.getElementById('kaipaiFailCount').textContent =
+        (kaipai.total_requests || 0) - Math.round((kaipai.success_rate || 0) * (kaipai.total_requests || 0));
+    document.getElementById('kaipaiConsecutiveFails').textContent = kaipai.consecutive_failures || 0;
+    document.getElementById('kaipaiAvgLatency').textContent =
+        kaipai.average_latency_ms ? (kaipai.average_latency_ms / 1000).toFixed(2) + 's' : '--';
+    document.getElementById('kaipaiLastSuccess').textContent =
+        kaipai.last_success ? formatDateTime(kaipai.last_success) : '无记录';
+    document.getElementById('kaipaiLastFailure').textContent =
+        kaipai.last_failure ? formatDateTime(kaipai.last_failure) : '无记录';
+    document.getElementById('kaipaiLastError').textContent = kaipai.last_error || '无';
+
+    // 本地详情
+    document.getElementById('localHealthy').textContent = local.is_healthy ? '健康' : '异常';
+    document.getElementById('localHealthy').className = 'badge ' + (local.is_healthy ? 'bg-success' : 'bg-danger');
+    document.getElementById('localTotalRequests').textContent = local.total_requests || 0;
+    document.getElementById('localSuccessCount').textContent =
+        Math.round((local.success_rate || 0) * (local.total_requests || 0));
+    document.getElementById('localFailCount').textContent =
+        (local.total_requests || 0) - Math.round((local.success_rate || 0) * (local.total_requests || 0));
+    document.getElementById('localAvgLatency').textContent =
+        local.average_latency_ms ? (local.average_latency_ms / 1000).toFixed(2) + 's' : '--';
+    document.getElementById('localLastSuccess').textContent =
+        local.last_success ? formatDateTime(local.last_success) : '无记录';
+}
+
+function renderEffects() {
+    if (!effectsData || !effectsData.by_category) return;
+
+    const container = document.getElementById('effectsList');
+    let html = '';
+
+    const categoryNames = {
+        'title': '标题效果',
+        'filter': '滤镜效果',
+        'decoration': '装饰效果',
+        'transition': '转场效果'
+    };
+
+    const categoryIcons = {
+        'title': 'bi-fonts',
+        'filter': 'bi-palette',
+        'decoration': 'bi-stars',
+        'transition': 'bi-shuffle'
+    };
+
+    for (const [category, effects] of Object.entries(effectsData.by_category)) {
+        html += `<div class="col-md-6 col-lg-3 mb-3">
+            <div class="card h-100">
+                <div class="card-header">
+                    <i class="bi ${categoryIcons[category] || 'bi-circle'}"></i>
+                    ${categoryNames[category] || category}
+                </div>
+                <ul class="list-group list-group-flush">`;
+
+        effects.forEach(effect => {
+            html += `<li class="list-group-item">
+                <strong>${effect.name}</strong>
+                <br><small class="text-muted">${effect.description}</small>
+            </li>`;
+        });
+
+        html += `</ul></div></div>`;
+    }
+
+    container.innerHTML = html;
+}
+
+function updateStrategyDescription(strategy) {
+    const descriptions = {
+        'kaipai_first': '优先使用开拍API处理视频，如果开拍失败则自动降级到本地渲染。推荐在开拍API稳定时使用。',
+        'local_first': '优先使用本地渲染，只在特定场景下使用开拍API。适合开拍API不稳定时使用。',
+        'smart': '根据开拍API和本地渲染的健康评分自动选择最佳处理方式。适合需要最高成功率时使用。',
+        'kaipai_only': '只使用开拍API，不使用本地渲染降级。适合必须使用开拍效果的场景。',
+        'local_only': '只使用本地渲染，完全不调用开拍API。适合离线使用或开拍配额用完时使用。'
+    };
+    document.getElementById('strategyDescription').textContent = descriptions[strategy] || '';
+}
+
+async function updateStrategy() {
+    const strategy = document.getElementById('strategySelect').value;
+
+    try {
+        const response = await axios.post('/api/wanggan/strategy', { strategy });
+        if (response.data.code === 0) {
+            showAlert('策略已更新为: ' + strategy, 'success');
+            updateStrategyDescription(strategy);
+        } else {
+            throw new Error(response.data.message || '更新失败');
+        }
+    } catch (error) {
+        console.error('Failed to update strategy:', error);
+        showAlert('更新策略失败: ' + (error.response?.data?.detail || error.message), 'danger');
+    }
+}
+
+function refreshHealthData() {
+    loadHealthData();
+    loadEffects();
+    showAlert('数据已刷新', 'info');
+}
+
+function formatDateTime(dateString) {
+    if (!dateString) return '--';
+    try {
+        const date = new Date(dateString);
+        return date.toLocaleString('zh-CN', {
+            month: '2-digit',
+            day: '2-digit',
+            hour: '2-digit',
+            minute: '2-digit'
+        });
+    } catch (e) {
+        return dateString;
+    }
+}
+
+// 策略选择变化时更新说明
+document.getElementById('strategySelect').addEventListener('change', function() {
+    updateStrategyDescription(this.value);
+});
+</script>
+{% endblock %}

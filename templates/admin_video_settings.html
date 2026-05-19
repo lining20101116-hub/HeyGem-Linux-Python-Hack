@@ -1,0 +1,464 @@
+{#
+================================================================================
+视频输出设置管理页面 (admin_video_settings.html)
+================================================================================
+
+功能说明:
+---------
+本页面用于配置数字人视频的输出参数，包括：
+- GPU编码状态检测（NVENC可用性）
+- 分辨率与帧率设置（抖音推荐1080x1920 60fps）
+- 编码器配置（h264_nvenc GPU加速）
+- 码率配置（视频15Mbps，音频192kbps）
+- 视频合成性能参数（工作线程数、批处理大小）
+- 快速预设（抖音、快手、B站等平台）
+
+API接口:
+--------
+- GET /api/video_output_config - 获取当前配置
+- POST /api/video_output_config - 更新视频输出配置
+- POST /api/video_synthesis_config - 更新视频合成配置
+
+权限要求:
+--------
+仅管理员可访问 (require_admin)
+
+相关文档:
+--------
+docs/VIDEO_OUTPUT_SETTINGS.md
+
+作者: HeyGem Team
+更新日期: 2024-12
+================================================================================
+#}
+{% extends "base.html" %}
+
+{% block title %}视频输出设置{% endblock %}
+
+{% block content %}
+{# 主容器 - 页面内容区域 #}
+<div class="container-fluid">
+    <div class="row">
+        <div class="col-12">
+            <!-- GPU状态卡片 -->
+            <div class="card mb-4">
+                <div class="card-header">
+                    <i class="bi bi-gpu-card"></i> GPU编码状态
+                </div>
+                <div class="card-body">
+                    <div class="row align-items-center">
+                        <div class="col-md-3">
+                            <div id="gpuStatusBadge">
+                                <span class="badge bg-secondary">检测中...</span>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div id="gpuInfo" class="text-muted small">正在检测GPU编码器可用性...</div>
+                        </div>
+                        <div class="col-md-3 text-end">
+                            <button class="btn btn-outline-secondary btn-sm" onclick="checkGpuStatus()">
+                                <i class="bi bi-arrow-clockwise"></i> 重新检测
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 视频输出配置 -->
+            <div class="d-flex justify-content-between align-items-center mb-4">
+                <h2><i class="bi bi-camera-reels"></i> 视频输出配置</h2>
+                <small class="text-muted">(抖音最佳输出参数)</small>
+            </div>
+
+            <div class="card mb-4">
+                <div class="card-header">
+                    <i class="bi bi-aspect-ratio"></i> 分辨率与帧率设置
+                </div>
+                <div class="card-body">
+                    <form id="videoOutputForm">
+                        <div class="row">
+                            <div class="col-md-3 mb-3">
+                                <label for="width" class="form-label">视频宽度</label>
+                                <input type="number" class="form-control" id="width" name="width" value="1080" min="360" max="3840">
+                                <div class="form-text">抖音推荐: 1080</div>
+                            </div>
+                            <div class="col-md-3 mb-3">
+                                <label for="height" class="form-label">视频高度</label>
+                                <input type="number" class="form-control" id="height" name="height" value="1920" min="640" max="2160">
+                                <div class="form-text">抖音推荐: 1920 (竖屏9:16)</div>
+                            </div>
+                            <div class="col-md-3 mb-3">
+                                <label for="fps" class="form-label">帧率 (FPS)</label>
+                                <select class="form-select" id="fps" name="fps">
+                                    <option value="25">25 FPS</option>
+                                    <option value="30">30 FPS</option>
+                                    <option value="50">50 FPS</option>
+                                    <option value="60" selected>60 FPS (推荐)</option>
+                                </select>
+                                <div class="form-text">抖音推荐: 60fps</div>
+                            </div>
+                            <div class="col-md-3 mb-3">
+                                <label for="keyframeInterval" class="form-label">关键帧间隔(秒)</label>
+                                <input type="number" class="form-control" id="keyframeInterval" name="keyframe_interval" value="2" min="1" max="10">
+                                <div class="form-text">推荐: 2秒</div>
+                            </div>
+                        </div>
+                    </form>
+                </div>
+            </div>
+
+            <!-- 编码器配置 -->
+            <div class="card mb-4">
+                <div class="card-header">
+                    <i class="bi bi-cpu"></i> 编码器配置
+                </div>
+                <div class="card-body">
+                    <div class="row">
+                        <div class="col-md-4 mb-3">
+                            <label for="encoder" class="form-label">视频编码器</label>
+                            <select class="form-select" id="encoder" name="encoder">
+                                <option value="h264_nvenc">H.264 NVENC (GPU加速)</option>
+                                <option value="hevc_nvenc">H.265 NVENC (GPU加速)</option>
+                                <option value="libx264">H.264 libx264 (CPU)</option>
+                                <option value="libx265">H.265 libx265 (CPU)</option>
+                            </select>
+                            <div class="form-text">GPU编码推荐h264_nvenc</div>
+                        </div>
+                        <div class="col-md-4 mb-3">
+                            <label for="profile" class="form-label">H.264 Profile</label>
+                            <select class="form-select" id="profile" name="profile">
+                                <option value="baseline">Baseline (兼容性最高)</option>
+                                <option value="main">Main</option>
+                                <option value="high" selected>High (抖音推荐)</option>
+                            </select>
+                            <div class="form-text">抖音推荐: High</div>
+                        </div>
+                        <div class="col-md-4 mb-3">
+                            <label class="form-label">GPU编码开关</label>
+                            <div class="form-check form-switch mt-2">
+                                <input class="form-check-input" type="checkbox" id="useGpuEncoding" name="use_gpu_encoding" checked>
+                                <label class="form-check-label" for="useGpuEncoding">启用GPU编码 (自动检测NVENC)</label>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 码率配置 -->
+            <div class="card mb-4">
+                <div class="card-header">
+                    <i class="bi bi-speedometer"></i> 码率配置
+                </div>
+                <div class="card-body">
+                    <div class="row">
+                        <div class="col-md-4 mb-3">
+                            <label for="videoBitrate" class="form-label">视频码率</label>
+                            <select class="form-select" id="videoBitrate" name="video_bitrate">
+                                <option value="8M">8 Mbps (省流)</option>
+                                <option value="10M">10 Mbps</option>
+                                <option value="12M">12 Mbps</option>
+                                <option value="15M" selected>15 Mbps (抖音推荐)</option>
+                                <option value="18M">18 Mbps</option>
+                                <option value="20M">20 Mbps (高质量)</option>
+                            </select>
+                            <div class="form-text">口播推荐: 12-15M</div>
+                        </div>
+                        <div class="col-md-4 mb-3">
+                            <label for="maxBitrate" class="form-label">最大码率</label>
+                            <select class="form-select" id="maxBitrate" name="max_bitrate">
+                                <option value="10M">10 Mbps</option>
+                                <option value="15M">15 Mbps</option>
+                                <option value="18M" selected>18 Mbps</option>
+                                <option value="20M">20 Mbps</option>
+                                <option value="25M">25 Mbps</option>
+                            </select>
+                            <div class="form-text">VBR模式峰值码率</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 音频配置 -->
+            <div class="card mb-4">
+                <div class="card-header">
+                    <i class="bi bi-music-note-beamed"></i> 音频配置
+                </div>
+                <div class="card-body">
+                    <div class="row">
+                        <div class="col-md-4 mb-3">
+                            <label for="audioSampleRate" class="form-label">采样率</label>
+                            <select class="form-select" id="audioSampleRate" name="audio_sample_rate">
+                                <option value="44100">44.1 kHz</option>
+                                <option value="48000" selected>48 kHz (推荐)</option>
+                            </select>
+                            <div class="form-text">抖音推荐: 48kHz</div>
+                        </div>
+                        <div class="col-md-4 mb-3">
+                            <label for="audioBitrate" class="form-label">音频码率</label>
+                            <select class="form-select" id="audioBitrate" name="audio_bitrate">
+                                <option value="128k">128 kbps</option>
+                                <option value="192k" selected>192 kbps (推荐)</option>
+                                <option value="256k">256 kbps</option>
+                                <option value="320k">320 kbps</option>
+                            </select>
+                            <div class="form-text">推荐: 192kbps</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 视频合成配置 -->
+            <div class="card mb-4">
+                <div class="card-header">
+                    <i class="bi bi-gear-wide-connected"></i> 视频合成性能配置
+                    <small class="text-muted ms-2">(RTX 3090 Ti 24GB推荐配置)</small>
+                </div>
+                <div class="card-body">
+                    <div class="row">
+                        <div class="col-md-4 mb-3">
+                            <label for="numWorkers" class="form-label">工作线程数</label>
+                            <input type="number" class="form-control" id="numWorkers" name="num_workers" value="4" min="1" max="16">
+                            <div class="form-text">建议: GPU显存(GB) / 3, 24GB显存推荐8</div>
+                        </div>
+                        <div class="col-md-4 mb-3">
+                            <label for="batchSize" class="form-label">批处理大小</label>
+                            <input type="number" class="form-control" id="batchSize" name="batch_size" value="8" min="1" max="32">
+                            <div class="form-text">建议: 24GB显存推荐8-16</div>
+                        </div>
+                        <div class="col-md-4 mb-3">
+                            <label for="workerTimeout" class="form-label">工作线程超时(秒)</label>
+                            <input type="number" class="form-control" id="workerTimeout" name="worker_timeout" value="600" min="60" max="3600">
+                            <div class="form-text">默认: 600秒</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 预设模板 -->
+            <div class="card mb-4">
+                <div class="card-header">
+                    <i class="bi bi-bookmark-star"></i> 快速预设
+                </div>
+                <div class="card-body">
+                    <div class="btn-group flex-wrap" role="group">
+                        <button type="button" class="btn btn-outline-primary" onclick="applyPreset('douyin')">
+                            <i class="bi bi-tiktok"></i> 抖音最佳
+                        </button>
+                        <button type="button" class="btn btn-outline-success" onclick="applyPreset('kuaishou')">
+                            <i class="bi bi-play-circle"></i> 快手推荐
+                        </button>
+                        <button type="button" class="btn btn-outline-info" onclick="applyPreset('bilibili')">
+                            <i class="bi bi-tv"></i> B站推荐
+                        </button>
+                        <button type="button" class="btn btn-outline-secondary" onclick="applyPreset('standard')">
+                            <i class="bi bi-display"></i> 标准质量
+                        </button>
+                        <button type="button" class="btn btn-outline-warning" onclick="applyPreset('low')">
+                            <i class="bi bi-speedometer2"></i> 快速渲染
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 保存按钮 -->
+            <div class="d-flex justify-content-end mb-4">
+                <button type="button" class="btn btn-secondary me-2" onclick="loadConfig()">
+                    <i class="bi bi-arrow-clockwise"></i> 重新加载
+                </button>
+                <button type="button" class="btn btn-primary" onclick="saveConfig()">
+                    <i class="bi bi-save"></i> 保存配置
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+// 页面加载时获取配置
+document.addEventListener('DOMContentLoaded', function() {
+    loadConfig();
+});
+
+// 加载配置
+async function loadConfig() {
+    try {
+        const response = await axios.get('/api/video_output_config');
+        const data = response.data;
+
+        if (data.code === 200) {
+            const config = data.data;
+
+            // 填充视频输出配置
+            document.getElementById('width').value = config.video_output.width || 1080;
+            document.getElementById('height').value = config.video_output.height || 1920;
+            document.getElementById('fps').value = config.video_output.fps || 60;
+            document.getElementById('keyframeInterval').value = config.video_output.keyframe_interval || 2;
+            document.getElementById('encoder').value = config.video_output.encoder || 'h264_nvenc';
+            document.getElementById('profile').value = config.video_output.profile || 'high';
+            document.getElementById('videoBitrate').value = config.video_output.video_bitrate || '15M';
+            document.getElementById('maxBitrate').value = config.video_output.max_bitrate || '18M';
+            document.getElementById('audioSampleRate').value = config.video_output.audio_sample_rate || 48000;
+            document.getElementById('audioBitrate').value = config.video_output.audio_bitrate || '192k';
+            document.getElementById('useGpuEncoding').checked = config.video_output.use_gpu_encoding !== false;
+
+            // 填充合成配置 (注意API返回的是video_synthesis)
+            const synthesis = config.video_synthesis || config.synthesis || {};
+            document.getElementById('numWorkers').value = synthesis.num_workers || 4;
+            document.getElementById('batchSize').value = synthesis.batch_size || 8;
+            document.getElementById('workerTimeout').value = synthesis.worker_timeout || 600;
+
+            // 更新GPU状态
+            updateGpuStatus(config.gpu_status);
+        }
+    } catch (error) {
+        console.error('加载配置失败:', error);
+        showAlert('加载配置失败: ' + (error.response?.data?.detail || error.message), 'danger');
+    }
+}
+
+// 更新GPU状态显示
+function updateGpuStatus(gpuStatus) {
+    const statusBadge = document.getElementById('gpuStatusBadge');
+    const gpuInfo = document.getElementById('gpuInfo');
+
+    // 兼容判断：优先使用nvenc_available，回退到h264_nvenc/hevc_nvenc检测
+    const isNvencAvailable = gpuStatus.nvenc_available || gpuStatus.h264_nvenc || gpuStatus.hevc_nvenc;
+
+    // 构建可用编码器列表
+    let availableEncoders = gpuStatus.encoders || [];
+    if (availableEncoders.length === 0) {
+        if (gpuStatus.h264_nvenc) availableEncoders.push('h264_nvenc');
+        if (gpuStatus.hevc_nvenc) availableEncoders.push('hevc_nvenc');
+    }
+
+    if (isNvencAvailable) {
+        statusBadge.innerHTML = '<span class="badge bg-success"><i class="bi bi-check-circle"></i> NVENC可用</span>';
+        gpuInfo.innerHTML = `
+            <i class="bi bi-gpu-card text-success"></i> GPU编码器已就绪<br>
+            <small>支持的编码器: ${availableEncoders.length > 0 ? availableEncoders.join(', ') : 'h264_nvenc, hevc_nvenc'}</small>
+        `;
+    } else {
+        statusBadge.innerHTML = '<span class="badge bg-warning"><i class="bi bi-exclamation-triangle"></i> 仅CPU可用</span>';
+        gpuInfo.innerHTML = `
+            <i class="bi bi-cpu text-warning"></i> GPU编码器不可用，将使用CPU编码<br>
+            <small>${gpuStatus.message || '请检查NVIDIA驱动和FFmpeg配置'}</small>
+        `;
+    }
+}
+
+// 检查GPU状态
+async function checkGpuStatus() {
+    try {
+        const response = await axios.get('/api/video_output_config');
+        if (response.data.code === 200) {
+            updateGpuStatus(response.data.data.gpu_status);
+            showAlert('GPU状态检测完成', 'success');
+        }
+    } catch (error) {
+        showAlert('检测GPU状态失败', 'danger');
+    }
+}
+
+// 保存配置
+async function saveConfig() {
+    const videoConfig = {
+        width: parseInt(document.getElementById('width').value),
+        height: parseInt(document.getElementById('height').value),
+        fps: parseInt(document.getElementById('fps').value),
+        keyframe_interval: parseInt(document.getElementById('keyframeInterval').value),
+        encoder: document.getElementById('encoder').value,
+        profile: document.getElementById('profile').value,
+        video_bitrate: document.getElementById('videoBitrate').value,
+        max_bitrate: document.getElementById('maxBitrate').value,
+        audio_sample_rate: parseInt(document.getElementById('audioSampleRate').value),
+        audio_bitrate: document.getElementById('audioBitrate').value,
+        use_gpu_encoding: document.getElementById('useGpuEncoding').checked
+    };
+
+    const synthesisConfig = {
+        num_workers: parseInt(document.getElementById('numWorkers').value),
+        batch_size: parseInt(document.getElementById('batchSize').value),
+        worker_timeout: parseInt(document.getElementById('workerTimeout').value)
+    };
+
+    try {
+        // 保存视频输出配置
+        const response1 = await axios.post('/api/video_output_config', videoConfig);
+
+        // 保存合成配置
+        const response2 = await axios.post('/api/video_synthesis_config', synthesisConfig);
+
+        if (response1.data.code === 200 && response2.data.code === 200) {
+            showAlert('配置保存成功！新配置将在下次渲染任务时生效', 'success');
+        } else {
+            throw new Error('保存失败');
+        }
+    } catch (error) {
+        console.error('保存配置失败:', error);
+        showAlert('保存配置失败: ' + (error.response?.data?.detail || error.message), 'danger');
+    }
+}
+
+// 应用预设
+function applyPreset(preset) {
+    const presets = {
+        douyin: {
+            width: 1080, height: 1920, fps: 60,
+            encoder: 'h264_nvenc', profile: 'high',
+            video_bitrate: '15M', max_bitrate: '18M',
+            audio_sample_rate: 48000, audio_bitrate: '192k',
+            keyframe_interval: 2, use_gpu_encoding: true
+        },
+        kuaishou: {
+            width: 1080, height: 1920, fps: 30,
+            encoder: 'h264_nvenc', profile: 'high',
+            video_bitrate: '12M', max_bitrate: '15M',
+            audio_sample_rate: 48000, audio_bitrate: '192k',
+            keyframe_interval: 2, use_gpu_encoding: true
+        },
+        bilibili: {
+            width: 1920, height: 1080, fps: 60,
+            encoder: 'h264_nvenc', profile: 'high',
+            video_bitrate: '15M', max_bitrate: '20M',
+            audio_sample_rate: 48000, audio_bitrate: '192k',
+            keyframe_interval: 2, use_gpu_encoding: true
+        },
+        standard: {
+            width: 1080, height: 1920, fps: 30,
+            encoder: 'h264_nvenc', profile: 'main',
+            video_bitrate: '10M', max_bitrate: '12M',
+            audio_sample_rate: 44100, audio_bitrate: '128k',
+            keyframe_interval: 2, use_gpu_encoding: true
+        },
+        low: {
+            width: 720, height: 1280, fps: 25,
+            encoder: 'h264_nvenc', profile: 'baseline',
+            video_bitrate: '5M', max_bitrate: '8M',
+            audio_sample_rate: 44100, audio_bitrate: '128k',
+            keyframe_interval: 2, use_gpu_encoding: true
+        }
+    };
+
+    const config = presets[preset];
+    if (config) {
+        document.getElementById('width').value = config.width;
+        document.getElementById('height').value = config.height;
+        document.getElementById('fps').value = config.fps;
+        document.getElementById('keyframeInterval').value = config.keyframe_interval;
+        document.getElementById('encoder').value = config.encoder;
+        document.getElementById('profile').value = config.profile;
+        document.getElementById('videoBitrate').value = config.video_bitrate;
+        document.getElementById('maxBitrate').value = config.max_bitrate;
+        document.getElementById('audioSampleRate').value = config.audio_sample_rate;
+        document.getElementById('audioBitrate').value = config.audio_bitrate;
+        document.getElementById('useGpuEncoding').checked = config.use_gpu_encoding;
+
+        const presetNames = {
+            douyin: '抖音最佳', kuaishou: '快手推荐',
+            bilibili: 'B站推荐', standard: '标准质量', low: '快速渲染'
+        };
+        showAlert(`已应用「${presetNames[preset]}」预设，请点击保存生效`, 'info');
+    }
+}
+</script>
+{% endblock %}

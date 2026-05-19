@@ -15,6 +15,9 @@ except ImportError:
 _config = None
 _download_url_prefix = 'http://0.0.0.0:8881/'
 _upload_base_prefix = 'http://0.0.0.0:8881/'
+_result_dir = './result'
+_temp_dir = './temp'
+_data_dir = './data'
 
 def load_config():
     """加载配置文件"""
@@ -105,8 +108,73 @@ def get_video_synthesis_config():
         logger.error(f"读取视频合成配置失败: {str(e)}，使用默认配置")
         return default_config
 
+def get_paths_config():
+    """获取路径相关配置"""
+    global _result_dir, _temp_dir, _data_dir
+
+    config = load_config()
+
+    # 默认配置
+    default_result_dir = './result'
+    default_temp_dir = './temp'
+    default_data_dir = './data'
+
+    try:
+        if config.has_section('PATHS'):
+            _result_dir = config.get('PATHS', 'result_dir', fallback=default_result_dir)
+            _temp_dir = config.get('PATHS', 'temp_dir', fallback=default_temp_dir)
+            _data_dir = config.get('PATHS', 'data_dir', fallback=default_data_dir)
+        else:
+            _result_dir = default_result_dir
+            _temp_dir = default_temp_dir
+            _data_dir = default_data_dir
+
+        # 确保目录存在
+        os.makedirs(_result_dir, exist_ok=True)
+        os.makedirs(_temp_dir, exist_ok=True)
+        os.makedirs(_data_dir, exist_ok=True)
+
+        logger.info(f"路径配置: result_dir={_result_dir}, temp_dir={_temp_dir}, data_dir={_data_dir}")
+
+    except Exception as e:
+        logger.error(f"读取路径配置失败: {str(e)}，使用默认配置")
+        _result_dir = default_result_dir
+        _temp_dir = default_temp_dir
+        _data_dir = default_data_dir
+
+    return {
+        'result_dir': _result_dir,
+        'temp_dir': _temp_dir,
+        'data_dir': _data_dir
+    }
+
+def get_result_dir():
+    """获取视频输出目录"""
+    global _result_dir
+    if _result_dir == './result':
+        # 如果还是默认值，重新加载配置
+        get_paths_config()
+    return _result_dir
+
+def get_temp_dir():
+    """获取临时文件目录"""
+    global _temp_dir
+    if _temp_dir == './temp':
+        # 如果还是默认值，重新加载配置
+        get_paths_config()
+    return _temp_dir
+
+def get_data_dir():
+    """获取数据目录"""
+    global _data_dir
+    if _data_dir == './data':
+        # 如果还是默认值，重新加载配置
+        get_paths_config()
+    return _data_dir
+
 # 初始化配置
 def init_config():
     """初始化配置"""
     get_server_config()
+    get_paths_config()
     logger.info("配置管理器初始化完成")

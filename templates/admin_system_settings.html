@@ -6,6 +6,88 @@
 <div class="container-fluid">
     <div class="row">
         <div class="col-12">
+            <!-- 路径配置区域 -->
+            <div class="d-flex justify-content-between align-items-center mb-4">
+                <h2>路径配置</h2>
+            </div>
+
+            <div class="card mb-4">
+                <div class="card-header">
+                    <i class="bi bi-folder"></i> 文件存储路径设置
+                    <small class="text-muted ms-2">(修改后需重启服务生效)</small>
+                </div>
+                <div class="card-body">
+                    <form id="pathConfigForm">
+                        <div class="row">
+                            <div class="col-md-4 mb-3">
+                                <label for="resultDir" class="form-label">视频输出目录</label>
+                                <input type="text" class="form-control" id="resultDir" name="result_dir" placeholder="./result">
+                                <div class="form-text">
+                                    <small>绝对路径: <span id="resultDirAbs" class="text-info">-</span></small>
+                                </div>
+                            </div>
+                            <div class="col-md-4 mb-3">
+                                <label for="tempDir" class="form-label">临时文件目录</label>
+                                <input type="text" class="form-control" id="tempDir" name="temp_dir" placeholder="./temp">
+                                <div class="form-text">
+                                    <small>绝对路径: <span id="tempDirAbs" class="text-info">-</span></small>
+                                </div>
+                            </div>
+                            <div class="col-md-4 mb-3">
+                                <label for="dataDir" class="form-label">数据目录</label>
+                                <input type="text" class="form-control" id="dataDir" name="data_dir" placeholder="./data">
+                                <div class="form-text">
+                                    <small>绝对路径: <span id="dataDirAbs" class="text-info">-</span></small>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="d-flex justify-content-end">
+                            <button type="button" class="btn btn-primary" onclick="savePathConfig()">
+                                <i class="bi bi-save"></i> 保存路径配置
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+
+            <!-- 分组混剪输出路径配置 -->
+            <div class="card mb-4">
+                <div class="card-header">
+                    <i class="bi bi-film"></i> 分组混剪输出路径格式
+                </div>
+                <div class="card-body">
+                    <div class="row align-items-center">
+                        <div class="col-md-6">
+                            <div class="form-check">
+                                <input class="form-check-input" type="radio" name="mixOutputFormat" id="formatUuid" value="uuid">
+                                <label class="form-check-label" for="formatUuid">
+                                    <strong>按UUID存放</strong>
+                                    <br><small class="text-muted">路径格式: result/grouped_mix/{UUID}/final_output.mp4</small>
+                                </label>
+                            </div>
+                            <div class="form-check mt-2">
+                                <input class="form-check-input" type="radio" name="mixOutputFormat" id="formatGroupVideo" value="group_video">
+                                <label class="form-check-label" for="formatGroupVideo">
+                                    <strong>按素材分组+视频名称存放</strong>
+                                    <br><small class="text-muted">路径格式: result/grouped_mix/{素材分组名}/{视频名称}.mp4</small>
+                                </label>
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="alert alert-info mb-0 py-2">
+                                <small>当前设置: <strong id="currentMixFormat">加载中...</strong></small>
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <button type="button" class="btn btn-primary w-100" onclick="saveMixOutputFormat()">
+                                <i class="bi bi-save"></i> 保存设置
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 系统设置区域 -->
             <div class="d-flex justify-content-between align-items-center mb-4">
                 <h2>系统设置管理</h2>
                 <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#createSettingModal">
@@ -126,8 +208,146 @@ let settings = [];
 
 // Load settings on page load
 document.addEventListener('DOMContentLoaded', function() {
+    loadPathConfig();
+    loadMixOutputFormat();
     loadSettings();
 });
+
+// Load mix output format
+async function loadMixOutputFormat() {
+    try {
+        const response = await fetch('/api/grouped_mix/output_format', {
+            headers: {
+                'Authorization': `Bearer ${localStorage.getItem('access_token')}`
+            }
+        });
+
+        if (!response.ok) {
+            throw new Error('Failed to load mix output format');
+        }
+
+        const data = await response.json();
+        const format = data.data?.format || 'uuid';
+
+        // Set radio button
+        if (format === 'group_video') {
+            document.getElementById('formatGroupVideo').checked = true;
+            document.getElementById('currentMixFormat').textContent = '素材分组+视频名称';
+        } else {
+            document.getElementById('formatUuid').checked = true;
+            document.getElementById('currentMixFormat').textContent = 'UUID';
+        }
+    } catch (error) {
+        console.error('Error loading mix output format:', error);
+        document.getElementById('currentMixFormat').textContent = '加载失败';
+    }
+}
+
+// Save mix output format
+async function saveMixOutputFormat() {
+    const formatUuid = document.getElementById('formatUuid');
+    const formatGroupVideo = document.getElementById('formatGroupVideo');
+
+    let format = 'uuid';
+    if (formatGroupVideo.checked) {
+        format = 'group_video';
+    }
+
+    try {
+        const response = await fetch('/api/grouped_mix/output_format', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${localStorage.getItem('access_token')}`
+            },
+            body: JSON.stringify({ format: format })
+        });
+
+        const result = await response.json();
+
+        if (!response.ok) {
+            throw new Error(result.detail || 'Failed to save mix output format');
+        }
+
+        showAlert(result.msg || '分组混剪路径格式保存成功', 'success');
+        loadMixOutputFormat();  // Reload to show updated value
+    } catch (error) {
+        console.error('Error saving mix output format:', error);
+        showAlert('保存失败: ' + error.message, 'danger');
+    }
+}
+
+// Load path configuration
+async function loadPathConfig() {
+    try {
+        const response = await fetch('/api/path_config', {
+            headers: {
+                'Authorization': `Bearer ${localStorage.getItem('access_token')}`
+            }
+        });
+
+        if (!response.ok) {
+            throw new Error('Failed to load path config');
+        }
+
+        const data = await response.json();
+        const config = data.data;
+
+        // Fill in form fields
+        document.getElementById('resultDir').value = config.result_dir || '';
+        document.getElementById('tempDir').value = config.temp_dir || '';
+        document.getElementById('dataDir').value = config.data_dir || '';
+
+        // Display absolute paths
+        document.getElementById('resultDirAbs').textContent = config.result_dir_abs || '-';
+        document.getElementById('tempDirAbs').textContent = config.temp_dir_abs || '-';
+        document.getElementById('dataDirAbs').textContent = config.data_dir_abs || '-';
+    } catch (error) {
+        console.error('Error loading path config:', error);
+        showAlert('加载路径配置失败', 'danger');
+    }
+}
+
+// Save path configuration
+async function savePathConfig() {
+    const resultDir = document.getElementById('resultDir').value.trim();
+    const tempDir = document.getElementById('tempDir').value.trim();
+    const dataDir = document.getElementById('dataDir').value.trim();
+
+    if (!resultDir || !tempDir || !dataDir) {
+        showAlert('请填写所有路径配置', 'warning');
+        return;
+    }
+
+    const data = {
+        result_dir: resultDir,
+        temp_dir: tempDir,
+        data_dir: dataDir
+    };
+
+    try {
+        const response = await fetch('/api/path_config', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${localStorage.getItem('access_token')}`
+            },
+            body: JSON.stringify(data)
+        });
+
+        const result = await response.json();
+
+        if (!response.ok) {
+            throw new Error(result.detail || 'Failed to save path config');
+        }
+
+        showAlert(result.msg || '路径配置保存成功', 'success');
+        loadPathConfig();  // Reload to show updated absolute paths
+    } catch (error) {
+        console.error('Error saving path config:', error);
+        showAlert('保存路径配置失败: ' + error.message, 'danger');
+    }
+}
 
 // Load system settings
 async function loadSettings() {
@@ -299,4 +519,7 @@ async function deleteSetting(settingKey) {
     }
 }
 </script>
+
+<!-- 服务控制浮动面板 -->
+{% include 'components/service_control_panel.html' %}
 {% endblock %}

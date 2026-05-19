@@ -1,0 +1,58 @@
+{
+  "version": "1.0",
+  "type": "transition",
+  "description": "转场素材清单 - 将WebM/MOV素材文件放入此目录",
+  "assets": [
+    {
+      "id": "glass_shatter",
+      "name": "玻璃破碎",
+      "file": "glass_shatter_1080x1920.webm",
+      "duration": 1.0,
+      "tags": ["glass", "shatter", "dramatic"],
+      "resolution": "1080x1920",
+      "fps": 30,
+      "has_alpha": true
+    },
+    {
+      "id": "glitch",
+      "name": "故障效果",
+      "file": "glitch_1080x1920.webm",
+      "duration": 0.8,
+      "tags": ["glitch", "digital", "tech"],
+      "resolution": "1080x1920",
+      "fps": 30,
+      "has_alpha": true
+    },
+    {
+      "id": "ink_splash",
+      "name": "墨水飞溅",
+      "file": "ink_splash_1080x1920.webm",
+      "duration": 1.2,
+      "tags": ["ink", "artistic", "splash"],
+      "resolution": "1080x1920",
+      "fps": 30,
+      "has_alpha": true
+    },
+    {
+      "id": "fire_wipe",
+      "name": "火焰擦除",
+      "file": "fire_wipe_1080x1920.webm",
+      "duration": 1.0,
+      "tags": ["fire", "dramatic", "wipe"],
+      "resolution": "1080x1920",
+      "fps": 30,
+      "has_alpha": true
+    },
+    {
+      "id": "smoke_reveal",
+      "name": "烟雾揭示",
+      "file": "smoke_reveal_1080x1920.webm",
+      "duration": 1.5,
+      "tags": ["smoke", "atmospheric", "reveal"],
+      "resolution": "1080x1920",
+      "fps": 30,
+      "has_alpha": true
+    }
+  ],
+  "notes": "素材规范: WebM(VP9+Alpha) 或 MOV(ProRes 4444), 1080x1920竖屏, 30/60fps"
+}

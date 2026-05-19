@@ -1,0 +1,1081 @@
+{% extends "base.html" %}
+
+{% block title %}数据清理 - {{ app_name or 'HeyGem' }} 管理系统{% endblock %}
+
+{% block page_title %}数据清理{% endblock %}
+
+{% block extra_css %}
+<style>
+    .cleanup-card {
+        border-left: 4px solid #0d6efd;
+        transition: all 0.3s ease;
+    }
+    .cleanup-card:hover {
+        box-shadow: 0 0.5rem 1rem rgba(0, 0, 0, 0.15);
+    }
+    .cleanup-card.cache-card {
+        border-left-color: #ffc107;
+    }
+    .cleanup-card.history-card {
+        border-left-color: #dc3545;
+    }
+    .stat-number {
+        font-size: 2rem;
+        font-weight: bold;
+        color: #0d6efd;
+    }
+    .stat-label {
+        font-size: 0.875rem;
+        color: #6c757d;
+    }
+    .warning-box {
+        background-color: #fff3cd;
+        border: 1px solid #ffc107;
+        border-radius: 0.5rem;
+        padding: 1rem;
+        margin-bottom: 1rem;
+    }
+    .danger-box {
+        background-color: #f8d7da;
+        border: 1px solid #dc3545;
+        border-radius: 0.5rem;
+        padding: 1rem;
+        margin-bottom: 1rem;
+    }
+    .cleanup-section {
+        margin-bottom: 2rem;
+    }
+    .btn-cleanup {
+        min-width: 120px;
+    }
+    .loading-spinner {
+        display: none;
+    }
+    .loading .loading-spinner {
+        display: inline-block;
+    }
+    .loading .btn-text {
+        display: none;
+    }
+    .scheduled-card {
+        border-left: 4px solid #198754;
+    }
+    .status-badge {
+        font-size: 0.875rem;
+    }
+    .config-input {
+        max-width: 120px;
+    }
+</style>
+{% endblock %}
+
+{% block page_actions %}
+<button class="btn btn-outline-secondary" onclick="loadPreview()">
+    <i class="bi bi-arrow-clockwise"></i> 刷新数据
+</button>
+{% endblock %}
+
+{% block content %}
+<div id="alert-container"></div>
+
+<!-- 定时清理服务 -->
+<div class="cleanup-section">
+    <h4><i class="bi bi-clock-history"></i> 定时自动清理</h4>
+    <div class="row">
+        <div class="col-md-8">
+            <div class="card cleanup-card scheduled-card">
+                <div class="card-body">
+                    <div class="d-flex justify-content-between align-items-start mb-3">
+                        <div>
+                            <h5 class="card-title mb-1">
+                                定时清理服务
+                                <span class="badge status-badge" id="schedulerStatus">--</span>
+                            </h5>
+                            <p class="card-text text-muted mb-0">
+                                自动清理超过指定时间的已完成/失败任务及相关文件
+                            </p>
+                        </div>
+                        <div class="btn-group">
+                            <button class="btn btn-success btn-sm" id="btnStartScheduler" onclick="startScheduler()">
+                                <i class="bi bi-play-fill"></i> 启动
+                            </button>
+                            <button class="btn btn-danger btn-sm" id="btnStopScheduler" onclick="stopScheduler()">
+                                <i class="bi bi-stop-fill"></i> 停止
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-4">
+                            <label class="form-label small">清理间隔（小时）</label>
+                            <div class="input-group input-group-sm">
+                                <input type="number" class="form-control config-input" id="intervalHours" value="1" min="0.1" step="0.1">
+                                <span class="input-group-text">小时</span>
+                            </div>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small">过期时间阈值</label>
+                            <div class="input-group input-group-sm">
+                                <input type="number" class="form-control config-input" id="expireHours" value="24" min="1">
+                                <span class="input-group-text">小时</span>
+                            </div>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small">&nbsp;</label>
+                            <div>
+                                <button class="btn btn-outline-primary btn-sm" onclick="updateSchedulerConfig()">
+                                    <i class="bi bi-save"></i> 保存配置
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="row text-center small">
+                        <div class="col-md-3">
+                            <div class="text-muted">上次执行</div>
+                            <div id="lastRunTime">--</div>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="text-muted">下次执行</div>
+                            <div id="nextRunTime">--</div>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="text-muted">累计执行</div>
+                            <div><span id="totalRuns">0</span> 次</div>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="text-muted">累计清理</div>
+                            <div><span id="totalCleaned">0</span> 条</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="card h-100">
+                <div class="card-header">
+                    <h6 class="mb-0"><i class="bi bi-eye"></i> 待清理预览</h6>
+                </div>
+                <div class="card-body">
+                    <div class="small">
+                        <div class="d-flex justify-content-between mb-2">
+                            <span>分组任务</span>
+                            <strong id="previewGroupedTasks">0</strong>
+                        </div>
+                        <div class="d-flex justify-content-between mb-2">
+                            <span>分组混剪</span>
+                            <strong id="previewGroupedMix">0</strong>
+                        </div>
+                        <div class="d-flex justify-content-between mb-2">
+                            <span>普通任务</span>
+                            <strong id="previewTasks">0</strong>
+                        </div>
+                        <hr>
+                        <div class="d-flex justify-content-between">
+                            <span>过期阈值</span>
+                            <span id="previewCutoffTime">--</span>
+                        </div>
+                    </div>
+                </div>
+                <div class="card-footer">
+                    <button class="btn btn-warning btn-sm w-100" onclick="runScheduledCleanupNow()">
+                        <i class="bi bi-lightning"></i> 立即执行一次
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<hr class="my-4">
+
+<!-- 运行中任务提示 -->
+<div class="alert alert-warning d-flex align-items-center mb-3" id="runningTasksWarning" style="display: none;">
+    <i class="bi bi-shield-check me-2 fs-5"></i>
+    <div>
+        <strong>任务保护已启用</strong>
+        <span class="text-muted">- 运行中的任务（<span id="runningTasksCount" class="badge bg-warning text-dark">0</span>个）及其文件将被自动保护，不会被清理</span>
+    </div>
+</div>
+
+<!-- 备份提示 -->
+<div class="warning-box">
+    <h5><i class="bi bi-exclamation-triangle"></i> 重要提示</h5>
+    <ul class="mb-0">
+        <li>清理操作<strong>不可逆</strong>，请在执行前确保已做好数据备份</li>
+        <li>建议在业务低峰期执行清理操作</li>
+        <li>清理大量数据可能需要一些时间，请耐心等待</li>
+        <li><strong>运行中的任务会被自动保护</strong>，不会被误删</li>
+    </ul>
+</div>
+
+<!-- 数据概览 -->
+<div class="row mb-4">
+    <div class="col-md-2">
+        <div class="card text-center">
+            <div class="card-body">
+                <div class="stat-number" id="total-size">--</div>
+                <div class="stat-label">总数据量</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-2">
+        <div class="card text-center">
+            <div class="card-body">
+                <div class="stat-number text-warning" id="cache-size">--</div>
+                <div class="stat-label">缓存数据</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-2">
+        <div class="card text-center">
+            <div class="card-body">
+                <div class="stat-number text-danger" id="history-size">--</div>
+                <div class="stat-label">历史数据</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-2">
+        <div class="card text-center">
+            <div class="card-body">
+                <div class="stat-number text-primary" id="video-files-count">--</div>
+                <div class="stat-label">视频文件</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-2">
+        <div class="card text-center">
+            <div class="card-body">
+                <div class="stat-number text-success" id="cleanable-size">--</div>
+                <div class="stat-label">可清理空间</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-2">
+        <div class="card text-center">
+            <div class="card-body">
+                <div class="stat-number text-info" id="db-records">--</div>
+                <div class="stat-label">数据库记录</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 缓存清理 -->
+<div class="cleanup-section">
+    <h4><i class="bi bi-lightning"></i> 缓存清理</h4>
+    <div class="row">
+        <div class="col-md-6 mb-3">
+            <div class="card cleanup-card cache-card">
+                <div class="card-body">
+                    <h5 class="card-title">Temp 目录</h5>
+                    <p class="card-text text-muted">临时处理文件</p>
+                    <div class="d-flex justify-content-between align-items-center">
+                        <span>
+                            <strong id="temp-files">0</strong> 个文件，
+                            <strong id="temp-size">0 B</strong>
+                        </span>
+                        <button class="btn btn-warning btn-sm btn-cleanup" onclick="cleanupItem('temp')">
+                            <span class="btn-text">清理</span>
+                            <span class="loading-spinner spinner-border spinner-border-sm"></span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-6 mb-3">
+            <div class="card cleanup-card cache-card">
+                <div class="card-body">
+                    <h5 class="card-title">MoviePy 临时文件</h5>
+                    <p class="card-text text-muted">视频处理中间文件</p>
+                    <div class="d-flex justify-content-between align-items-center">
+                        <span>
+                            <strong id="moviepy-files">0</strong> 个文件，
+                            <strong id="moviepy-size">0 B</strong>
+                        </span>
+                        <button class="btn btn-warning btn-sm btn-cleanup" onclick="cleanupItem('moviepy')">
+                            <span class="btn-text">清理</span>
+                            <span class="loading-spinner spinner-border spinner-border-sm"></span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-6 mb-3">
+            <div class="card cleanup-card cache-card">
+                <div class="card-body">
+                    <h5 class="card-title">视频片段缓存</h5>
+                    <p class="card-text text-muted">Segments 文件</p>
+                    <div class="d-flex justify-content-between align-items-center">
+                        <span>
+                            <strong id="segment-files">0</strong> 个文件，
+                            <strong id="segment-size">0 B</strong>
+                        </span>
+                        <button class="btn btn-warning btn-sm btn-cleanup" onclick="cleanupItem('segments')">
+                            <span class="btn-text">清理</span>
+                            <span class="loading-spinner spinner-border spinner-border-sm"></span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-6 mb-3">
+            <div class="card cleanup-card cache-card">
+                <div class="card-body">
+                    <h5 class="card-title">Redis 缓存</h5>
+                    <p class="card-text text-muted">任务状态、验证码等</p>
+                    <div class="d-flex justify-content-between align-items-center">
+                        <span>
+                            任务: <strong id="redis-task-keys">0</strong>，
+                            验证码: <strong id="redis-captcha-keys">0</strong>
+                        </span>
+                        <button class="btn btn-warning btn-sm btn-cleanup" onclick="cleanupItem('redis')">
+                            <span class="btn-text">清理</span>
+                            <span class="loading-spinner spinner-border spinner-border-sm"></span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="text-end">
+        <button class="btn btn-warning" onclick="showCleanupModal('cache')">
+            <i class="bi bi-lightning"></i> 一键清理所有缓存
+        </button>
+    </div>
+</div>
+
+<!-- 历史数据清理 -->
+<div class="cleanup-section">
+    <h4><i class="bi bi-trash"></i> 历史数据清理</h4>
+    <div class="danger-box">
+        <strong><i class="bi bi-exclamation-octagon"></i> 危险操作</strong>
+        <p class="mb-0">清理历史数据将永久删除任务记录、视频文件等，此操作不可恢复！</p>
+    </div>
+    <div class="row">
+        <div class="col-md-6 mb-3">
+            <div class="card cleanup-card history-card">
+                <div class="card-body">
+                    <h5 class="card-title">Result 目录</h5>
+                    <p class="card-text text-muted">生成的视频文件</p>
+                    <div class="d-flex justify-content-between align-items-center">
+                        <span>
+                            <strong id="result-files">0</strong> 个文件，
+                            <strong id="result-size">0 B</strong>
+                        </span>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-6 mb-3">
+            <div class="card cleanup-card history-card">
+                <div class="card-body">
+                    <h5 class="card-title">Log 目录</h5>
+                    <p class="card-text text-muted">应用日志文件</p>
+                    <div class="d-flex justify-content-between align-items-center">
+                        <span>
+                            <strong id="log-files">0</strong> 个文件，
+                            <strong id="log-size">0 B</strong>
+                        </span>
+                        <button class="btn btn-danger btn-sm btn-cleanup" onclick="cleanupItem('logs')">
+                            <span class="btn-text">清理</span>
+                            <span class="loading-spinner spinner-border spinner-border-sm"></span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <h5 class="mt-3">数据库记录</h5>
+    <div class="row">
+        <div class="col-md-4 mb-3">
+            <div class="card">
+                <div class="card-body text-center">
+                    <h3 id="db-tasks">0</h3>
+                    <small class="text-muted">普通任务</small>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-4 mb-3">
+            <div class="card">
+                <div class="card-body text-center">
+                    <h3 id="db-grouped-tasks">0</h3>
+                    <small class="text-muted">分组任务</small>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-4 mb-3">
+            <div class="card">
+                <div class="card-body text-center">
+                    <h3 id="db-grouped-mix">0</h3>
+                    <small class="text-muted">分组混剪</small>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-4 mb-3">
+            <div class="card">
+                <div class="card-body text-center">
+                    <h3 id="db-mix-videos">0</h3>
+                    <small class="text-muted">混剪视频</small>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-4 mb-3">
+            <div class="card">
+                <div class="card-body text-center">
+                    <h3 id="db-batch">0</h3>
+                    <small class="text-muted">批处理任务</small>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-4 mb-3">
+            <div class="card">
+                <div class="card-body text-center">
+                    <h3 id="db-kaipai">0</h3>
+                    <small class="text-muted">开拍任务</small>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-4 mb-3">
+            <div class="card">
+                <div class="card-body text-center">
+                    <h3 id="db-groups">0</h3>
+                    <small class="text-muted">分组管理</small>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-4 mb-3">
+            <div class="card">
+                <div class="card-body text-center">
+                    <h3 id="db-grouped-digital-humans">0</h3>
+                    <small class="text-muted">分组数字人</small>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-4 mb-3">
+            <div class="card">
+                <div class="card-body text-center">
+                    <h3 id="db-grouped-materials">0</h3>
+                    <small class="text-muted">分组素材</small>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 选择性清理按钮 -->
+    <div class="card mt-3">
+        <div class="card-header">
+            <i class="bi bi-sliders"></i> 清理选项
+        </div>
+        <div class="card-body">
+            <div class="row">
+                <div class="col-md-3 mb-2">
+                    <button class="btn btn-outline-info w-100" onclick="showCleanupModal('grouped-tasks')">
+                        <i class="bi bi-collection"></i> 清理分组任务
+                        <small class="d-block text-muted">记录+视频文件</small>
+                    </button>
+                </div>
+                <div class="col-md-3 mb-2">
+                    <button class="btn btn-outline-info w-100" onclick="showCleanupModal('grouped-mix')">
+                        <i class="bi bi-film"></i> 清理分组混剪
+                        <small class="d-block text-muted">记录+视频文件</small>
+                    </button>
+                </div>
+                <div class="col-md-3 mb-2">
+                    <button class="btn btn-outline-info w-100" onclick="showCleanupModal('batch-processes')">
+                        <i class="bi bi-cpu"></i> 清理批处理任务
+                        <small class="d-block text-muted">Python批量处理</small>
+                    </button>
+                </div>
+                <div class="col-md-3 mb-2">
+                    <button class="btn btn-outline-info w-100" onclick="showCleanupModal('group-management')">
+                        <i class="bi bi-diagram-3"></i> 清理分组管理
+                        <small class="d-block text-muted">分组+数字人+素材</small>
+                    </button>
+                </div>
+            </div>
+            <div class="row mt-2">
+                <div class="col-md-3 mb-2">
+                    <button class="btn btn-outline-primary w-100" onclick="showCleanupModal('videos')">
+                        <i class="bi bi-camera-video"></i> 仅清理视频文件
+                        <small class="d-block text-muted">保留数据库记录</small>
+                    </button>
+                </div>
+                <div class="col-md-3 mb-2">
+                    <button class="btn btn-outline-warning w-100" onclick="showCleanupModal('database')">
+                        <i class="bi bi-database"></i> 仅清理数据库记录
+                        <small class="d-block text-muted">保留视频文件</small>
+                    </button>
+                </div>
+            </div>
+            <div class="row mt-2">
+                <div class="col-md-6 mb-2">
+                    <button class="btn btn-danger w-100" onclick="showCleanupModal('history')">
+                        <i class="bi bi-trash"></i> 清理所有历史数据（数据库+视频文件）
+                    </button>
+                </div>
+                <div class="col-md-6 mb-2">
+                    <button class="btn btn-outline-secondary w-100" onclick="showCleanupModal('logs')">
+                        <i class="bi bi-file-text"></i> 仅清理日志（Log目录）
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 全面清理 -->
+<div class="cleanup-section">
+    <div class="card border-danger">
+        <div class="card-header bg-danger text-white">
+            <h5 class="mb-0"><i class="bi bi-exclamation-triangle"></i> 全面清理</h5>
+        </div>
+        <div class="card-body">
+            <p>此操作将清理所有缓存和历史数据，包括：</p>
+            <ul>
+                <li>Temp 目录、MoviePy 临时文件、Segments 文件</li>
+                <li>Redis 缓存（任务状态、验证码等）</li>
+                <li>Result 目录（生成的视频）</li>
+                <li>Log 目录（日志文件）</li>
+                <li>数据库记录（任务、混剪、批处理等）</li>
+            </ul>
+            <div class="text-end">
+                <button class="btn btn-danger btn-lg" onclick="showCleanupModal('all')">
+                    <i class="bi bi-trash"></i> 一键全面清理
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 清理确认模态框 -->
+<div class="modal fade" id="cleanupModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="cleanupModalTitle">确认清理</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="alert alert-warning" id="cleanupWarning">
+                    <i class="bi bi-exclamation-triangle"></i>
+                    <span id="cleanupWarningText">此操作将清理选中的数据，且不可恢复！</span>
+                </div>
+
+                <form id="cleanupForm">
+                    <input type="hidden" id="cleanupType" value="">
+
+                    <div class="mb-3">
+                        <label class="form-label">请输入密码确认</label>
+                        <input type="password" class="form-control" id="cleanupPassword" required placeholder="输入您的登录密码">
+                    </div>
+
+                    <div class="form-check mb-3">
+                        <input class="form-check-input" type="checkbox" id="cleanupConfirm" required>
+                        <label class="form-check-label" for="cleanupConfirm">
+                            我已了解此操作不可逆，确认执行清理
+                        </label>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                <button type="button" class="btn btn-danger" id="confirmCleanupBtn" onclick="executeCleanup()">
+                    <span class="btn-text">确认清理</span>
+                    <span class="loading-spinner spinner-border spinner-border-sm"></span>
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    let previewData = null;
+    let videoFilesData = null;
+    let runningTasksData = null;
+    let schedulerStatus = null;
+    const cleanupModal = new bootstrap.Modal(document.getElementById('cleanupModal'));
+
+    // 页面加载时获取预览数据
+    document.addEventListener('DOMContentLoaded', function() {
+        loadPreview();
+        loadSchedulerStatus();
+        loadScheduledPreview();
+        // 每30秒刷新调度器状态
+        setInterval(loadSchedulerStatus, 30000);
+    });
+
+    // ==================== 定时清理相关 ====================
+
+    // 加载调度器状态
+    async function loadSchedulerStatus() {
+        try {
+            const response = await axios.get('/api/cleanup/scheduled/status');
+            if (response.data.code === 200) {
+                schedulerStatus = response.data.data;
+                updateSchedulerDisplay();
+            }
+        } catch (error) {
+            console.error('加载调度器状态失败:', error);
+        }
+    }
+
+    // 更新调度器显示
+    function updateSchedulerDisplay() {
+        if (!schedulerStatus) return;
+
+        const config = schedulerStatus.config;
+        const status = schedulerStatus.status;
+
+        // 更新配置输入框
+        document.getElementById('intervalHours').value = config.interval_hours;
+        document.getElementById('expireHours').value = config.expire_hours;
+
+        // 更新状态徽章
+        const statusBadge = document.getElementById('schedulerStatus');
+        if (status.is_running) {
+            statusBadge.className = 'badge status-badge bg-success';
+            statusBadge.textContent = '运行中';
+            document.getElementById('btnStartScheduler').disabled = true;
+            document.getElementById('btnStopScheduler').disabled = false;
+        } else {
+            statusBadge.className = 'badge status-badge bg-secondary';
+            statusBadge.textContent = '已停止';
+            document.getElementById('btnStartScheduler').disabled = false;
+            document.getElementById('btnStopScheduler').disabled = true;
+        }
+
+        // 更新统计信息
+        document.getElementById('lastRunTime').textContent = status.last_run_time ?
+            formatDateTime(status.last_run_time) : '--';
+        document.getElementById('nextRunTime').textContent = status.next_run_time ?
+            formatDateTime(status.next_run_time) : '--';
+        document.getElementById('totalRuns').textContent = status.total_runs;
+        document.getElementById('totalCleaned').textContent = status.total_cleaned;
+    }
+
+    // 加载定时清理预览
+    async function loadScheduledPreview() {
+        try {
+            const response = await axios.get('/api/cleanup/scheduled/preview');
+            if (response.data.code === 200) {
+                const data = response.data.data;
+                document.getElementById('previewGroupedTasks').textContent = data.grouped_tasks?.count || 0;
+                document.getElementById('previewGroupedMix').textContent = data.grouped_mix_videos?.count || 0;
+                document.getElementById('previewTasks').textContent = data.tasks?.count || 0;
+                document.getElementById('previewCutoffTime').textContent = data.cutoff_time ?
+                    formatDateTime(data.cutoff_time) : '--';
+            }
+        } catch (error) {
+            console.error('加载定时清理预览失败:', error);
+        }
+    }
+
+    // 启动调度器
+    async function startScheduler() {
+        try {
+            const response = await axios.post('/api/cleanup/scheduled/start');
+            if (response.data.code === 200) {
+                showAlert('定时清理服务已启动', 'success');
+                loadSchedulerStatus();
+            } else {
+                showAlert(response.data.message, 'warning');
+            }
+        } catch (error) {
+            console.error('启动调度器失败:', error);
+            showAlert(error.response?.data?.message || '启动失败', 'danger');
+        }
+    }
+
+    // 停止调度器
+    async function stopScheduler() {
+        try {
+            const response = await axios.post('/api/cleanup/scheduled/stop');
+            if (response.data.code === 200) {
+                showAlert('定时清理服务已停止', 'success');
+                loadSchedulerStatus();
+            } else {
+                showAlert(response.data.message, 'warning');
+            }
+        } catch (error) {
+            console.error('停止调度器失败:', error);
+            showAlert(error.response?.data?.message || '停止失败', 'danger');
+        }
+    }
+
+    // 更新调度器配置
+    async function updateSchedulerConfig() {
+        const intervalHours = parseFloat(document.getElementById('intervalHours').value);
+        const expireHours = parseInt(document.getElementById('expireHours').value);
+
+        if (isNaN(intervalHours) || intervalHours < 0.1) {
+            showAlert('清理间隔最小为0.1小时', 'warning');
+            return;
+        }
+        if (isNaN(expireHours) || expireHours < 1) {
+            showAlert('过期时间最小为1小时', 'warning');
+            return;
+        }
+
+        try {
+            const response = await axios.put('/api/cleanup/scheduled/config', {
+                interval_hours: intervalHours,
+                expire_hours: expireHours
+            });
+            if (response.data.code === 200) {
+                showAlert('配置已更新', 'success');
+                loadSchedulerStatus();
+                loadScheduledPreview();
+            } else {
+                showAlert(response.data.message, 'danger');
+            }
+        } catch (error) {
+            console.error('更新配置失败:', error);
+            showAlert(error.response?.data?.message || '更新失败', 'danger');
+        }
+    }
+
+    // 立即执行定时清理
+    async function runScheduledCleanupNow() {
+        const password = prompt('请输入密码确认立即执行清理：');
+        if (!password) return;
+
+        try {
+            const response = await axios.post('/api/cleanup/scheduled/run', {
+                password: password,
+                confirm: true
+            });
+            if (response.data.code === 200) {
+                showAlert('清理执行完成！', 'success');
+                loadSchedulerStatus();
+                loadScheduledPreview();
+                loadPreview();
+            } else {
+                showAlert(response.data.message, 'danger');
+            }
+        } catch (error) {
+            console.error('执行清理失败:', error);
+            showAlert(error.response?.data?.message || '执行失败', 'danger');
+        }
+    }
+
+    // 格式化日期时间
+    function formatDateTime(isoString) {
+        if (!isoString) return '--';
+        const date = new Date(isoString);
+        return date.toLocaleString('zh-CN', {
+            month: '2-digit',
+            day: '2-digit',
+            hour: '2-digit',
+            minute: '2-digit'
+        });
+    }
+
+    // 加载预览数据
+    async function loadPreview() {
+        try {
+            const response = await axios.get('/api/cleanup/preview');
+            if (response.data.code === 200) {
+                previewData = response.data.data.preview;
+                videoFilesData = response.data.data.video_files;
+                runningTasksData = response.data.data.running_tasks;
+                updatePreviewDisplay();
+            } else {
+                showAlert(response.data.message, 'danger');
+            }
+        } catch (error) {
+            console.error('加载预览数据失败:', error);
+            showAlert('加载预览数据失败', 'danger');
+        }
+    }
+
+    // 更新预览显示
+    function updatePreviewDisplay() {
+        if (!previewData) return;
+
+        const cache = previewData.cache;
+        const history = previewData.history;
+
+        // 缓存数据
+        document.getElementById('temp-files').textContent = cache.temp.files;
+        document.getElementById('temp-size').textContent = cache.temp.size_formatted;
+        document.getElementById('moviepy-files').textContent = cache.moviepy.files;
+        document.getElementById('moviepy-size').textContent = cache.moviepy.size_formatted;
+        document.getElementById('segment-files').textContent = cache.segments.files;
+        document.getElementById('segment-size').textContent = cache.segments.size_formatted;
+        document.getElementById('redis-task-keys').textContent = cache.redis.task_keys;
+        document.getElementById('redis-captcha-keys').textContent = cache.redis.captcha_keys;
+
+        // 历史数据
+        document.getElementById('result-files').textContent = history.result.files;
+        document.getElementById('result-size').textContent = history.result.size_formatted;
+        document.getElementById('log-files').textContent = history.log.files;
+        document.getElementById('log-size').textContent = history.log.size_formatted;
+
+        // 数据库记录
+        document.getElementById('db-tasks').textContent = history.database.tasks;
+        document.getElementById('db-grouped-tasks').textContent = history.database.grouped_tasks;
+        document.getElementById('db-grouped-mix').textContent = history.database.grouped_mix_videos;
+        document.getElementById('db-mix-videos').textContent = history.database.mix_videos;
+        document.getElementById('db-batch').textContent = history.database.batch_processes;
+        document.getElementById('db-kaipai').textContent = history.database.kaipai_tasks;
+        // 新增：分组管理相关
+        document.getElementById('db-groups').textContent = history.database.groups || 0;
+        document.getElementById('db-grouped-digital-humans').textContent = history.database.grouped_digital_humans || 0;
+        document.getElementById('db-grouped-materials').textContent = history.database.grouped_materials || 0;
+
+        // 统计总计
+        const cacheSize = cache.temp.size + cache.moviepy.size + cache.segments.size;
+        const historySize = history.result.size + history.log.size;
+        const totalRecords = history.database.tasks + history.database.grouped_tasks +
+                           history.database.grouped_mix_videos + history.database.mix_videos +
+                           history.database.batch_processes + history.database.kaipai_tasks +
+                           (history.database.groups || 0) +
+                           (history.database.grouped_digital_humans || 0) +
+                           (history.database.grouped_materials || 0);
+
+        document.getElementById('total-size').textContent = previewData.total_size_formatted;
+        document.getElementById('cache-size').textContent = formatSize(cacheSize);
+        document.getElementById('history-size').textContent = formatSize(historySize);
+        document.getElementById('db-records').textContent = totalRecords;
+
+        // 视频文件统计
+        if (videoFilesData) {
+            document.getElementById('video-files-count').textContent = videoFilesData.total_files;
+            document.getElementById('cleanable-size').textContent = videoFilesData.cleanable_size_formatted;
+        }
+
+        // 运行中任务警告
+        if (runningTasksData && runningTasksData.total > 0) {
+            const warningDiv = document.getElementById('runningTasksWarning');
+            warningDiv.style.display = 'flex';
+            document.getElementById('runningTasksCount').textContent = runningTasksData.total;
+        } else {
+            document.getElementById('runningTasksWarning').style.display = 'none';
+        }
+    }
+
+    // 格式化大小
+    function formatSize(bytes) {
+        if (bytes === 0) return '0 B';
+        const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
+        const i = Math.floor(Math.log(bytes) / Math.log(1024));
+        return (bytes / Math.pow(1024, i)).toFixed(2) + ' ' + sizes[i];
+    }
+
+    // 显示清理确认模态框
+    function showCleanupModal(type) {
+        document.getElementById('cleanupType').value = type;
+        document.getElementById('cleanupPassword').value = '';
+        document.getElementById('cleanupConfirm').checked = false;
+
+        let title, warning, alertClass = 'alert alert-warning';
+        switch(type) {
+            case 'cache':
+                title = '清理所有缓存';
+                warning = '此操作将清理所有缓存数据（Temp、MoviePy、Segments、Redis），且不可恢复！';
+                break;
+            case 'grouped-tasks':
+                title = '清理分组任务';
+                warning = '此操作将清理所有分组任务（数据库记录和视频文件），运行中的任务会被保护。';
+                alertClass = 'alert alert-info';
+                break;
+            case 'grouped-mix':
+                title = '清理分组混剪';
+                warning = '此操作将清理所有分组混剪（数据库记录和视频文件），运行中的任务会被保护。';
+                alertClass = 'alert alert-info';
+                break;
+            case 'batch-processes':
+                title = '清理批处理任务';
+                warning = '此操作将清理所有批处理任务（Python批量处理记录和关联文件），运行中的任务会被保护。';
+                alertClass = 'alert alert-info';
+                break;
+            case 'group-management':
+                title = '清理分组管理';
+                warning = '此操作将清理所有分组管理（分组、分组数字人、分组素材），有运行中任务的分组会被保护。';
+                alertClass = 'alert alert-info';
+                break;
+            case 'videos':
+                title = '仅清理视频文件';
+                warning = '此操作将清理所有视频文件（保留数据库记录），运行中的任务文件会被保护。';
+                alertClass = 'alert alert-info';
+                break;
+            case 'database':
+                title = '仅清理数据库记录';
+                warning = '此操作将清理所有数据库记录（保留视频文件），运行中的任务会被保护。';
+                break;
+            case 'logs':
+                title = '仅清理日志文件';
+                warning = '此操作将清理Log目录下的所有日志文件。';
+                alertClass = 'alert alert-info';
+                break;
+            case 'history':
+                title = '清理所有历史数据';
+                warning = '此操作将清理所有历史数据（Result、Log、数据库记录），运行中的任务会被保护，且不可恢复！';
+                alertClass = 'alert alert-danger';
+                break;
+            case 'all':
+                title = '全面清理';
+                warning = '此操作将清理所有缓存和历史数据，系统将恢复到初始状态，运行中的任务会被保护，且不可恢复！';
+                alertClass = 'alert alert-danger';
+                break;
+            default:
+                title = '确认清理';
+                warning = '此操作将清理选中的数据，且不可恢复！';
+        }
+
+        document.getElementById('cleanupModalTitle').textContent = title;
+        document.getElementById('cleanupWarningText').textContent = warning;
+        document.getElementById('cleanupWarning').className = alertClass;
+
+        cleanupModal.show();
+    }
+
+    // 执行清理
+    async function executeCleanup() {
+        const type = document.getElementById('cleanupType').value;
+        const password = document.getElementById('cleanupPassword').value;
+        const confirm = document.getElementById('cleanupConfirm').checked;
+
+        if (!password) {
+            showAlert('请输入密码', 'warning');
+            return;
+        }
+
+        if (!confirm) {
+            showAlert('请勾选确认', 'warning');
+            return;
+        }
+
+        const btn = document.getElementById('confirmCleanupBtn');
+        btn.classList.add('loading');
+        btn.disabled = true;
+
+        try {
+            let endpoint;
+            switch(type) {
+                case 'cache':
+                    endpoint = '/api/cleanup/cache';
+                    break;
+                case 'videos':
+                    endpoint = '/api/cleanup/videos';
+                    break;
+                case 'database':
+                    endpoint = '/api/cleanup/database';
+                    break;
+                case 'logs':
+                    endpoint = '/api/cleanup/admin/logs';
+                    break;
+                case 'history':
+                    endpoint = '/api/cleanup/history';
+                    break;
+                case 'all':
+                    endpoint = '/api/cleanup/all';
+                    break;
+                case 'grouped-tasks':
+                    endpoint = '/api/cleanup/grouped-tasks';
+                    break;
+                case 'grouped-mix':
+                    endpoint = '/api/cleanup/grouped-mix';
+                    break;
+                case 'batch-processes':
+                    endpoint = '/api/cleanup/batch-processes';
+                    break;
+                case 'group-management':
+                    endpoint = '/api/cleanup/group-management';
+                    break;
+                default:
+                    throw new Error('未知的清理类型');
+            }
+
+            const response = await axios.post(endpoint, {
+                password: password,
+                confirm: true
+            });
+
+            if (response.data.code === 200) {
+                cleanupModal.hide();
+                const stats = response.data.data?.stats;
+                let message = '清理成功！';
+                if (stats) {
+                    if (stats.db_records_removed > 0) {
+                        message += `删除了 ${stats.db_records_removed} 条数据库记录，`;
+                    }
+                    if (stats.files_removed > 0) {
+                        message += `${stats.files_removed} 个文件，`;
+                    }
+                    if (stats.space_freed > 0) {
+                        message += `释放 ${stats.space_freed_formatted} 空间`;
+                    }
+                }
+                showAlert(message, 'success');
+                loadPreview(); // 刷新数据
+                loadScheduledPreview(); // 刷新定时清理预览
+            } else {
+                showAlert(response.data.message, 'danger');
+            }
+        } catch (error) {
+            console.error('清理失败:', error);
+            showAlert(error.response?.data?.message || '清理失败', 'danger');
+        } finally {
+            btn.classList.remove('loading');
+            btn.disabled = false;
+        }
+    }
+
+    // 单项清理
+    async function cleanupItem(item) {
+        const password = prompt('请输入密码确认清理操作：');
+        if (!password) return;
+
+        const btn = event.target.closest('.btn-cleanup');
+        btn.classList.add('loading');
+        btn.disabled = true;
+
+        try {
+            let endpoint;
+            switch(item) {
+                case 'temp':
+                    endpoint = '/api/cleanup/admin/temp';
+                    break;
+                case 'moviepy':
+                    endpoint = '/api/cleanup/admin/moviepy';
+                    break;
+                case 'segments':
+                    endpoint = '/api/cleanup/admin/segments';
+                    break;
+                case 'redis':
+                    endpoint = '/api/cleanup/admin/redis';
+                    break;
+                case 'logs':
+                    endpoint = '/api/cleanup/admin/logs';
+                    break;
+                default:
+                    throw new Error('未知的清理项');
+            }
+
+            const response = await axios.post(endpoint, {
+                password: password,
+                confirm: true
+            });
+
+            if (response.data.code === 200) {
+                showAlert('清理成功！', 'success');
+                loadPreview();
+            } else {
+                showAlert(response.data.message, 'danger');
+            }
+        } catch (error) {
+            console.error('清理失败:', error);
+            showAlert(error.response?.data?.message || '清理失败', 'danger');
+        } finally {
+            btn.classList.remove('loading');
+            btn.disabled = false;
+        }
+    }
+</script>
+{% endblock %}

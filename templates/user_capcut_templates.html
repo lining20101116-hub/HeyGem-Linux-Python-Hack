@@ -1,0 +1,713 @@
+{% extends "base.html" %}
+
+{% block title %}CapCut模板 - HeyGem 管理系统{% endblock %}
+
+{% block page_title %}CapCut模板{% endblock %}
+
+{% block page_actions %}
+<div class="d-flex gap-2">
+    <button type="button" class="btn btn-success" onclick="refreshData()">
+        <i class="bi bi-arrow-clockwise"></i> 刷新
+    </button>
+    <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#createTemplateModal">
+        <i class="bi bi-plus"></i> 添加模板
+    </button>
+    <button type="button" class="btn btn-info" data-bs-toggle="modal" data-bs-target="#createTaskModal">
+        <i class="bi bi-play"></i> 创建任务
+    </button>
+</div>
+{% endblock %}
+
+{% block content %}
+<!-- 模板列表 -->
+<div class="card mb-4">
+    <div class="card-header">
+        <h5 class="mb-0">我的模板</h5>
+    </div>
+    <div class="card-body">
+        <div class="table-responsive">
+            <table class="table table-hover">
+                <thead>
+                    <tr>
+                        <th>模板名称</th>
+                        <th>占位符</th>
+                        <th>路径</th>
+                        <th>状态</th>
+                        <th>创建时间</th>
+                        <th>操作</th>
+                    </tr>
+                </thead>
+                <tbody id="templatesTable">
+                    <tr>
+                        <td colspan="6" class="text-center">加载中...</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- 任务列表 -->
+<div class="card">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <h5 class="mb-0">我的任务</h5>
+        <select class="form-select" id="taskStatusFilter" style="width: 200px;" onchange="loadTasks()">
+            <option value="">所有状态</option>
+            <option value="new">待处理</option>
+            <option value="processing">处理中</option>
+            <option value="completed">已完成</option>
+            <option value="failed">失败</option>
+        </select>
+    </div>
+    <div class="card-body">
+        <div class="table-responsive">
+            <table class="table table-hover">
+                <thead>
+                    <tr>
+                        <th>任务名称</th>
+                        <th>模板</th>
+                        <th>状态</th>
+                        <th>输出路径</th>
+                        <th>创建时间</th>
+                        <th>操作</th>
+                    </tr>
+                </thead>
+                <tbody id="tasksTable">
+                    <tr>
+                        <td colspan="6" class="text-center">加载中...</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        <div class="d-flex justify-content-between align-items-center mt-3">
+            <div class="text-muted">共 <span id="totalTasks">0</span> 条记录</div>
+            <nav>
+                <ul class="pagination mb-0" id="tasksPagination"></ul>
+            </nav>
+        </div>
+    </div>
+</div>
+
+<!-- 创建模板Modal -->
+<div class="modal fade" id="createTemplateModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">添加CapCut模板</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form id="createTemplateForm" onsubmit="createTemplate(event)">
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label class="form-label">模板名称</label>
+                        <input type="text" class="form-control" id="templateName" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">描述</label>
+                        <textarea class="form-control" id="templateDescription" rows="2"></textarea>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">CapCut草稿目录路径</label>
+                        <input type="text" class="form-control" id="templatePath" required
+                               placeholder="例如: C:/Users/xxx/AppData/Local/CapCut/...">
+                        <small class="text-muted">输入CapCut草稿所在的目录路径</small>
+                    </div>
+                    <div class="mb-3">
+                        <button type="button" class="btn btn-outline-secondary" onclick="validateTemplate()">
+                            <i class="bi bi-check-circle"></i> 验证模板
+                        </button>
+                    </div>
+                    <div id="validateResult" style="display: none;">
+                        <div class="alert alert-info">
+                            <strong>检测到的占位符:</strong>
+                            <div id="placeholdersList" class="mt-2"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                    <button type="submit" class="btn btn-primary">添加模板</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- 创建任务Modal -->
+<div class="modal fade" id="createTaskModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">创建CapCut任务</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form id="createTaskForm" onsubmit="createTask(event)">
+                <div class="modal-body">
+                    <div class="row">
+                        <div class="col-md-6">
+                            <div class="mb-3">
+                                <label class="form-label">任务名称</label>
+                                <input type="text" class="form-control" id="taskName" required>
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label">选择模板</label>
+                                <select class="form-select" id="taskTemplateUuid" required onchange="loadTemplatePlaceholders()">
+                                    <option value="">请选择模板</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="mb-3">
+                                <label class="form-label">关联数字人视频</label>
+                                <select class="form-select" id="taskDigitalHumanUuid">
+                                    <option value="">不关联</option>
+                                </select>
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label">关联素材分组</label>
+                                <select class="form-select" id="taskMaterialGroupUuid">
+                                    <option value="">不关联</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 占位符填充区 -->
+                    <div id="placeholdersSection" style="display: none;">
+                        <hr>
+                        <h6>占位符填充</h6>
+                        <div id="placeholdersInputs" class="row"></div>
+                    </div>
+
+                    <!-- BGM设置 -->
+                    <hr>
+                    <h6>BGM设置</h6>
+                    <div class="row">
+                        <div class="col-md-4">
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="bgmEnabled" onchange="toggleBgmSettings()">
+                                <label class="form-check-label">启用BGM</label>
+                            </div>
+                        </div>
+                        <div class="col-md-8" id="bgmSettings" style="display: none;">
+                            <div class="mb-3">
+                                <label class="form-label">BGM来源</label>
+                                <select class="form-select" id="bgmSource" onchange="toggleBgmPath()">
+                                    <option value="custom">自定义路径</option>
+                                    <option value="material_group">素材分组</option>
+                                </select>
+                            </div>
+                            <div class="mb-3" id="bgmCustomPathDiv">
+                                <label class="form-label">BGM文件路径</label>
+                                <input type="text" class="form-control" id="bgmCustomPath" placeholder="例如: D:/music/bgm.mp3">
+                            </div>
+                            <div class="mb-3" id="bgmMaterialGroupDiv" style="display: none;">
+                                <label class="form-label">BGM素材分组</label>
+                                <select class="form-select" id="bgmMaterialGroupUuid"></select>
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label">音量: <span id="bgmVolumeValue">0.5</span></label>
+                                <input type="range" class="form-range" id="bgmVolume" min="0" max="1" step="0.1" value="0.5"
+                                       oninput="document.getElementById('bgmVolumeValue').textContent = this.value">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                    <button type="submit" class="btn btn-primary">创建任务</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- 任务详情Modal -->
+<div class="modal fade" id="taskDetailModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">任务详情</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body" id="taskDetailContent">
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">关闭</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+let templates = [];
+let currentTaskPage = 1;
+const taskPageSize = 10;
+
+// 页面加载
+document.addEventListener('DOMContentLoaded', function() {
+    refreshData();
+    loadDigitalHumanVideos();
+    loadMaterialGroups();
+});
+
+function refreshData() {
+    loadTemplates();
+    loadTasks();
+}
+
+// 加载模板列表
+async function loadTemplates() {
+    try {
+        const response = await fetch('/api/capcut/templates');
+        const result = await response.json();
+
+        if (result.code === 200) {
+            templates = result.data.items || [];
+            renderTemplates(templates);
+            updateTemplateSelect();
+        }
+    } catch (error) {
+        console.error('加载模板失败:', error);
+        showToast('加载模板失败', 'error');
+    }
+}
+
+function renderTemplates(items) {
+    const tbody = document.getElementById('templatesTable');
+
+    if (!items.length) {
+        tbody.innerHTML = '<tr><td colspan="6" class="text-center text-muted">暂无模板</td></tr>';
+        return;
+    }
+
+    tbody.innerHTML = items.map(t => `
+        <tr>
+            <td><strong>${t.name}</strong></td>
+            <td>
+                ${t.placeholders ? formatPlaceholders(t.placeholders) : '-'}
+            </td>
+            <td><small class="text-muted">${t.template_path}</small></td>
+            <td><span class="badge bg-${t.status === 'active' ? 'success' : 'secondary'}">${t.status}</span></td>
+            <td>${formatDate(t.created_time)}</td>
+            <td>
+                <button class="btn btn-sm btn-outline-primary" onclick="refreshTemplate('${t.template_uuid}')">
+                    <i class="bi bi-arrow-repeat"></i>
+                </button>
+                <button class="btn btn-sm btn-outline-danger" onclick="deleteTemplate('${t.template_uuid}')">
+                    <i class="bi bi-trash"></i>
+                </button>
+            </td>
+        </tr>
+    `).join('');
+}
+
+function formatPlaceholders(placeholders) {
+    const all = [...(placeholders.text || []), ...(placeholders.video || [])];
+    if (!all.length) return '-';
+    return all.slice(0, 3).map(p => `<span class="badge bg-info me-1">${p}</span>`).join('') +
+           (all.length > 3 ? `<span class="badge bg-secondary">+${all.length - 3}</span>` : '');
+}
+
+// 加载任务列表
+async function loadTasks() {
+    const status = document.getElementById('taskStatusFilter').value;
+    try {
+        const response = await fetch(`/api/capcut/tasks?page=${currentTaskPage}&page_size=${taskPageSize}${status ? '&status=' + status : ''}`);
+        const result = await response.json();
+
+        if (result.code === 200) {
+            renderTasks(result.data.items || []);
+            document.getElementById('totalTasks').textContent = result.data.total || 0;
+        }
+    } catch (error) {
+        console.error('加载任务失败:', error);
+    }
+}
+
+function renderTasks(items) {
+    const tbody = document.getElementById('tasksTable');
+
+    if (!items.length) {
+        tbody.innerHTML = '<tr><td colspan="6" class="text-center text-muted">暂无任务</td></tr>';
+        return;
+    }
+
+    tbody.innerHTML = items.map(t => `
+        <tr>
+            <td><strong>${t.name}</strong></td>
+            <td>${getTemplateName(t.template_uuid)}</td>
+            <td><span class="badge bg-${getStatusColor(t.status)}">${getStatusText(t.status)}</span></td>
+            <td>
+                ${t.output_draft_path ?
+                    `<button class="btn btn-sm btn-outline-success" onclick="copyPath('${t.output_draft_path}')">
+                        <i class="bi bi-clipboard"></i> 复制路径
+                    </button>` :
+                    (t.error_reason ? `<small class="text-danger">${t.error_reason}</small>` : '-')}
+            </td>
+            <td>${formatDate(t.created_time)}</td>
+            <td>
+                ${t.status === 'new' || t.status === 'failed' ?
+                    `<button class="btn btn-sm btn-success" onclick="generateTask('${t.task_uuid}')">
+                        <i class="bi bi-play-fill"></i> 生成
+                    </button>` : ''}
+                ${t.status === 'failed' ?
+                    `<button class="btn btn-sm btn-warning" onclick="retryTask('${t.task_uuid}')">
+                        <i class="bi bi-arrow-repeat"></i>
+                    </button>` : ''}
+                <button class="btn btn-sm btn-outline-info" onclick="showTaskDetail('${t.task_uuid}')">
+                    <i class="bi bi-eye"></i>
+                </button>
+                <button class="btn btn-sm btn-outline-danger" onclick="deleteTask('${t.task_uuid}')">
+                    <i class="bi bi-trash"></i>
+                </button>
+            </td>
+        </tr>
+    `).join('');
+}
+
+function getStatusColor(status) {
+    const colors = { new: 'secondary', processing: 'primary', completed: 'success', failed: 'danger' };
+    return colors[status] || 'secondary';
+}
+
+function getStatusText(status) {
+    const texts = { new: '待处理', processing: '处理中', completed: '已完成', failed: '失败' };
+    return texts[status] || status;
+}
+
+function getTemplateName(uuid) {
+    const t = templates.find(t => t.template_uuid === uuid);
+    return t ? t.name : uuid.slice(0, 8);
+}
+
+// 验证模板
+async function validateTemplate() {
+    const path = document.getElementById('templatePath').value;
+    if (!path) {
+        showToast('请输入模板路径', 'warning');
+        return;
+    }
+
+    try {
+        const response = await fetch('/api/capcut/templates/validate', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ template_path: path })
+        });
+        const result = await response.json();
+
+        const resultDiv = document.getElementById('validateResult');
+        const listDiv = document.getElementById('placeholdersList');
+
+        if (result.data.valid) {
+            resultDiv.style.display = 'block';
+            const placeholders = result.data.placeholders;
+            listDiv.innerHTML = `
+                <div><strong>文本占位符:</strong> ${(placeholders.text || []).join(', ') || '无'}</div>
+                <div><strong>视频占位符:</strong> ${(placeholders.video || []).join(', ') || '无'}</div>
+            `;
+            showToast('模板验证成功', 'success');
+        } else {
+            resultDiv.style.display = 'none';
+            showToast(result.data.message, 'error');
+        }
+    } catch (error) {
+        showToast('验证失败: ' + error.message, 'error');
+    }
+}
+
+// 创建模板
+async function createTemplate(event) {
+    event.preventDefault();
+
+    const data = {
+        name: document.getElementById('templateName').value,
+        description: document.getElementById('templateDescription').value,
+        template_path: document.getElementById('templatePath').value
+    };
+
+    try {
+        const response = await fetch('/api/capcut/templates', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(data)
+        });
+        const result = await response.json();
+
+        if (result.code === 200) {
+            showToast('模板添加成功', 'success');
+            bootstrap.Modal.getInstance(document.getElementById('createTemplateModal')).hide();
+            document.getElementById('createTemplateForm').reset();
+            document.getElementById('validateResult').style.display = 'none';
+            loadTemplates();
+        } else {
+            throw new Error(result.detail || '创建失败');
+        }
+    } catch (error) {
+        showToast(error.message, 'error');
+    }
+}
+
+// 刷新模板占位符
+async function refreshTemplate(uuid) {
+    try {
+        const response = await fetch(`/api/capcut/templates/${uuid}/refresh`, { method: 'POST' });
+        const result = await response.json();
+
+        if (result.code === 200) {
+            showToast('刷新成功', 'success');
+            loadTemplates();
+        }
+    } catch (error) {
+        showToast('刷新失败', 'error');
+    }
+}
+
+// 删除模板
+async function deleteTemplate(uuid) {
+    if (!confirm('确定要删除此模板吗？')) return;
+
+    try {
+        const response = await fetch(`/api/capcut/templates/${uuid}`, { method: 'DELETE' });
+        const result = await response.json();
+
+        if (result.code === 200) {
+            showToast('删除成功', 'success');
+            loadTemplates();
+        } else {
+            throw new Error(result.detail || '删除失败');
+        }
+    } catch (error) {
+        showToast(error.message, 'error');
+    }
+}
+
+// 更新模板选择下拉框
+function updateTemplateSelect() {
+    const select = document.getElementById('taskTemplateUuid');
+    select.innerHTML = '<option value="">请选择模板</option>' +
+        templates.map(t => `<option value="${t.template_uuid}">${t.name}</option>`).join('');
+}
+
+// 加载模板占位符
+function loadTemplatePlaceholders() {
+    const uuid = document.getElementById('taskTemplateUuid').value;
+    const section = document.getElementById('placeholdersSection');
+    const inputs = document.getElementById('placeholdersInputs');
+
+    if (!uuid) {
+        section.style.display = 'none';
+        return;
+    }
+
+    const template = templates.find(t => t.template_uuid === uuid);
+    if (!template || !template.placeholders) {
+        section.style.display = 'none';
+        return;
+    }
+
+    const all = [...(template.placeholders.text || []), ...(template.placeholders.video || [])];
+    if (!all.length) {
+        section.style.display = 'none';
+        return;
+    }
+
+    section.style.display = 'block';
+    inputs.innerHTML = all.map(p => `
+        <div class="col-md-6 mb-2">
+            <label class="form-label">${p}</label>
+            <input type="text" class="form-control placeholder-input" data-key="${p}" placeholder="${p}">
+        </div>
+    `).join('');
+}
+
+// 加载数字人视频
+async function loadDigitalHumanVideos() {
+    try {
+        const response = await fetch('/api/capcut/digital-human-videos');
+        const result = await response.json();
+
+        if (result.code === 200) {
+            const select = document.getElementById('taskDigitalHumanUuid');
+            select.innerHTML = '<option value="">不关联</option>' +
+                result.data.map(v => `<option value="${v.task_uuid}">${v.name}</option>`).join('');
+        }
+    } catch (error) {
+        console.error('加载数字人视频失败:', error);
+    }
+}
+
+// 加载素材分组
+async function loadMaterialGroups() {
+    try {
+        const response = await fetch('/api/capcut/material-groups');
+        const result = await response.json();
+
+        if (result.code === 200) {
+            const select1 = document.getElementById('taskMaterialGroupUuid');
+            const select2 = document.getElementById('bgmMaterialGroupUuid');
+            const options = result.data.map(g => `<option value="${g.group_uuid}">${g.name}</option>`).join('');
+            select1.innerHTML = '<option value="">不关联</option>' + options;
+            select2.innerHTML = '<option value="">请选择</option>' + options;
+        }
+    } catch (error) {
+        console.error('加载素材分组失败:', error);
+    }
+}
+
+// BGM设置切换
+function toggleBgmSettings() {
+    const enabled = document.getElementById('bgmEnabled').checked;
+    document.getElementById('bgmSettings').style.display = enabled ? 'block' : 'none';
+}
+
+function toggleBgmPath() {
+    const source = document.getElementById('bgmSource').value;
+    document.getElementById('bgmCustomPathDiv').style.display = source === 'custom' ? 'block' : 'none';
+    document.getElementById('bgmMaterialGroupDiv').style.display = source === 'material_group' ? 'block' : 'none';
+}
+
+// 创建任务
+async function createTask(event) {
+    event.preventDefault();
+
+    const fillData = {};
+    document.querySelectorAll('.placeholder-input').forEach(input => {
+        if (input.value) {
+            fillData[input.dataset.key] = input.value;
+        }
+    });
+
+    const data = {
+        name: document.getElementById('taskName').value,
+        template_uuid: document.getElementById('taskTemplateUuid').value,
+        fill_data: Object.keys(fillData).length ? fillData : null,
+        digital_human_task_uuid: document.getElementById('taskDigitalHumanUuid').value || null,
+        material_group_uuid: document.getElementById('taskMaterialGroupUuid').value || null,
+        bgm_enabled: document.getElementById('bgmEnabled').checked ? 'true' : 'false',
+        bgm_source: document.getElementById('bgmSource').value,
+        bgm_custom_path: document.getElementById('bgmCustomPath').value || null,
+        bgm_material_group_uuid: document.getElementById('bgmMaterialGroupUuid').value || null,
+        bgm_volume: parseFloat(document.getElementById('bgmVolume').value)
+    };
+
+    try {
+        const response = await fetch('/api/capcut/tasks', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(data)
+        });
+        const result = await response.json();
+
+        if (result.code === 200) {
+            showToast('任务创建成功', 'success');
+            bootstrap.Modal.getInstance(document.getElementById('createTaskModal')).hide();
+            document.getElementById('createTaskForm').reset();
+            loadTasks();
+        } else {
+            throw new Error(result.detail || '创建失败');
+        }
+    } catch (error) {
+        showToast(error.message, 'error');
+    }
+}
+
+// 生成任务
+async function generateTask(uuid) {
+    try {
+        const response = await fetch(`/api/capcut/tasks/${uuid}/generate`, { method: 'POST' });
+        const result = await response.json();
+
+        if (result.code === 200) {
+            showToast('任务已开始生成', 'success');
+            setTimeout(loadTasks, 2000);
+        }
+    } catch (error) {
+        showToast('生成失败', 'error');
+    }
+}
+
+// 重试任务
+async function retryTask(uuid) {
+    try {
+        const response = await fetch(`/api/capcut/tasks/${uuid}/retry`, { method: 'POST' });
+        const result = await response.json();
+
+        if (result.code === 200) {
+            showToast('任务已重新提交', 'success');
+            loadTasks();
+        }
+    } catch (error) {
+        showToast('重试失败', 'error');
+    }
+}
+
+// 删除任务
+async function deleteTask(uuid) {
+    if (!confirm('确定要删除此任务吗？')) return;
+
+    try {
+        const response = await fetch(`/api/capcut/tasks/${uuid}`, { method: 'DELETE' });
+        const result = await response.json();
+
+        if (result.code === 200) {
+            showToast('删除成功', 'success');
+            loadTasks();
+        }
+    } catch (error) {
+        showToast('删除失败', 'error');
+    }
+}
+
+// 显示任务详情
+async function showTaskDetail(uuid) {
+    try {
+        const response = await fetch(`/api/capcut/tasks/${uuid}`);
+        const result = await response.json();
+
+        if (result.code === 200) {
+            const t = result.data;
+            document.getElementById('taskDetailContent').innerHTML = `
+                <table class="table table-bordered">
+                    <tr><th>任务名称</th><td>${t.name}</td></tr>
+                    <tr><th>模板</th><td>${getTemplateName(t.template_uuid)}</td></tr>
+                    <tr><th>状态</th><td><span class="badge bg-${getStatusColor(t.status)}">${getStatusText(t.status)}</span></td></tr>
+                    <tr><th>输出路径</th><td>${t.output_draft_path || '-'}</td></tr>
+                    <tr><th>错误信息</th><td>${t.error_reason || '-'}</td></tr>
+                    <tr><th>填充数据</th><td><pre>${JSON.stringify(t.fill_data, null, 2)}</pre></td></tr>
+                    <tr><th>BGM设置</th><td>${t.bgm_enabled === 'true' ? '已启用' : '未启用'}</td></tr>
+                    <tr><th>创建时间</th><td>${formatDate(t.created_time)}</td></tr>
+                </table>
+            `;
+            new bootstrap.Modal(document.getElementById('taskDetailModal')).show();
+        }
+    } catch (error) {
+        showToast('获取详情失败', 'error');
+    }
+}
+
+// 复制路径
+function copyPath(path) {
+    navigator.clipboard.writeText(path).then(() => {
+        showToast('路径已复制到剪贴板', 'success');
+    });
+}
+
+// 辅助函数
+function formatDate(dateStr) {
+    if (!dateStr) return '-';
+    return new Date(dateStr).toLocaleString('zh-CN');
+}
+
+function showToast(message, type = 'info') {
+    // 使用简单的alert，可替换为更美观的toast组件
+    const colors = { success: 'green', error: 'red', warning: 'orange', info: 'blue' };
+    console.log(`[${type}] ${message}`);
+    alert(message);
+}
+</script>
+{% endblock %}

@@ -241,12 +241,62 @@ async def admin_kaipai_settings_page(request: Request, current_user: User = Depe
         "app_name": app_name
     })
 
+@router.get("/admin/wanggan_health")
+async def admin_wanggan_health_page(request: Request, current_user: User = Depends(require_admin_page), db: Session = Depends(get_db_with_pool)):
+    """网感效果健康监控页面（管理员）"""
+    app_name = get_app_name(db)
+    return templates.TemplateResponse("admin_wanggan_health.html", {
+        "request": request,
+        "user": current_user,
+        "app_name": app_name
+    })
+
+@router.get("/admin/audio_trim")
+async def admin_audio_trim_page(request: Request, current_user: User = Depends(require_admin_page), db: Session = Depends(get_db_with_pool)):
+    """音频尾部静音裁剪设置页面（管理员）"""
+    app_name = get_app_name(db)
+    return templates.TemplateResponse("admin_audio_trim.html", {
+        "request": request,
+        "user": current_user,
+        "app_name": app_name
+    })
+
 @router.get("/admin/video_synthesizer")
 async def admin_video_synthesizer_page(request: Request, current_user: User = Depends(require_admin_page)):
     """视频合成器管理页面（管理员）"""
     return templates.TemplateResponse("admin_video_synthesizer.html", {
         "request": request,
         "user": current_user
+    })
+
+@router.get("/admin/video_settings")
+async def admin_video_settings_page(request: Request, current_user: User = Depends(require_admin_page), db: Session = Depends(get_db_with_pool)):
+    """视频输出设置页面（管理员）"""
+    app_name = get_app_name(db)
+    return templates.TemplateResponse("admin_video_settings.html", {
+        "request": request,
+        "user": current_user,
+        "app_name": app_name
+    })
+
+@router.get("/admin/gpu_monitor")
+async def admin_gpu_monitor_page(request: Request, current_user: User = Depends(require_admin_page), db: Session = Depends(get_db_with_pool)):
+    """GPU监控页面（管理员）"""
+    app_name = get_app_name(db)
+    return templates.TemplateResponse("admin_gpu_monitor.html", {
+        "request": request,
+        "user": current_user,
+        "app_name": app_name
+    })
+
+@router.get("/admin/gpu_model_manager")
+async def admin_gpu_model_manager_page(request: Request, current_user: User = Depends(require_admin_page), db: Session = Depends(get_db_with_pool)):
+    """GPU模型管理与预测性加载页面（管理员）"""
+    app_name = get_app_name(db)
+    return templates.TemplateResponse("admin_gpu_model_manager.html", {
+        "request": request,
+        "user": current_user,
+        "app_name": app_name
     })
 
 # 用户页面路由
@@ -357,6 +407,109 @@ async def user_grouped_mix_videos_page(request: Request, current_user: User = De
     """分组混剪管理页面"""
     app_name = get_app_name(db)
     return templates.TemplateResponse("user_grouped_mix_videos.html", {
+        "request": request,
+        "user": current_user,
+        "app_name": app_name
+    })
+
+@router.get("/user/python_batch")
+async def user_python_batch_page(request: Request, current_user: User = Depends(require_login_page), db: Session = Depends(get_db_with_pool)):
+    """Python批量处理页面（用户）"""
+    app_name = get_app_name(db)
+    return templates.TemplateResponse("user_python_batch.html", {
+        "request": request,
+        "user": current_user,
+        "app_name": app_name
+    })
+
+@router.get("/admin/python_batch")
+async def admin_python_batch_page(request: Request, current_user: User = Depends(require_admin_page), db: Session = Depends(get_db_with_pool)):
+    """Python批量处理页面（管理员）"""
+    app_name = get_app_name(db)
+    return templates.TemplateResponse("admin_python_batch.html", {
+        "request": request,
+        "user": current_user,
+        "app_name": app_name
+    })
+
+@router.get("/admin/material_sync")
+async def admin_material_sync_page(request: Request, current_user: User = Depends(require_admin_page), db: Session = Depends(get_db_with_pool)):
+    """素材同步管理页面（管理员）"""
+    app_name = get_app_name(db)
+    return templates.TemplateResponse("admin_material_sync.html", {
+        "request": request,
+        "user": current_user,
+        "app_name": app_name
+    })
+
+@router.get("/admin/cleanup")
+async def admin_cleanup_page(request: Request, current_user: User = Depends(require_admin_page), db: Session = Depends(get_db_with_pool)):
+    """数据清理页面（管理员）"""
+    app_name = get_app_name(db)
+    return templates.TemplateResponse("admin_cleanup.html", {
+        "request": request,
+        "user": current_user,
+        "app_name": app_name
+    })
+
+@router.get("/user/cleanup")
+async def user_cleanup_page(request: Request, current_user: User = Depends(require_login_page), db: Session = Depends(get_db_with_pool)):
+    """数据清理页面（用户）"""
+    app_name = get_app_name(db)
+    return templates.TemplateResponse("user_cleanup.html", {
+        "request": request,
+        "user": current_user,
+        "app_name": app_name
+    })
+
+@router.get("/admin/bgm_settings")
+async def admin_bgm_settings_page(request: Request, current_user: User = Depends(require_admin_page), db: Session = Depends(get_db_with_pool)):
+    """BGM背景音乐设置页面（管理员）"""
+    app_name = get_app_name(db)
+    return templates.TemplateResponse("admin_bgm_settings.html", {
+        "request": request,
+        "user": current_user,
+        "app_name": app_name
+    })
+
+@router.get("/vocal_separation")
+async def vocal_separation_page(request: Request, current_user: User = Depends(require_login_page), db: Session = Depends(get_db_with_pool)):
+    """人声分离工具页面（所有登录用户）"""
+    app_name = get_app_name(db)
+    return templates.TemplateResponse("vocal_separation.html", {
+        "request": request,
+        "user": current_user,
+        "app_name": app_name
+    })
+
+
+@router.get("/admin/cover_settings")
+async def admin_cover_settings_page(request: Request, current_user: User = Depends(require_admin_page), db: Session = Depends(get_db_with_pool)):
+    """视频封面设置页面（管理员）"""
+    app_name = get_app_name(db)
+    return templates.TemplateResponse("admin_cover_settings.html", {
+        "request": request,
+        "user": current_user,
+        "app_name": app_name
+    })
+
+
+@router.get("/user/capcut_templates")
+async def user_capcut_templates_page(request: Request, current_user: User = Depends(require_login_page), db: Session = Depends(get_db_with_pool)):
+    """CapCut模板管理页面（用户）"""
+    app_name = get_app_name(db)
+    return templates.TemplateResponse("user_capcut_templates.html", {
+        "request": request,
+        "user": current_user,
+        "app_name": app_name
+    })
+
+
+@router.get("/admin/capcut_templates")
+async def admin_capcut_templates_page(request: Request, current_user: User = Depends(require_admin_page), db: Session = Depends(get_db_with_pool)):
+    """CapCut模板管理页面（管理员）"""
+    app_name = get_app_name(db)
+    return templates.TemplateResponse("user_capcut_templates.html", {
         "request": request,
         "user": current_user,
         "app_name": app_name

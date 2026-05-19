@@ -15,6 +15,7 @@ from .wanggan_api import router as wanggan_router
 from .batch_api import router as batch_router
 from .download_api import router as download_router
 from .web_routes import router as web_router
+from .audio_trim_api import router as audio_trim_router
 
 __all__ = [
     'auth_router',
@@ -28,5 +29,6 @@ __all__ = [
     'wanggan_router',
     'batch_router',
     'download_router',
-    'web_router'
+    'web_router',
+    'audio_trim_router'
 ]

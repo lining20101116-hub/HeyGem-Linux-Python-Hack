@@ -1,0 +1,361 @@
+{% extends "base.html" %}
+
+{% block title %}BGM背景音乐设置 - HeyGem 管理系统{% endblock %}
+
+{% block page_title %}BGM背景音乐设置{% endblock %}
+
+{% block page_actions %}
+<button type="button" class="btn btn-outline-primary" onclick="scanLibrary()">
+    <i class="bi bi-arrow-clockwise"></i> 扫描BGM库
+</button>
+{% endblock %}
+
+{% block content %}
+<div id="alert-container"></div>
+
+<div class="row">
+    <!-- 配置区域 -->
+    <div class="col-md-5">
+        <div class="card mb-4">
+            <div class="card-header">
+                <h5 class="card-title mb-0"><i class="bi bi-gear"></i> BGM配置</h5>
+            </div>
+            <div class="card-body">
+                <form id="bgmConfigForm">
+                    <div class="mb-3">
+                        <label for="libraryPath" class="form-label">BGM库路径</label>
+                        <input type="text" class="form-control" id="libraryPath" placeholder="例如: D:\BGM库 或 E:/music/bgm">
+                        <div class="form-text">支持Windows路径格式，系统会自动转换。支持子目录分类（如：轻快/、抒情/、激昂/）</div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label for="defaultVolume" class="form-label">默认音量</label>
+                        <div class="input-group">
+                            <input type="range" class="form-range" id="defaultVolume" min="0.05" max="0.5" step="0.05" value="0.20" oninput="updateVolumeDisplay()">
+                            <span class="input-group-text" id="volumeDisplay" style="min-width: 60px;">20%</span>
+                        </div>
+                        <div class="form-text">建议15%-25%，人声为主时不宜过高</div>
+                    </div>
+
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label for="fadeInDuration" class="form-label">淡入时长 (秒)</label>
+                            <select class="form-select" id="fadeInDuration">
+                                <option value="0">无淡入</option>
+                                <option value="0.5">0.5秒</option>
+                                <option value="1.0">1.0秒</option>
+                                <option value="1.5" selected>1.5秒</option>
+                                <option value="2.0">2.0秒</option>
+                                <option value="3.0">3.0秒</option>
+                            </select>
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <label for="fadeOutDuration" class="form-label">淡出时长 (秒)</label>
+                            <select class="form-select" id="fadeOutDuration">
+                                <option value="0">无淡出</option>
+                                <option value="1.0">1.0秒</option>
+                                <option value="1.5">1.5秒</option>
+                                <option value="2.0">2.0秒</option>
+                                <option value="2.5" selected>2.5秒</option>
+                                <option value="3.5">3.5秒</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <div class="form-check form-switch">
+                            <input class="form-check-input" type="checkbox" id="smartDuckEnabled" checked>
+                            <label class="form-check-label" for="smartDuckEnabled">启用智能闪避</label>
+                        </div>
+                        <div class="form-text">检测到人声时自动降低BGM音量，提升语音清晰度</div>
+                    </div>
+
+                    <button type="button" class="btn btn-primary" onclick="saveConfig()">
+                        <i class="bi bi-save"></i> 保存配置
+                    </button>
+                </form>
+            </div>
+        </div>
+
+        <!-- 库状态信息 -->
+        <div class="card">
+            <div class="card-header">
+                <h5 class="card-title mb-0"><i class="bi bi-info-circle"></i> 库状态</h5>
+            </div>
+            <div class="card-body">
+                <div id="libraryStatus">
+                    <div class="text-center text-muted py-3">
+                        <div class="spinner-border spinner-border-sm" role="status"></div>
+                        <span class="ms-2">加载中...</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- BGM文件列表 -->
+    <div class="col-md-7">
+        <div class="card">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <h5 class="card-title mb-0"><i class="bi bi-music-note-list"></i> BGM文件列表</h5>
+                <div class="d-flex gap-2">
+                    <select class="form-select form-select-sm" id="categoryFilter" style="width: auto;" onchange="filterByCategory()">
+                        <option value="">所有分类</option>
+                    </select>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" onclick="loadBgmLibrary()">
+                        <i class="bi bi-arrow-clockwise"></i>
+                    </button>
+                </div>
+            </div>
+            <div class="card-body">
+                <div class="table-responsive" style="max-height: 500px; overflow-y: auto;">
+                    <table class="table table-sm table-hover">
+                        <thead class="sticky-top bg-white">
+                            <tr>
+                                <th>名称</th>
+                                <th>分类</th>
+                                <th>大小</th>
+                                <th>操作</th>
+                            </tr>
+                        </thead>
+                        <tbody id="bgmTableBody">
+                            <tr>
+                                <td colspan="4" class="text-center text-muted">加载中...</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+                <div class="mt-2 text-muted small">
+                    共 <span id="totalFiles">0</span> 个文件，<span id="totalCategories">0</span> 个分类
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 试听模态框 -->
+<div class="modal fade" id="previewModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title"><i class="bi bi-play-circle"></i> 试听BGM</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" onclick="stopPreview()"></button>
+            </div>
+            <div class="modal-body">
+                <p class="mb-2"><strong>文件名：</strong><span id="previewName"></span></p>
+                <p class="mb-2"><strong>分类：</strong><span id="previewCategory"></span></p>
+                <p class="mb-3"><strong>路径：</strong><code id="previewPath" style="font-size: 0.85em;"></code></p>
+                <audio id="audioPlayer" controls class="w-100" style="display: none;">
+                    您的浏览器不支持音频播放
+                </audio>
+                <div id="audioNotice" class="alert alert-info mb-0">
+                    <i class="bi bi-info-circle"></i> 由于安全限制，无法直接播放服务器文件。
+                    请使用路径在本地播放器中试听。
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal" onclick="stopPreview()">关闭</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+let allBgmFiles = [];
+
+document.addEventListener('DOMContentLoaded', function() {
+    loadConfig();
+    loadBgmLibrary();
+});
+
+function updateVolumeDisplay() {
+    const volume = document.getElementById('defaultVolume').value;
+    document.getElementById('volumeDisplay').textContent = Math.round(volume * 100) + '%';
+}
+
+async function loadConfig() {
+    try {
+        const response = await axios.get('/api/bgm/config');
+        if (response.data.code === 200) {
+            const config = response.data.data;
+            document.getElementById('libraryPath').value = config.library_path || '';
+            document.getElementById('defaultVolume').value = config.default_volume || 0.20;
+            document.getElementById('fadeInDuration').value = config.fade_in_duration || 1.5;
+            document.getElementById('fadeOutDuration').value = config.fade_out_duration || 2.5;
+            document.getElementById('smartDuckEnabled').checked = config.smart_duck_enabled !== false;
+            updateVolumeDisplay();
+        }
+    } catch (error) {
+        console.error('加载配置失败:', error);
+    }
+}
+
+async function saveConfig() {
+    try {
+        const config = {
+            library_path: document.getElementById('libraryPath').value,
+            default_volume: parseFloat(document.getElementById('defaultVolume').value),
+            fade_in_duration: parseFloat(document.getElementById('fadeInDuration').value),
+            fade_out_duration: parseFloat(document.getElementById('fadeOutDuration').value),
+            smart_duck_enabled: document.getElementById('smartDuckEnabled').checked
+        };
+
+        const response = await axios.put('/api/bgm/config', config);
+        if (response.data.code === 200) {
+            showAlert('配置已保存', 'success');
+            loadBgmLibrary(); // 重新加载库
+        } else {
+            showAlert('保存失败: ' + response.data.msg, 'danger');
+        }
+    } catch (error) {
+        console.error('保存配置失败:', error);
+        showAlert('保存失败: ' + (error.response?.data?.detail || error.message), 'danger');
+    }
+}
+
+async function loadBgmLibrary() {
+    const tbody = document.getElementById('bgmTableBody');
+    tbody.innerHTML = '<tr><td colspan="4" class="text-center text-muted">加载中...</td></tr>';
+
+    try {
+        const response = await axios.get('/api/bgm/library');
+        if (response.data.code === 200) {
+            const data = response.data.data;
+            allBgmFiles = data.files;
+
+            // 更新统计
+            document.getElementById('totalFiles').textContent = data.total;
+            document.getElementById('totalCategories').textContent = data.categories.length;
+
+            // 更新分类筛选器
+            const categoryFilter = document.getElementById('categoryFilter');
+            categoryFilter.innerHTML = '<option value="">所有分类</option>';
+            data.categories.forEach(cat => {
+                categoryFilter.innerHTML += `<option value="${cat}">${cat}</option>`;
+            });
+
+            // 更新库状态
+            updateLibraryStatus(data);
+
+            // 渲染表格
+            renderBgmTable(allBgmFiles);
+        }
+    } catch (error) {
+        console.error('加载BGM库失败:', error);
+        tbody.innerHTML = '<tr><td colspan="4" class="text-center text-danger">加载失败</td></tr>';
+        document.getElementById('libraryStatus').innerHTML = `
+            <div class="alert alert-danger mb-0">
+                <i class="bi bi-exclamation-triangle"></i> 加载失败: ${error.response?.data?.detail || error.message}
+            </div>
+        `;
+    }
+}
+
+function updateLibraryStatus(data) {
+    const totalSize = data.files.reduce((sum, f) => sum + f.size, 0);
+    const sizeMB = (totalSize / 1024 / 1024).toFixed(2);
+
+    document.getElementById('libraryStatus').innerHTML = `
+        <div class="row text-center">
+            <div class="col-4">
+                <div class="h4 mb-1 text-primary">${data.total}</div>
+                <small class="text-muted">文件数</small>
+            </div>
+            <div class="col-4">
+                <div class="h4 mb-1 text-success">${data.categories.length}</div>
+                <small class="text-muted">分类数</small>
+            </div>
+            <div class="col-4">
+                <div class="h4 mb-1 text-info">${sizeMB}</div>
+                <small class="text-muted">MB</small>
+            </div>
+        </div>
+        <hr class="my-2">
+        <small class="text-muted d-block">
+            <i class="bi bi-folder"></i> ${data.library_path}
+        </small>
+    `;
+}
+
+function renderBgmTable(files) {
+    const tbody = document.getElementById('bgmTableBody');
+
+    if (files.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="4" class="text-center text-muted">没有找到BGM文件</td></tr>';
+        return;
+    }
+
+    let html = '';
+    files.forEach(file => {
+        html += `
+            <tr>
+                <td>
+                    <i class="bi bi-music-note text-primary"></i>
+                    ${file.name}
+                </td>
+                <td><span class="badge bg-secondary">${file.category}</span></td>
+                <td>${file.size_mb} MB</td>
+                <td>
+                    <button class="btn btn-sm btn-outline-primary" onclick="previewBgm('${encodeURIComponent(JSON.stringify(file))}')" title="试听">
+                        <i class="bi bi-play"></i>
+                    </button>
+                    <button class="btn btn-sm btn-outline-secondary" onclick="copyPath('${file.path}')" title="复制路径">
+                        <i class="bi bi-clipboard"></i>
+                    </button>
+                </td>
+            </tr>
+        `;
+    });
+    tbody.innerHTML = html;
+}
+
+function filterByCategory() {
+    const category = document.getElementById('categoryFilter').value;
+    if (category) {
+        const filtered = allBgmFiles.filter(f => f.category === category);
+        renderBgmTable(filtered);
+    } else {
+        renderBgmTable(allBgmFiles);
+    }
+}
+
+function previewBgm(fileJson) {
+    const file = JSON.parse(decodeURIComponent(fileJson));
+    document.getElementById('previewName').textContent = file.filename;
+    document.getElementById('previewCategory').textContent = file.category;
+    document.getElementById('previewPath').textContent = file.path;
+
+    const modal = new bootstrap.Modal(document.getElementById('previewModal'));
+    modal.show();
+}
+
+function stopPreview() {
+    const audio = document.getElementById('audioPlayer');
+    audio.pause();
+    audio.currentTime = 0;
+}
+
+function copyPath(path) {
+    navigator.clipboard.writeText(path).then(() => {
+        showAlert('路径已复制到剪贴板', 'success');
+    }).catch(() => {
+        showAlert('复制失败', 'danger');
+    });
+}
+
+async function scanLibrary() {
+    try {
+        showAlert('正在扫描BGM库...', 'info');
+        const response = await axios.post('/api/bgm/scan');
+        if (response.data.code === 200) {
+            const data = response.data.data;
+            showAlert(`扫描完成: ${data.total_files} 个文件, ${data.categories.length} 个分类`, 'success');
+            loadBgmLibrary();
+        }
+    } catch (error) {
+        console.error('扫描失败:', error);
+        showAlert('扫描失败: ' + (error.response?.data?.detail || error.message), 'danger');
+    }
+}
+</script>
+{% endblock %}

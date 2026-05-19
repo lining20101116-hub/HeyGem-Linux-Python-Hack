@@ -1,0 +1,491 @@
+{#
+================================================================================
+GPU模型管理与预测性加载页面 (admin_gpu_model_manager.html)
+================================================================================
+
+功能说明:
+---------
+本页面提供GPU模型管理和预测性加载功能，包括：
+- GPU模型状态概览（加载状态、显存占用、优先级）
+- 模型手动加载/卸载控制
+- 预测性加载器统计信息
+- 预加载命中率分析
+- 最近的预加载任务记录
+- 生命周期日志查询
+
+API接口:
+--------
+- GET /api/gpu_models - 获取所有模型状态列表
+- POST /api/gpu_models/{model_name}/load - 手动加载模型
+- POST /api/gpu_models/{model_name}/unload - 手动卸载模型
+- GET /api/gpu_models/preload/stats - 获取预加载统计
+- GET /api/gpu_models/lifecycle/logs - 获取生命周期日志
+
+权限要求:
+--------
+仅管理员可访问 (require_admin)
+
+作者: HeyGem Team
+更新日期: 2024-12
+================================================================================
+#}
+{% extends "base.html" %}
+
+{% block title %}GPU模型管理{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+    <div class="row">
+        <div class="col-12">
+            <div class="d-flex justify-content-between align-items-center mb-4">
+                <h2><i class="bi bi-gpu-card"></i> GPU模型管理与预测性加载</h2>
+                <div class="btn-group">
+                    <button class="btn btn-warning" onclick="reloadVRAM()" id="reloadVramBtn">
+                        <i class="bi bi-lightning-charge"></i> 显存重载
+                    </button>
+                    <button class="btn btn-outline-primary" onclick="refreshAll()">
+                        <i class="bi bi-arrow-clockwise"></i> 刷新
+                    </button>
+                </div>
+            </div>
+
+            <!-- GPU模型状态概览 -->
+            <div class="card mb-4">
+                <div class="card-header">
+                    <i class="bi bi-gpu-card"></i> GPU模型状态概览
+                </div>
+                <div class="card-body">
+                    <div class="table-responsive">
+                        <table class="table table-hover">
+                            <thead>
+                                <tr>
+                                    <th>模型名称</th>
+                                    <th>类型</th>
+                                    <th>优先级</th>
+                                    <th>状态</th>
+                                    <th>显存占用</th>
+                                    <th>最后使用</th>
+                                    <th>调用次数</th>
+                                    <th>操作</th>
+                                </tr>
+                            </thead>
+                            <tbody id="modelsTableBody">
+                                <tr>
+                                    <td colspan="8" class="text-center text-muted">加载中...</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 预测性加载器统计 -->
+            <div class="card mb-4">
+                <div class="card-header">
+                    <i class="bi bi-bar-chart-line"></i> 预测性加载器统计
+                </div>
+                <div class="card-body">
+                    <div id="preloadStats">
+                        <div class="text-center text-muted py-3">
+                            <div class="spinner-border spinner-border-sm" role="status"></div>
+                            <span class="ms-2">加载统计数据...</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 最近的预加载任务 -->
+            <div class="card mb-4">
+                <div class="card-header">
+                    <i class="bi bi-clock-history"></i> 最近的预加载任务
+                </div>
+                <div class="card-body">
+                    <div class="table-responsive">
+                        <table class="table table-sm table-hover">
+                            <thead>
+                                <tr>
+                                    <th>时间</th>
+                                    <th>模型</th>
+                                    <th>触发页面</th>
+                                    <th>状态</th>
+                                    <th>耗时</th>
+                                    <th>显存变化</th>
+                                </tr>
+                            </thead>
+                            <tbody id="preloadTasksBody">
+                                <tr>
+                                    <td colspan="6" class="text-center text-muted">加载中...</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 模型生命周期日志 -->
+            <div class="card mb-4">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <span><i class="bi bi-journal-text"></i> 模型生命周期日志</span>
+                    <select class="form-select form-select-sm w-auto" id="logModelFilter" onchange="loadLifecycleLogs()">
+                        <option value="">全部模型</option>
+                        <option value="index-tts-vllm">TTS模型</option>
+                        <option value="digital-human-worker">数字人模型</option>
+                        <option value="zm-srt-server">SRT服务</option>
+                        <option value="vocal-separation">人声分离</option>
+                    </select>
+                </div>
+                <div class="card-body">
+                    <div class="table-responsive">
+                        <table class="table table-sm table-hover">
+                            <thead>
+                                <tr>
+                                    <th>时间</th>
+                                    <th>模型</th>
+                                    <th>操作</th>
+                                    <th>原因</th>
+                                    <th>显存变化</th>
+                                    <th>耗时</th>
+                                    <th>状态</th>
+                                </tr>
+                            </thead>
+                            <tbody id="lifecycleLogsBody">
+                                <tr>
+                                    <td colspan="7" class="text-center text-muted">加载中...</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <nav>
+                        <ul class="pagination pagination-sm justify-content-center" id="logsPagination">
+                        </ul>
+                    </nav>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+let currentLogsPage = 1;
+const logsPageSize = 10;
+
+document.addEventListener('DOMContentLoaded', function() {
+    loadModelsStatus();
+    loadPreloadStats();
+    loadLifecycleLogs(1);
+
+    // 每30秒自动刷新
+    setInterval(loadModelsStatus, 30000);
+    setInterval(loadPreloadStats, 30000);
+});
+
+async function loadModelsStatus() {
+    try {
+        const response = await axios.get('/api/gpu_models');
+        if (response.data.code === 200) {
+            renderModelsTable(response.data.data);
+        }
+    } catch (error) {
+        console.error('加载模型状态失败:', error);
+        showAlert('加载模型状态失败', 'danger');
+    }
+}
+
+function renderModelsTable(models) {
+    const tbody = document.getElementById('modelsTableBody');
+
+    if (!models || models.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="8" class="text-center text-muted">暂无模型数据</td></tr>';
+        return;
+    }
+
+    let html = '';
+    models.forEach(model => {
+        const statusBadge = getStatusBadge(model.status);
+        const priorityBadge = getPriorityBadge(model.priority);
+        const lastUsed = model.last_used_at ? new Date(model.last_used_at).toLocaleString() : '从未使用';
+        const memoryMB = model.expected_memory_mb || 0;
+
+        html += `
+            <tr>
+                <td><strong>${model.name}</strong></td>
+                <td><span class="badge bg-info">${model.model_type}</span></td>
+                <td>${priorityBadge}</td>
+                <td>${statusBadge}</td>
+                <td>${memoryMB} MB</td>
+                <td><small>${lastUsed}</small></td>
+                <td>${model.total_calls || 0}</td>
+                <td>
+                    ${getActionButtons(model)}
+                </td>
+            </tr>
+        `;
+    });
+
+    tbody.innerHTML = html;
+}
+
+function getStatusBadge(status) {
+    const statusMap = {
+        'loaded': '<span class="badge bg-success">已加载</span>',
+        'unloaded': '<span class="badge bg-secondary">未加载</span>',
+        'loading': '<span class="badge bg-primary">加载中...</span>',
+        'unloading': '<span class="badge bg-warning">卸载中...</span>',
+        'error': '<span class="badge bg-danger">错误</span>'
+    };
+    return statusMap[status] || `<span class="badge bg-secondary">${status}</span>`;
+}
+
+function getPriorityBadge(priority) {
+    const priorityMap = {
+        'high': '<span class="badge bg-danger">高</span>',
+        'medium': '<span class="badge bg-warning">中</span>',
+        'low': '<span class="badge bg-info">低</span>'
+    };
+    return priorityMap[priority] || `<span class="badge bg-secondary">${priority}</span>`;
+}
+
+function getActionButtons(model) {
+    if (model.status === 'loaded') {
+        return `<button class="btn btn-sm btn-warning" onclick="unloadModel('${model.name}')">
+                    <i class="bi bi-stop-circle"></i> 卸载
+                </button>`;
+    } else if (model.status === 'unloaded') {
+        return `<button class="btn btn-sm btn-primary" onclick="loadModel('${model.name}')">
+                    <i class="bi bi-play-circle"></i> 加载
+                </button>`;
+    } else {
+        return `<button class="btn btn-sm btn-secondary" disabled>
+                    <i class="bi bi-hourglass"></i> ${model.status}
+                </button>`;
+    }
+}
+
+async function loadModel(modelName) {
+    if (!confirm(`确定要手动加载模型 "${modelName}" 吗？`)) {
+        return;
+    }
+
+    try {
+        const response = await axios.post(`/api/gpu_models/${modelName}/load`);
+        if (response.data.code === 200) {
+            showAlert(`模型 "${modelName}" 正在加载中...`, 'success');
+            setTimeout(loadModelsStatus, 2000);
+        }
+    } catch (error) {
+        console.error('加载模型失败:', error);
+        showAlert('加载模型失败: ' + (error.response?.data?.detail || error.message), 'danger');
+    }
+}
+
+async function unloadModel(modelName) {
+    if (!confirm(`确定要卸载模型 "${modelName}" 吗？`)) {
+        return;
+    }
+
+    try {
+        const response = await axios.post(`/api/gpu_models/${modelName}/unload`);
+        if (response.data.code === 200) {
+            showAlert(`模型 "${modelName}" 正在卸载中...`, 'success');
+            setTimeout(loadModelsStatus, 2000);
+        }
+    } catch (error) {
+        console.error('卸载模型失败:', error);
+        showAlert('卸载模型失败: ' + (error.response?.data?.detail || error.message), 'danger');
+    }
+}
+
+async function loadPreloadStats() {
+    try {
+        const response = await axios.get('/api/gpu_models/preload/stats');
+        if (response.data.code === 200) {
+            renderPreloadStats(response.data.data);
+        }
+    } catch (error) {
+        console.error('加载预加载统计失败:', error);
+    }
+}
+
+function renderPreloadStats(stats) {
+    const container = document.getElementById('preloadStats');
+
+    const hitRate = stats.hit_rate_percent || 0;
+
+    container.innerHTML = `
+        <div class="row text-center">
+            <div class="col-md-2 mb-3">
+                <div class="h3 mb-1 text-primary">${stats.total_predictions || 0}</div>
+                <small class="text-muted">总预测数</small>
+            </div>
+            <div class="col-md-2 mb-3">
+                <div class="h3 mb-1 text-success">${stats.successful_preloads || 0}</div>
+                <small class="text-muted">成功预加载</small>
+            </div>
+            <div class="col-md-2 mb-3">
+                <div class="h3 mb-1 text-danger">${stats.failed_preloads || 0}</div>
+                <small class="text-muted">失败预加载</small>
+            </div>
+            <div class="col-md-2 mb-3">
+                <div class="h3 mb-1 text-info">${stats.cache_hits || 0}</div>
+                <small class="text-muted">命中次数</small>
+            </div>
+            <div class="col-md-2 mb-3">
+                <div class="h3 mb-1 ${hitRate > 70 ? 'text-success' : 'text-warning'}">${hitRate}%</div>
+                <small class="text-muted">命中率</small>
+            </div>
+            <div class="col-md-2 mb-3">
+                <div class="h3 mb-1">${stats.queue_length || 0}</div>
+                <small class="text-muted">队列长度</small>
+            </div>
+        </div>
+        ${stats.preloaded_models && stats.preloaded_models.length > 0 ? `
+            <div class="mt-3">
+                <small class="text-muted">已预加载的模型:</small>
+                <div class="mt-2">
+                    ${stats.preloaded_models.map(m => `<span class="badge bg-success me-2">${m}</span>`).join('')}
+                </div>
+            </div>
+        ` : ''}
+    `;
+}
+
+async function loadLifecycleLogs(page = 1) {
+    currentLogsPage = page;
+    const modelFilter = document.getElementById('logModelFilter').value;
+
+    try {
+        let url = `/api/gpu_models/lifecycle/logs?page=${page}&page_size=${logsPageSize}`;
+        if (modelFilter) {
+            url += `&model_name=${modelFilter}`;
+        }
+
+        const response = await axios.get(url);
+        if (response.data.code === 200) {
+            renderLifecycleLogs(response.data.data);
+        }
+    } catch (error) {
+        console.error('加载生命周期日志失败:', error);
+    }
+}
+
+function renderLifecycleLogs(data) {
+    const tbody = document.getElementById('lifecycleLogsBody');
+
+    if (!data.items || data.items.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="7" class="text-center text-muted">暂无日志记录</td></tr>';
+        return;
+    }
+
+    let html = '';
+    data.items.forEach(log => {
+        const time = log.created_at ? new Date(log.created_at).toLocaleString() : '-';
+        const actionBadge = log.action === 'load' ? '<span class="badge bg-primary">加载</span>' :
+                            log.action === 'unload' ? '<span class="badge bg-warning">卸载</span>' :
+                            `<span class="badge bg-secondary">${log.action}</span>`;
+        const memoryChange = log.memory_before_mb && log.memory_after_mb ?
+            `${log.memory_before_mb}MB → ${log.memory_after_mb}MB` : '-';
+        const duration = log.duration_sec ? `${log.duration_sec.toFixed(1)}s` : '-';
+        const statusIcon = log.action.includes('failed') ?
+            '<i class="bi bi-x-circle-fill text-danger"></i>' :
+            '<i class="bi bi-check-circle-fill text-success"></i>';
+
+        html += `
+            <tr>
+                <td><small>${time}</small></td>
+                <td><span class="badge bg-info">${log.model_name}</span></td>
+                <td>${actionBadge}</td>
+                <td><small>${log.reason || '-'}</small></td>
+                <td><small>${memoryChange}</small></td>
+                <td>${duration}</td>
+                <td>${statusIcon}</td>
+            </tr>
+        `;
+    });
+
+    tbody.innerHTML = html;
+
+    // 渲染分页
+    renderLogsPagination(data.page, data.total_pages);
+}
+
+function renderLogsPagination(current, total) {
+    const pagination = document.getElementById('logsPagination');
+    if (total <= 1) {
+        pagination.innerHTML = '';
+        return;
+    }
+
+    let html = '';
+    html += `<li class="page-item ${current === 1 ? 'disabled' : ''}">
+        <a class="page-link" href="#" onclick="loadLifecycleLogs(${current - 1}); return false;">上一页</a>
+    </li>`;
+
+    for (let i = 1; i <= Math.min(total, 5); i++) {
+        html += `<li class="page-item ${i === current ? 'active' : ''}">
+            <a class="page-link" href="#" onclick="loadLifecycleLogs(${i}); return false;">${i}</a>
+        </li>`;
+    }
+
+    html += `<li class="page-item ${current === total ? 'disabled' : ''}">
+        <a class="page-link" href="#" onclick="loadLifecycleLogs(${current + 1}); return false;">下一页</a>
+    </li>`;
+
+    pagination.innerHTML = html;
+}
+
+function refreshAll() {
+    loadModelsStatus();
+    loadPreloadStats();
+    loadLifecycleLogs(currentLogsPage);
+}
+
+async function reloadVRAM() {
+    if (!confirm('确定要执行显存重载吗？\n\n此操作将：\n1. 卸载所有GPU模型\n2. 清理GPU显存缓存\n3. 重新加载高优先级模型\n\n执行期间相关服务将暂时不可用。')) {
+        return;
+    }
+
+    const btn = document.getElementById('reloadVramBtn');
+    const originalText = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> 显存重载中...';
+
+    try {
+        const response = await axios.post('/api/gpu_memory/reload', null, {
+            params: { reload_high_priority: true }
+        });
+
+        if (response.data.code === 200) {
+            const data = response.data.data;
+            let message = `显存重载完成！\n\n`;
+            message += `释放显存: ${data.memory_freed_mb} MB\n`;
+            message += `耗时: ${data.duration_sec} 秒\n`;
+
+            if (data.unloaded_models.length > 0) {
+                message += `\n已卸载模型: ${data.unloaded_models.join(', ')}`;
+            }
+            if (data.reloaded_models.length > 0) {
+                message += `\n已重载模型: ${data.reloaded_models.join(', ')}`;
+            }
+            if (data.errors.length > 0) {
+                message += `\n\n警告:\n${data.errors.join('\n')}`;
+            }
+
+            showAlert(response.data.msg, data.errors.length > 0 ? 'warning' : 'success');
+            alert(message);
+
+            // 刷新页面数据
+            setTimeout(refreshAll, 1000);
+        }
+    } catch (error) {
+        console.error('显存重载失败:', error);
+        showAlert('显存重载失败: ' + (error.response?.data?.detail || error.message), 'danger');
+    } finally {
+        btn.disabled = false;
+        btn.innerHTML = originalText;
+    }
+}
+</script>
+
+<!-- 服务控制浮动面板 -->
+{% include 'components/service_control_panel.html' %}
+{% endblock %}

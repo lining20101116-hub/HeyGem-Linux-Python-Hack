@@ -101,6 +101,21 @@
                             </a>
                         </li>
                         <li class="nav-item">
+                            <a class="nav-link" href="/admin/video_settings">
+                                <i class="bi bi-camera-reels"></i> 视频输出设置
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="/admin/gpu_monitor">
+                                <i class="bi bi-gpu-card"></i> GPU监控
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="/admin/gpu_model_manager">
+                                <i class="bi bi-sliders"></i> GPU模型管理
+                            </a>
+                        </li>
+                        <li class="nav-item">
                             <a class="nav-link" href="/admin/groups">
                                 <i class="bi bi-collection"></i> 分组管理
                             </a>
@@ -126,6 +141,16 @@
                             </a>
                         </li>
                         <li class="nav-item">
+                            <a class="nav-link" href="/admin/capcut_templates">
+                                <i class="bi bi-scissors"></i> CapCut模板
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="/admin/python_batch">
+                                <i class="bi bi-code-square"></i> Python批量处理
+                            </a>
+                        </li>
+                        <li class="nav-item">
                             <a class="nav-link" href="/admin/wanggan_settings">
                                 <i class="bi bi-gear"></i> 网感设置
                             </a>
@@ -133,6 +158,41 @@
                         <li class="nav-item">
                             <a class="nav-link" href="/admin/kaipai_settings">
                                 <i class="bi bi-box-seam"></i> 开拍配置
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="/admin/wanggan_health">
+                                <i class="bi bi-heart-pulse"></i> 网感健康
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="/admin/audio_trim">
+                                <i class="bi bi-scissors"></i> 音频裁剪
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="/admin/material_sync">
+                                <i class="bi bi-arrow-repeat"></i> 素材同步
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="/admin/cleanup">
+                                <i class="bi bi-trash"></i> 数据清理
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="/admin/bgm_settings">
+                                <i class="bi bi-music-note-beamed"></i> BGM设置
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="/admin/cover_settings">
+                                <i class="bi bi-image"></i> 封面设置
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="/vocal_separation">
+                                <i class="bi bi-soundwave"></i> 人声分离
                             </a>
                         </li>
                         {% else %}
@@ -189,6 +249,26 @@
                         <li class="nav-item">
                             <a class="nav-link" href="/user/grouped_mix_videos">
                                 <i class="bi bi-film"></i> 分组混剪
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="/user/capcut_templates">
+                                <i class="bi bi-scissors"></i> CapCut模板
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="/user/python_batch">
+                                <i class="bi bi-code-square"></i> Python批量处理
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="/user/cleanup">
+                                <i class="bi bi-trash"></i> 数据清理
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="/vocal_separation">
+                                <i class="bi bi-soundwave"></i> 人声分离
                             </a>
                         </li>
                         {% endif %}
@@ -372,7 +452,10 @@
             }
         }
     </script>
-    
+
+    <!-- GPU预测性加载器 -->
+    <script src="/static/js/predictive_loader.js"></script>
+
     {% block extra_js %}{% endblock %}
 </body>
 </html>

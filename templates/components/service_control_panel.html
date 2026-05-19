@@ -1,0 +1,498 @@
+{#
+================================================================================
+服务控制浮动面板组件 (components/service_control_panel.html)
+================================================================================
+
+功能说明:
+---------
+可嵌入任何管理页面的浮动服务控制面板，提供：
+- 服务状态概览
+- 快速暂停/恢复/重启所有服务
+- 单独控制各个服务
+- 二次确认对话框
+
+使用方法:
+--------
+{% include 'components/service_control_panel.html' %}
+
+权限要求:
+--------
+仅管理员可见
+
+作者: HeyGem Team
+更新日期: 2024-12
+================================================================================
+#}
+
+<!-- 浮动控制面板按钮 -->
+<div id="serviceControlToggle" class="service-control-toggle" onclick="toggleServicePanel()">
+    <i class="bi bi-gear-fill"></i>
+    <span class="badge bg-success" id="runningCount">0</span>
+</div>
+
+<!-- 浮动控制面板 -->
+<div id="serviceControlPanel" class="service-control-panel" style="display: none;">
+    <div class="panel-header">
+        <h6 class="mb-0"><i class="bi bi-sliders"></i> 服务控制</h6>
+        <button type="button" class="btn-close btn-close-white btn-sm" onclick="toggleServicePanel()"></button>
+    </div>
+
+    <!-- 状态摘要 -->
+    <div class="panel-summary" id="serviceSummary">
+        <div class="summary-item">
+            <span class="status-dot running"></span>
+            <span>运行中: <strong id="summaryRunning">0</strong></span>
+        </div>
+        <div class="summary-item">
+            <span class="status-dot paused"></span>
+            <span>已暂停: <strong id="summaryPaused">0</strong></span>
+        </div>
+        <div class="summary-item">
+            <span class="status-dot stopped"></span>
+            <span>已停止: <strong id="summaryStopped">0</strong></span>
+        </div>
+    </div>
+
+    <!-- 快速操作按钮 -->
+    <div class="panel-actions">
+        <button class="btn btn-sm btn-warning w-100 mb-2" onclick="confirmAction('pause_all', '暂停所有服务')">
+            <i class="bi bi-pause-fill"></i> 全部暂停
+        </button>
+        <button class="btn btn-sm btn-success w-100 mb-2" onclick="confirmAction('resume_all', '恢复所有服务')">
+            <i class="bi bi-play-fill"></i> 全部恢复
+        </button>
+        <button class="btn btn-sm btn-primary w-100" onclick="confirmAction('restart_all', '重启所有服务')">
+            <i class="bi bi-arrow-repeat"></i> 全部重启
+        </button>
+    </div>
+
+    <!-- 服务列表 -->
+    <div class="panel-services">
+        <div class="service-group">
+            <div class="group-header" onclick="toggleServiceGroup('gpu_model')">
+                <i class="bi bi-gpu-card"></i> GPU模型
+                <i class="bi bi-chevron-down float-end" id="gpu_model_chevron"></i>
+            </div>
+            <div class="group-content" id="gpu_model_services"></div>
+        </div>
+
+        <div class="service-group">
+            <div class="group-header" onclick="toggleServiceGroup('task_processor')">
+                <i class="bi bi-cpu"></i> 任务处理器
+                <i class="bi bi-chevron-down float-end" id="task_processor_chevron"></i>
+            </div>
+            <div class="group-content" id="task_processor_services"></div>
+        </div>
+
+        <div class="service-group">
+            <div class="group-header" onclick="toggleServiceGroup('worker')">
+                <i class="bi bi-stack"></i> 后台Worker
+                <i class="bi bi-chevron-down float-end" id="worker_chevron"></i>
+            </div>
+            <div class="group-content" id="worker_services"></div>
+        </div>
+    </div>
+
+    <!-- 刷新按钮 -->
+    <div class="panel-footer">
+        <button class="btn btn-sm btn-outline-light w-100" onclick="refreshServiceStatus()">
+            <i class="bi bi-arrow-clockwise"></i> 刷新状态
+        </button>
+    </div>
+</div>
+
+<!-- 确认对话框 -->
+<div class="modal fade" id="serviceConfirmModal" tabindex="-1">
+    <div class="modal-dialog modal-sm modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header bg-warning text-dark">
+                <h5 class="modal-title"><i class="bi bi-exclamation-triangle"></i> 确认操作</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <p id="confirmMessage">确定要执行此操作吗？</p>
+                <p class="text-muted small mb-0">此操作可能会影响正在进行的任务</p>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">取消</button>
+                <button type="button" class="btn btn-warning btn-sm" id="confirmBtn" onclick="executeConfirmedAction()">确认</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<style>
+/* 浮动按钮 */
+.service-control-toggle {
+    position: fixed;
+    right: 20px;
+    bottom: 100px;
+    width: 50px;
+    height: 50px;
+    background: linear-gradient(135deg, #2196F3, #1976D2);
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    box-shadow: 0 4px 15px rgba(33, 150, 243, 0.4);
+    transition: all 0.3s ease;
+    z-index: 1050;
+}
+
+.service-control-toggle:hover {
+    transform: scale(1.1);
+    box-shadow: 0 6px 20px rgba(33, 150, 243, 0.5);
+}
+
+.service-control-toggle i {
+    font-size: 24px;
+    color: white;
+}
+
+.service-control-toggle .badge {
+    position: absolute;
+    top: -5px;
+    right: -5px;
+    font-size: 10px;
+    padding: 4px 6px;
+}
+
+/* 浮动面板 */
+.service-control-panel {
+    position: fixed;
+    right: 20px;
+    bottom: 160px;
+    width: 280px;
+    max-height: 500px;
+    background: #1e293b;
+    border-radius: 12px;
+    box-shadow: 0 8px 30px rgba(0, 0, 0, 0.3);
+    overflow: hidden;
+    z-index: 1049;
+    animation: slideUp 0.3s ease;
+}
+
+@keyframes slideUp {
+    from {
+        opacity: 0;
+        transform: translateY(20px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+.panel-header {
+    background: linear-gradient(135deg, #2196F3, #1976D2);
+    color: white;
+    padding: 12px 15px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.panel-summary {
+    padding: 10px 15px;
+    background: rgba(255, 255, 255, 0.05);
+    display: flex;
+    justify-content: space-around;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.summary-item {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    color: #94a3b8;
+    font-size: 12px;
+}
+
+.status-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+}
+
+.status-dot.running { background: #22c55e; }
+.status-dot.paused { background: #eab308; }
+.status-dot.stopped { background: #6b7280; }
+.status-dot.error { background: #ef4444; }
+
+.panel-actions {
+    padding: 12px 15px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.panel-services {
+    max-height: 250px;
+    overflow-y: auto;
+}
+
+.service-group {
+    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.group-header {
+    padding: 10px 15px;
+    color: #94a3b8;
+    cursor: pointer;
+    font-size: 13px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    transition: background 0.2s;
+}
+
+.group-header:hover {
+    background: rgba(255, 255, 255, 0.05);
+}
+
+.group-content {
+    display: none;
+    padding: 0 10px 10px;
+}
+
+.group-content.show {
+    display: block;
+}
+
+.service-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 8px 10px;
+    background: rgba(255, 255, 255, 0.03);
+    border-radius: 6px;
+    margin-bottom: 5px;
+}
+
+.service-item .name {
+    color: #e2e8f0;
+    font-size: 12px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.service-item .actions {
+    display: flex;
+    gap: 4px;
+}
+
+.service-item .actions .btn {
+    padding: 2px 6px;
+    font-size: 10px;
+}
+
+.panel-footer {
+    padding: 10px 15px;
+    border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+/* 响应式调整 */
+@media (max-width: 576px) {
+    .service-control-panel {
+        right: 10px;
+        left: 10px;
+        width: auto;
+    }
+}
+</style>
+
+<script>
+// 服务控制面板状态
+let servicePanelVisible = false;
+let pendingAction = null;
+let serviceControlModal = null;
+
+// 初始化
+document.addEventListener('DOMContentLoaded', function() {
+    serviceControlModal = new bootstrap.Modal(document.getElementById('serviceConfirmModal'));
+    refreshServiceStatus();
+
+    // 每30秒自动刷新状态
+    setInterval(refreshServiceStatus, 30000);
+});
+
+// 切换面板显示
+function toggleServicePanel() {
+    servicePanelVisible = !servicePanelVisible;
+    const panel = document.getElementById('serviceControlPanel');
+    panel.style.display = servicePanelVisible ? 'block' : 'none';
+
+    if (servicePanelVisible) {
+        refreshServiceStatus();
+    }
+}
+
+// 刷新服务状态
+async function refreshServiceStatus() {
+    try {
+        const response = await fetch('/api/services');
+        const result = await response.json();
+
+        if (result.code === 200) {
+            updateServiceSummary(result.data.summary);
+            updateServiceList(result.data.services);
+        }
+    } catch (error) {
+        console.error('获取服务状态失败:', error);
+    }
+}
+
+// 更新状态摘要
+function updateServiceSummary(summary) {
+    const running = summary.by_status.running || 0;
+    const paused = summary.by_status.paused || 0;
+    const stopped = summary.by_status.stopped || 0;
+
+    document.getElementById('summaryRunning').textContent = running;
+    document.getElementById('summaryPaused').textContent = paused;
+    document.getElementById('summaryStopped').textContent = stopped;
+    document.getElementById('runningCount').textContent = running;
+
+    // 更新浮动按钮徽章颜色
+    const badge = document.getElementById('runningCount');
+    if (paused > 0) {
+        badge.className = 'badge bg-warning';
+    } else if (stopped === summary.total) {
+        badge.className = 'badge bg-danger';
+    } else {
+        badge.className = 'badge bg-success';
+    }
+}
+
+// 更新服务列表
+function updateServiceList(services) {
+    const groups = {
+        gpu_model: [],
+        task_processor: [],
+        worker: []
+    };
+
+    services.forEach(service => {
+        if (groups[service.type]) {
+            groups[service.type].push(service);
+        }
+    });
+
+    Object.keys(groups).forEach(type => {
+        const container = document.getElementById(type + '_services');
+        if (!container) return;
+
+        if (groups[type].length === 0) {
+            container.innerHTML = '<div class="text-muted small px-2">无服务</div>';
+            return;
+        }
+
+        container.innerHTML = groups[type].map(service => {
+            const statusClass = service.status;
+            const statusIcon = getStatusIcon(service.status);
+
+            return `
+                <div class="service-item">
+                    <div class="name">
+                        <span class="status-dot ${statusClass}"></span>
+                        ${service.description || service.name}
+                    </div>
+                    <div class="actions">
+                        ${getServiceActions(service)}
+                    </div>
+                </div>
+            `;
+        }).join('');
+    });
+}
+
+// 获取状态图标
+function getStatusIcon(status) {
+    const icons = {
+        running: 'play-circle-fill text-success',
+        paused: 'pause-circle-fill text-warning',
+        stopped: 'stop-circle-fill text-secondary',
+        error: 'x-circle-fill text-danger'
+    };
+    return icons[status] || 'circle text-muted';
+}
+
+// 获取服务操作按钮
+function getServiceActions(service) {
+    const name = service.name;
+    let buttons = [];
+
+    if (service.status === 'running') {
+        buttons.push(`<button class="btn btn-warning btn-sm" onclick="confirmAction('pause', '暂停 ${service.description}', '${name}')" title="暂停"><i class="bi bi-pause-fill"></i></button>`);
+        buttons.push(`<button class="btn btn-primary btn-sm" onclick="confirmAction('restart', '重启 ${service.description}', '${name}')" title="重启"><i class="bi bi-arrow-repeat"></i></button>`);
+    } else if (service.status === 'paused') {
+        buttons.push(`<button class="btn btn-success btn-sm" onclick="confirmAction('resume', '恢复 ${service.description}', '${name}')" title="恢复"><i class="bi bi-play-fill"></i></button>`);
+        buttons.push(`<button class="btn btn-danger btn-sm" onclick="confirmAction('stop', '停止 ${service.description}', '${name}')" title="停止"><i class="bi bi-stop-fill"></i></button>`);
+    } else if (service.status === 'stopped') {
+        buttons.push(`<button class="btn btn-success btn-sm" onclick="confirmAction('start', '启动 ${service.description}', '${name}')" title="启动"><i class="bi bi-play-fill"></i></button>`);
+    }
+
+    return buttons.join('');
+}
+
+// 切换服务分组
+function toggleServiceGroup(type) {
+    const content = document.getElementById(type + '_services');
+    const chevron = document.getElementById(type + '_chevron');
+
+    content.classList.toggle('show');
+    chevron.classList.toggle('bi-chevron-down');
+    chevron.classList.toggle('bi-chevron-up');
+}
+
+// 确认操作
+function confirmAction(action, message, serviceName = null) {
+    pendingAction = { action, serviceName };
+    document.getElementById('confirmMessage').textContent = `确定要${message}吗？`;
+    serviceControlModal.show();
+}
+
+// 执行确认的操作
+async function executeConfirmedAction() {
+    if (!pendingAction) return;
+
+    serviceControlModal.hide();
+    const { action, serviceName } = pendingAction;
+
+    let url, method = 'POST';
+
+    if (action.endsWith('_all')) {
+        url = `/api/services/${action}`;
+    } else {
+        url = `/api/services/${serviceName}/${action}`;
+    }
+
+    try {
+        const response = await fetch(url, { method });
+        const result = await response.json();
+
+        if (result.code === 200) {
+            showToast('success', result.msg || '操作成功');
+            refreshServiceStatus();
+        } else {
+            showToast('error', result.msg || '操作失败');
+        }
+    } catch (error) {
+        showToast('error', '请求失败: ' + error.message);
+    }
+
+    pendingAction = null;
+}
+
+// 显示Toast通知
+function showToast(type, message) {
+    // 如果页面有toast函数则使用，否则使用alert
+    if (typeof toast === 'function') {
+        toast(type, message);
+    } else if (typeof showMessage === 'function') {
+        showMessage(message, type);
+    } else {
+        alert(message);
+    }
+}
+</script>
