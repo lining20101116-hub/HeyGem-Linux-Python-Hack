@@ -140,7 +140,17 @@ document.addEventListener('DOMContentLoaded', function() {
                 if (response.data.user_type === 'admin') {
                     showAlert('登录成功，正在跳转...', 'success');
                     setTimeout(() => {
-                        window.location.href = '/admin/dashboard';
+                        // 检查是否有重定向参数
+                        const urlParams = new URLSearchParams(window.location.search);
+                        const redirectUrl = urlParams.get('redirect');
+                        
+                        if (redirectUrl && redirectUrl.startsWith('/admin')) {
+                            // 如果有重定向URL且是管理员路径，跳转到该URL
+                            window.location.href = decodeURIComponent(redirectUrl);
+                        } else {
+                            // 否则跳转到管理员仪表板
+                            window.location.href = '/admin/dashboard';
+                        }
                     }, 1000);
                 } else {
                     showAlert('您不是管理员用户', 'danger');

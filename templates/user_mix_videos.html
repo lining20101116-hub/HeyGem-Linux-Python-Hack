@@ -259,6 +259,16 @@ document.addEventListener('DOMContentLoaded', function() {
     loadMixVideos();
     loadUserMaterials();
     loadCompletedTasks();
+    
+    // 添加事件委托来处理错误详情点击
+    document.addEventListener('click', function(e) {
+        if (e.target.classList.contains('error-detail-link')) {
+            const mixUuid = e.target.getAttribute('data-mix-uuid');
+            const mixName = e.target.getAttribute('data-mix-name');
+            const errorReason = e.target.getAttribute('data-error-reason');
+            showErrorDetail(mixUuid, mixName, errorReason);
+        }
+    });
 });
 
 // 加载混剪列表
@@ -319,9 +329,12 @@ function renderMixVideos() {
                 break;
         }
 
-        // 错误状态可点击
+        // 错误状态可点击 - 使用数据属性而不是直接拼接字符串
         const statusHtml = mix.status === 'failed'
-            ? `<span class="badge bg-${statusClass} clickable-status" onclick="showErrorDetail('${mix.mix_uuid}', '${mix.name}', '${mix.error_reason || ''}')">${statusText}</span>`
+            ? `<span class="badge bg-${statusClass} clickable-status error-detail-link" 
+                  data-mix-uuid="${mix.mix_uuid}" 
+                  data-mix-name="${escapeHtml(mix.name)}" 
+                  data-error-reason="${escapeHtml(mix.error_reason || '')}">${statusText}</span>`
             : `<span class="badge bg-${statusClass}">${statusText}</span>`;
 
         row.innerHTML = `
@@ -612,6 +625,18 @@ function showErrorDetail(mixUuid, mixName, errorReason) {
     document.getElementById('errorMixName').textContent = mixName;
     document.getElementById('errorContent').textContent = errorReason || '无详细错误信息';
     new bootstrap.Modal(document.getElementById('errorModal')).show();
+}
+
+// HTML转义函数
+function escapeHtml(text) {
+    const map = {
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#039;'
+    };
+    return text.replace(/[&<>"']/g, function(m) { return map[m]; });
 }
 
 // 下载模板

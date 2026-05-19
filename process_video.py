@@ -24,8 +24,8 @@ class VideoMerger:
                  material_crop_bottom: float = 0.15,
                  highlight_colors: List[str] = None,
                  highlight_prob: Optional[float] = None,
-                 font_size: int = 46,
-                 highlight_font_size_increase: int = 10,
+                 font_size: int = 102,
+                 highlight_font_size_increase: int = 0,
                  font_color: str = "white",
                  stroke_color: str = "white",
                  stroke_width: float = 1.5,
@@ -133,11 +133,9 @@ class VideoMerger:
                 self.logger.info(f"使用数字人视频原始尺寸作为目标分辨率: {self.target_resolution}")
 
                 # ✅ 自适应字体大小（基于高度比例）
-                base_ref_height = 1280
-                scale_factor = self.target_resolution[1] / base_ref_height
-                self.font_size = max(36, int(38 * scale_factor))
-                self.highlight_font_size_increase = int(10 * scale_factor)
-                self.logger.info(f"自适应字体大小: 基础 {self.font_size}px, 高亮增加 {self.highlight_font_size_increase}px")
+                self.font_size = 98
+                self.highlight_font_size_increase = 0
+                self.logger.info("已强制设置字幕字体大小为 98px，禁用高亮效果")
 
             return clip
         except Exception as e:
@@ -164,6 +162,13 @@ class VideoMerger:
             if clip.fps != self.target_fps:
                 self.logger.info(f"调整帧率: {clip.fps} -> {self.target_fps}")
                 clip = clip.set_fps(self.target_fps)
+
+            # ✅ 时间拉伸：使素材视频与数字人视频时长一致
+            digital_duration = self.digital_clip.duration
+            if clip.duration != digital_duration:
+                speed_factor = clip.duration / digital_duration
+                self.logger.info(f"时间拉伸素材视频: 原始时长 {clip.duration:.2f}s -> 目标时长 {digital_duration:.2f}s (倍速因子: {speed_factor:.3f})")
+                clip = clip.fx(vfx.speedx, speed_factor)
 
             # ✅ 缩放并居中放置于目标分辨率中
             target_w, target_h = self.target_resolution
@@ -287,136 +292,73 @@ class VideoMerger:
         return h * 3600 + m * 60 + s + ms / 1000.0
     
     def generate_highlighted_segments(self, text: str) -> List[Dict]:
-        """生成带部分突出样式的文本片段列表"""
-        # 短文本直接返回
-        if len(text) < 2:
-            return [{
-                'text': text,
-                'fontsize': self.font_size,
-                'color': self.font_color
-            }]
-
-        # 随机决定是否突出
-        if random.random() < self.highlight_prob:
-            # 随机选择1~2次突出
-            num_highlights = random.choice([1, 2])
-            highlight_flags = [False] * len(text)
-            
-            # 随机选择突出位置和长度
-            for _ in range(num_highlights):
-                length = random.choice([2, 4]) if len(text) >= 4 else 2
-                # 随机选择起始位置
-                start = random.randint(0, len(text) - length)
-                # 标记突出区域
-                for i in range(start, start + length):
-                    highlight_flags[i] = True
-
-            # 拆分连续片段
-            segments = []
-            current_segment = ''
-            current_is_highlight = None
-            for i, char in enumerate(text):
-                is_highlight = highlight_flags[i]
-                if current_is_highlight is None:
-                    current_is_highlight = is_highlight
-                    current_segment = char
-                elif current_is_highlight == is_highlight:
-                    current_segment += char
-                else:
-                    segments.append({
-                        'text': current_segment,
-                        'is_highlight': current_is_highlight
-                    })
-                    current_segment = char
-                    current_is_highlight = is_highlight
-            if current_segment:
-                segments.append({
-                    'text': current_segment,
-                    'is_highlight': current_is_highlight
-                })
-
-            # 为每个片段设置样式
-            result = []
-            for seg in segments:
-                if seg['is_highlight']:
-                    fontsize = self.font_size + self.highlight_font_size_increase
-                    color = random.choice(self.highlight_colors)
-                else:
-                    fontsize = self.font_size
-                    color = self.font_color
-                result.append({
-                    'text': seg['text'],
-                    'fontsize': fontsize,
-                    'color': color
-                })
-            return result
-        else:
-            return [{
-                'text': text,
-                'fontsize': self.font_size,
-                'color': self.font_color
-            }]
+        """始终返回单一段落，无高亮、无分段"""
+        return [{
+            'text': text,
+            'fontsize': self.font_size,
+            'color': self.font_color
+        }]
     
     def create_subtitle_clips(self, subtitles: List[Dict]) -> List[VideoClip]:
-        """创建带特效的字幕剪辑"""
+        """创建单行字幕，无高亮，超宽自动缩放"""
         subtitle_clips = []
         if not subtitles:
             return subtitle_clips
-            
-        for sub_info in subtitles:
+
+        # 去重叠处理（保持原有逻辑）
+        sorted_subtitles = sorted(subtitles, key=lambda x: x['start'])
+        processed_subtitles = []
+        for sub in sorted_subtitles:
+            start, end = sub['start'], sub['end']
+            if not processed_subtitles:
+                processed_subtitles.append(sub)
+                continue
+            last = processed_subtitles[-1]
+            if start >= last['end']:
+                processed_subtitles.append(sub)
+            else:
+                adjusted_start = max(start, last['end'])
+                if adjusted_start < end:
+                    adjusted_sub = sub.copy()
+                    adjusted_sub['start'] = adjusted_start
+                    processed_subtitles.append(adjusted_sub)
+
+        self.logger.info(f"原始字幕 {len(subtitles)} 条，去重叠后保留 {len(processed_subtitles)} 条")
+
+        for sub_info in processed_subtitles:
             text = sub_info['text'].strip()
             if not text:
                 continue
-                
+
             try:
-                segments = self.generate_highlighted_segments(text)
-                
-                segment_clips = []
-                for seg in segments:
-                    clip = TextClip(
-                        seg['text'],
-                        font=self.font_path,
-                        fontsize=seg['fontsize'],
-                        color=seg['color'],
-                        stroke_color=self.stroke_color,
-                        stroke_width=self.stroke_width,
-                        method='caption',
-                        size=(None, None),
-                        align='center'
-                    )
-                    segment_clips.append(clip)
-                
-                total_width = sum(clip.w for clip in segment_clips)
-                max_height = max(clip.h for clip in segment_clips)
-                
-                line_clips = []
-                x_pos = 0
-                for clip in segment_clips:
-                    y_pos = (max_height - clip.h) / 2
-                    line_clips.append(clip.set_position((x_pos, y_pos)))
-                    x_pos += clip.w
-                
-                # 创建字幕行clip
-                line_clip = CompositeVideoClip(
-                    line_clips, 
-                    size=(total_width, max_height)
+                # 直接创建单个 TextClip
+                clip = TextClip(
+                    text,
+                    font=self.font_path,
+                    fontsize=self.font_size,
+                    color=self.font_color,
+                    stroke_color=self.stroke_color,
+                    stroke_width=self.stroke_width,
+                    method='caption',
+                    size=(self.target_resolution[0] * 0.95, None),  # 宽度限制，自动换行（但我们不希望换行）
+                    align='center'
                 )
-                
-                # 超宽处理（保持原宽度限制逻辑）
-                if total_width > self.target_resolution[0] * 0.9:
-                    scale = (self.target_resolution[0] * 0.9) / total_width
-                    line_clip = line_clip.resize(scale)
-                
-                # 设置字幕位置和时序
-                line_clip = line_clip.set_position(('center', 0.85), relative=True)
-                line_clip = line_clip.set_start(sub_info['start']).set_duration(
-                    sub_info['end'] - sub_info['start']
-                )
-                subtitle_clips.append(line_clip)
-                
+
+                # ⚠️ 强制不换行：如果宽度超限，就缩放
+                max_width = self.target_resolution[0] * 0.95
+                if clip.w > max_width:
+                    scale = max_width / clip.w
+                    clip = clip.resize(scale)
+
+                # 设置位置：底部居中
+                clip = clip.set_position(('center', 0.90), relative=True)
+                clip = clip.set_start(sub_info['start']).set_duration(sub_info['end'] - sub_info['start'])
+
+                subtitle_clips.append(clip)
+
             except Exception as e:
-                self.logger.error(f"创建字幕 '{text}' 失败: {e}", exc_info=False)
-        
+                self.logger.error(f"创建字幕失败: '{text}' | {e}", exc_info=False)
+
         return subtitle_clips
     
     def process(self):
@@ -509,16 +451,16 @@ class VideoMerger:
                 final_video = final_video.set_audio(self.audio.subclip(0, final_video.duration))
             # ✅ 额外防护：强制视频时长匹配音频
             if final_video.duration > self.audio.duration:
-                self.logger.warning(f"视频超长 {final_video.duration - total_duration:.2f}s → 裁剪至音频长度")
-                final_video = final_video.subclip(0, total_duration)
+                self.logger.warning(f"视频超长 {self.audio.duration}s → 裁剪至音频长度")
+                final_video = final_video.subclip(0, self.audio.duration)
             self.logger.info(f"开始写入最终文件: {self.output_path}")
             final_video.write_videofile(
                 self.output_path,
                 codec='libx264',
                 audio_codec='aac',
                 fps=self.target_fps,
-                threads=os.cpu_count(),
-                preset='fast',
+                threads=4,
+                preset='ultrafast',
                 bitrate='4000k',
                 logger='bar'
             )
@@ -590,3 +532,47 @@ def merge_digital_with_material(
     
     # 执行处理
     merger.process()
+
+
+# 在你的 VideoMerger 类代码文件末尾添加以下内容：
+
+def main():
+    """简单测试函数"""
+    print("开始测试视频融合处理...")
+    
+    # 测试文件路径
+    digital_video = "83e01c305ff42997caae050dee8a5ada.mp4"
+    material_video = "e07ef1889ccb1e615ada88b2f253c284.mp4"
+    output_video = "test_output.mp4"
+    
+    # 检查文件是否存在
+    import os
+    if not os.path.exists(digital_video):
+        print(f"错误: 数字人视频文件不存在: {digital_video}")
+        return
+    if not os.path.exists(material_video):
+        print(f"错误: 素材视频文件不存在: {material_video}")
+        return
+    
+    try:
+        # 执行视频融合处理
+        merge_digital_with_material(
+            digital_video=digital_video,
+            material_video=material_video,
+            output_video=output_video,
+            material_percent=0.75,  # 素材占比35%
+            target_fps=25,
+            min_segment_duration=5.0,
+            max_segment_duration=12.0,
+            material_crop_top=0.05,
+            material_crop_bottom=0.15
+        )
+        print(f"测试完成! 输出文件: {output_video}")
+        
+    except Exception as e:
+        print(f"测试过程中发生错误: {e}")
+        import traceback
+        traceback.print_exc()
+
+if __name__ == "__main__":
+    main()

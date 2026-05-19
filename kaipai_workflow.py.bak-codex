@@ -1,0 +1,492 @@
+"""
+开拍工作流处理器
+处理从上传到导出的完整流程
+"""
+import os
+import time
+import json
+import requests
+from typing import Optional, Dict, Any, Tuple
+from sqlalchemy.orm import Session
+from database import (
+    get_active_kaipai_config,
+    get_grouped_mix_kaipai_task,
+    update_grouped_mix_kaipai_task,
+    update_grouped_mix_video_status
+)
+
+# 导入开拍API模块
+from kaipai.sign_api import get_sign
+from kaipai.policy_api import make_meitu_request
+from kaipai.upload_api import upload_file
+from kaipai.submit_api import query_editor_status
+from kaipai.formula_api import send_meitu_request as send_formula_request
+from kaipai.export_api import export_video
+from kaipai.export_result_api import query_export_result
+
+try:
+    from y_utils.logger import logger
+except ImportError:
+    from simple_logger import logger
+
+
+class KaipaiWorkflowProcessor:
+    """开拍工作流处理器"""
+    
+    def __init__(self, db: Session, grouped_mix_uuid: str):
+        self.db = db
+        self.grouped_mix_uuid = grouped_mix_uuid
+        self.config = None
+        self.kaipai_task = None
+        
+    def _load_config(self) -> bool:
+        """加载开拍配置"""
+        self.config = get_active_kaipai_config(self.db)
+        if not self.config:
+            logger.error("未找到激活的开拍配置")
+            return False
+        return True
+    
+    def _load_task(self) -> bool:
+        """加载开拍任务"""
+        self.kaipai_task = get_grouped_mix_kaipai_task(self.db, self.grouped_mix_uuid)
+        if not self.kaipai_task:
+            logger.error(f"未找到开拍任务: {self.grouped_mix_uuid}")
+            return False
+        return True
+    
+    def _update_task_status(self, status: str, **kwargs):
+        """更新任务状态"""
+        update_data = {'status': status}
+        update_data.update(kwargs)
+        update_grouped_mix_kaipai_task(self.db, self.grouped_mix_uuid, **update_data)
+    
+    def _update_mix_status(self, status: str, **kwargs):
+        """更新分组混剪状态"""
+        update_grouped_mix_video_status(self.db, self.grouped_mix_uuid, status, **kwargs)
+    
+    def step1_sign(self) -> Tuple[bool, Optional[Dict]]:
+        """步骤1: 获取上传签名"""
+        try:
+            logger.info(f"[{self.grouped_mix_uuid}] 步骤1: 获取上传签名...")
+            
+            result = get_sign(self.config.access_token, self.config.mt_web_access_token)
+            
+            if not result or 'response' not in result:
+                raise Exception("获取签名失败")
+            
+            response_data = result['response']
+            params = response_data.get('params', {})
+            
+            logger.info(f"[{self.grouped_mix_uuid}] 签名获取成功")
+            return True, params
+            
+        except Exception as e:
+            logger.error(f"[{self.grouped_mix_uuid}] 获取签名失败: {e}")
+            return False, None
+    
+    def step2_policy(self, sign_params: Dict) -> Tuple[bool, Optional[Dict]]:
+        """步骤2: 获取上传策略"""
+        try:
+            logger.info(f"[{self.grouped_mix_uuid}] 步骤2: 获取上传策略...")
+            
+            # 使用签名参数请求上传策略
+            policy_params = {
+                'sig': sign_params.get('sig'),
+                'sigTime': sign_params.get('sigTime'),
+                'count': '1',
+                'suffix': 'mp4'
+            }
+            
+            result = make_meitu_request(policy_params)
+            
+            if not result or not isinstance(result, list) or len(result) == 0:
+                raise Exception("获取上传策略失败")
+            
+            policy_data = result[0].get('mtyun', {})
+            
+            logger.info(f"[{self.grouped_mix_uuid}] 上传策略获取成功")
+            return True, policy_data
+            
+        except Exception as e:
+            logger.error(f"[{self.grouped_mix_uuid}] 获取上传策略失败: {e}")
+            return False, None
+    
+    def step3_upload(self, video_path: str, policy_data: Dict) -> Tuple[bool, Optional[Dict]]:
+        """步骤3: 上传视频文件"""
+        try:
+            logger.info(f"[{self.grouped_mix_uuid}] 步骤3: 上传视频文件...")
+            self._update_task_status('uploading')
+            
+            token = policy_data.get('token')
+            key = policy_data.get('key')
+            
+            if not token or not key:
+                raise Exception("上传参数不完整")
+            
+            # 生成文件名
+            import uuid
+            fname = str(uuid.uuid4())
+            
+            # 上传文件
+            response = upload_file(token, video_path, key, fname)
+            
+            if response.status_code != 200:
+                raise Exception(f"上传失败，状态码: {response.status_code}")
+            
+            # 解析上传响应获取URL
+            upload_result = response.json()
+            video_url = upload_result.get('data') or upload_result.get('url')
+            
+            logger.info(f"[{self.grouped_mix_uuid}] 视频上传成功")
+            logger.info(f"[{self.grouped_mix_uuid}]   key: {key}")
+            logger.info(f"[{self.grouped_mix_uuid}]   url: {video_url}")
+            
+            return True, {"key": key, "url": video_url}
+            
+        except Exception as e:
+            logger.error(f"[{self.grouped_mix_uuid}] 上传视频失败: {e}")
+            self._update_task_status('failed', error_reason=f"上传失败: {str(e)}")
+            return False, None
+    
+    def step4_submit(self, video_data: Dict) -> Tuple[bool, Optional[str]]:
+        """步骤4: 提交视频并获取record_id"""
+        try:
+            logger.info(f"[{self.grouped_mix_uuid}] 步骤4: 提交视频...")
+            
+            # 构建提交请求
+            url = "https://webapi-action.meitu.com/vm/editor/submit.json"
+            
+            headers = {
+                'Accept': 'application/json, text/plain, */*',
+                'Accept-Language': 'zh-CN,zh;q=0.9',
+                'Access-Token': self.config.access_token,
+                'Content-Type': 'application/json',
+                'Origin': 'https://www.kaipai.com',
+                'Referer': 'https://www.kaipai.com/',
+                'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36'
+            }
+            
+            cookies = {
+                '__mt_web_client_id__': '1189857564',
+                '__mt_uid__': '1649919611',
+                '__mt_web_access_token__': self.config.mt_web_access_token
+            }
+            
+            # 使用正确的参数格式：url 和 file_name
+            video_url = video_data['url']
+            payload = {
+                "url": video_url,
+                "file_name": "mixed_video",
+                "from": "web_editor"
+            }
+            
+            response = requests.post(url, headers=headers, cookies=cookies, json=payload)
+            
+            if response.status_code != 200:
+                raise Exception(f"提交失败，状态码: {response.status_code}")
+            
+            result = response.json()
+            
+            if result.get('meta', {}).get('code') != 0:
+                error_msg = result.get('meta', {}).get('error', '未知错误')
+                raise Exception(f"API返回错误: {error_msg}")
+            
+            record_id = result.get('response', {}).get('record_id')
+            
+            if not record_id:
+                raise Exception("未获取到record_id")
+            
+            # 等待视频处理完成
+            logger.info(f"[{self.grouped_mix_uuid}] 等待视频处理完成, record_id: {record_id}")
+            
+            # 轮询查询状态（最多等待5分钟）
+            max_attempts = 60
+            for attempt in range(max_attempts):
+                time.sleep(5)
+                
+                status_response = query_editor_status(
+                    str(record_id),
+                    self.config.access_token,
+                    self.config.mt_web_access_token
+                )
+                
+                if status_response.status_code == 200:
+                    status_result = status_response.json()
+                    response_data = status_result.get('response', {})
+                    init_status = response_data.get('init_status', 0)
+                    
+                    if init_status == 2:  # 处理完成
+                        logger.info(f"[{self.grouped_mix_uuid}] 视频处理完成")
+                        
+                        # 提取音频信息
+                        audio_recognizer_data = response_data.get('audio_recognizer_data', {})
+                        audio_url = audio_recognizer_data.get('audio_url', '')
+                        
+                        self._update_task_status('processing', upload_record_id=str(record_id), audio_url=audio_url)
+                        return True, str(record_id)
+                    elif init_status == 3:  # 处理失败
+                        error_msg = response_data.get('err_msg', '未知错误')
+                        raise Exception(f"视频处理失败: {error_msg}")
+                
+                logger.info(f"[{self.grouped_mix_uuid}] 等待处理... ({attempt + 1}/{max_attempts})")
+            
+            raise Exception("视频处理超时")
+            
+        except Exception as e:
+            logger.error(f"[{self.grouped_mix_uuid}] 提交视频失败: {e}")
+            self._update_task_status('failed', error_reason=f"提交失败: {str(e)}")
+            return False, None
+    
+    def step5_formula(self, record_id: str, recipe_id: str, video_duration: int) -> Tuple[bool, Optional[str]]:
+        """步骤5: 应用开拍配方"""
+        try:
+            logger.info(f"[{self.grouped_mix_uuid}] 步骤5: 应用开拍配方...")
+            
+            # 构建配方参数
+            # 这里需要根据实际情况构建text和word_list
+            # 暂时使用简化版本
+            text = []
+            word_list = []
+            
+            cookies_dict = {
+                '__mt_web_client_id__': '1189857564',
+                '__mt_uid__': '1649919611',
+                '__mt_web_access_token__': self.config.mt_web_access_token
+            }
+            
+            response = send_formula_request(
+                recipe_id=recipe_id,
+                text=text,
+                word_list=word_list,
+                video_width=1080,
+                video_height=2334,
+                source_video_width=1080,
+                source_video_height=1920,
+                video_duration=video_duration,
+                switch_info={"title": 1, "music": 0, "sound": 1},
+                access_token=self.config.access_token,
+                cookies_dict=cookies_dict
+            )
+            
+            if response.status_code != 200:
+                raise Exception(f"应用配方失败，状态码: {response.status_code}")
+            
+            result = response.json()
+            
+            if result.get('meta', {}).get('code') != 0:
+                error_msg = result.get('meta', {}).get('error', '未知错误')
+                raise Exception(f"API返回错误: {error_msg}")
+            
+            formula_data = result.get('response', {})
+            
+            logger.info(f"[{self.grouped_mix_uuid}] 配方应用成功")
+            self._update_task_status('processing', formula_task_id=record_id)
+            return True, formula_data
+            
+        except Exception as e:
+            logger.error(f"[{self.grouped_mix_uuid}] 应用配方失败: {e}")
+            self._update_task_status('failed', error_reason=f"配方应用失败: {str(e)}")
+            return False, None
+    
+    def step6_export(self, record_id: str, formula_data: Dict, video_duration: int, audio_url: str = None) -> Tuple[bool, Optional[str]]:
+        """步骤6: 导出视频"""
+        try:
+            logger.info(f"[{self.grouped_mix_uuid}] 步骤6: 导出视频...")
+            self._update_task_status('exporting')
+            
+            # 构建资源数据
+            resources_data = {
+                "fonts": [],
+                "medias": [],
+                "materials": [],
+                "customs": []
+            }
+            
+            # 生成音频ID（使用record_id作为基础）
+            audio_id = f"{record_id}_audio"
+            
+            result = export_video(
+                access_token=self.config.access_token,
+                mt_token=self.config.mt_web_access_token,
+                record_id=int(record_id),
+                formula_data=formula_data,
+                resources_data=resources_data,
+                duration=video_duration,
+                original_audio_url=audio_url,
+                original_audio_id=audio_id
+            )
+            
+            if not result or result.get('meta', {}).get('code') != 0:
+                error_msg = result.get('meta', {}).get('error', '未知错误') if result else '未知错误'
+                raise Exception(f"导出请求失败: {error_msg}")
+            
+            export_task_id = result.get('response', {}).get('task_id')
+            
+            if not export_task_id:
+                raise Exception("未获取到export_task_id")
+            
+            logger.info(f"[{self.grouped_mix_uuid}] 导出任务已提交, task_id: {export_task_id}")
+            self._update_task_status('exporting', export_task_id=str(export_task_id))
+            return True, str(export_task_id)
+            
+        except Exception as e:
+            logger.error(f"[{self.grouped_mix_uuid}] 导出视频失败: {e}")
+            self._update_task_status('failed', error_reason=f"导出失败: {str(e)}")
+            return False, None
+    
+    def step7_download(self, export_task_id: str, output_path: str) -> Tuple[bool, Optional[str]]:
+        """步骤7: 查询导出结果并下载"""
+        try:
+            logger.info(f"[{self.grouped_mix_uuid}] 步骤7: 查询导出结果...")
+            
+            # 轮询查询导出状态（最多等待10分钟）
+            max_attempts = 120
+            for attempt in range(max_attempts):
+                time.sleep(5)
+                
+                result = query_export_result(
+                    export_task_id,
+                    self.config.access_token,
+                    self.config.mt_web_access_token
+                )
+                
+                if not result or result.get('meta', {}).get('code') != 0:
+                    continue
+                
+                response_data = result.get('response', {})
+                status = response_data.get('status')
+                
+                if status == 2:  # 导出完成
+                    result_url = response_data.get('result')
+                    
+                    if not result_url:
+                        raise Exception("未获取到导出结果URL")
+                    
+                    logger.info(f"[{self.grouped_mix_uuid}] 导出完成, 开始下载...")
+                    
+                    # 下载文件
+                    download_response = requests.get(result_url, stream=True, timeout=300)
+                    
+                    if download_response.status_code != 200:
+                        raise Exception(f"下载失败，状态码: {download_response.status_code}")
+                    
+                    # 保存文件
+                    os.makedirs(os.path.dirname(output_path), exist_ok=True)
+                    with open(output_path, 'wb') as f:
+                        for chunk in download_response.iter_content(chunk_size=8192):
+                            f.write(chunk)
+                    
+                    logger.info(f"[{self.grouped_mix_uuid}] 下载完成: {output_path}")
+                    
+                    self._update_task_status('completed', kaipai_result_url=result_url)
+                    self._update_mix_status('completed', output_file_path=output_path)
+                    
+                    return True, output_path
+                    
+                elif status == 3:  # 导出失败
+                    error_msg = response_data.get('error_msg', '未知错误')
+                    raise Exception(f"导出失败: {error_msg}")
+                
+                logger.info(f"[{self.grouped_mix_uuid}] 等待导出... ({attempt + 1}/{max_attempts})")
+            
+            raise Exception("导出超时")
+            
+        except Exception as e:
+            logger.error(f"[{self.grouped_mix_uuid}] 下载失败: {e}")
+            self._update_task_status('failed', error_reason=f"下载失败: {str(e)}")
+            self._update_mix_status('failed', error_reason=f"开拍处理失败: {str(e)}")
+            return False, None
+    
+    def execute(self, video_path: str, recipe_id: str, output_path: str) -> bool:
+        """
+        执行完整的开拍工作流
+        
+        Args:
+            video_path: 输入视频路径
+            recipe_id: 开拍配方ID
+            output_path: 输出文件路径
+            
+        Returns:
+            是否成功
+        """
+        try:
+            # 加载配置和任务
+            if not self._load_config():
+                return False
+            
+            if not self._load_task():
+                return False
+            
+            # 步骤1: 获取签名
+            success, sign_params = self.step1_sign()
+            if not success:
+                self._update_task_status('failed', error_reason="获取签名失败")
+                self._update_mix_status('failed', error_reason="开拍处理失败: 获取签名失败")
+                return False
+            
+            # 步骤2: 获取上传策略
+            success, policy_data = self.step2_policy(sign_params)
+            if not success:
+                self._update_task_status('failed', error_reason="获取上传策略失败")
+                self._update_mix_status('failed', error_reason="开拍处理失败: 获取上传策略失败")
+                return False
+            
+            # 步骤3: 上传视频
+            success, video_data = self.step3_upload(video_path, policy_data)
+            if not success:
+                return False
+            
+            # 步骤4: 提交并等待处理完成
+            success, record_id = self.step4_submit(video_data)
+            if not success:
+                return False
+            
+            # 获取音频URL（从任务状态中获取）
+            audio_url = getattr(self.kaipai_task, 'audio_url', None) if self.kaipai_task else None
+            
+            # 获取视频时长（这里需要从实际视频文件获取，暂时使用默认值）
+            video_duration = 10000  # 毫秒
+            
+            # 步骤5: 应用配方
+            success, formula_data = self.step5_formula(record_id, recipe_id, video_duration)
+            if not success:
+                return False
+            
+            # 步骤6: 导出
+            success, export_task_id = self.step6_export(record_id, formula_data, video_duration, audio_url)
+            if not success:
+                return False
+            
+            # 步骤7: 下载结果
+            success, final_path = self.step7_download(export_task_id, output_path)
+            if not success:
+                return False
+            
+            logger.info(f"[{self.grouped_mix_uuid}] 开拍工作流执行完成")
+            return True
+            
+        except Exception as e:
+            logger.error(f"[{self.grouped_mix_uuid}] 开拍工作流执行异常: {e}")
+            self._update_task_status('failed', error_reason=str(e))
+            self._update_mix_status('failed', error_reason=f"开拍处理失败: {str(e)}")
+            return False
+
+
+def process_kaipai_workflow(db: Session, grouped_mix_uuid: str, video_path: str, recipe_id: str, output_path: str) -> bool:
+    """
+    处理开拍工作流（外部调用接口）
+    
+    Args:
+        db: 数据库会话
+        grouped_mix_uuid: 分组混剪UUID
+        video_path: 输入视频路径
+        recipe_id: 开拍配方ID
+        output_path: 输出文件路径
+        
+    Returns:
+        是否成功
+    """
+    processor = KaipaiWorkflowProcessor(db, grouped_mix_uuid)
+    return processor.execute(video_path, recipe_id, output_path)
+

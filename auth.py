@@ -144,6 +144,70 @@ async def get_optional_current_user(
     except HTTPException:
         return None
 
+
+class PageRedirectException(Exception):
+    """页面重定向异常"""
+    def __init__(self, url: str):
+        self.url = url
+        super().__init__(f"Redirect to {url}")
+
+
+async def require_login_page(
+    request: Request,
+    db: Session = Depends(get_db),
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(security),
+    access_token: Optional[str] = Cookie(None)
+) -> User:
+    """页面路由专用：要求用户登录，未登录时重定向到登录页"""
+    user = None
+    
+    # 首先尝试从Cookie获取
+    if access_token:
+        user = await get_current_user_from_cookie(request, db, access_token)
+    
+    # 如果Cookie中没有，尝试从Authorization header获取
+    if not user and credentials:
+        user = await get_current_user_from_token(credentials, db)
+    
+    if not user:
+        # 获取当前请求路径
+        current_path = str(request.url.path)
+        # 抛出重定向异常
+        raise PageRedirectException(f"/login?redirect={current_path}")
+    
+    return user
+
+
+async def require_admin_page(
+    request: Request,
+    db: Session = Depends(get_db),
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(security),
+    access_token: Optional[str] = Cookie(None)
+) -> User:
+    """页面路由专用：要求管理员登录，未登录时重定向到管理员登录页"""
+    user = None
+    
+    # 首先尝试从Cookie获取
+    if access_token:
+        user = await get_current_user_from_cookie(request, db, access_token)
+    
+    # 如果Cookie中没有，尝试从Authorization header获取
+    if not user and credentials:
+        user = await get_current_user_from_token(credentials, db)
+    
+    if not user:
+        # 未登录，重定向到管理员登录页
+        current_path = str(request.url.path)
+        raise PageRedirectException(f"/admin/login?redirect={current_path}")
+    
+    if not user.is_admin():
+        # 不是管理员，重定向到管理员登录页
+        current_path = str(request.url.path)
+        raise PageRedirectException(f"/admin/login?redirect={current_path}")
+    
+    return user
+
+
 def login_user(db: Session, username: str, password: str) -> Tuple[Optional[str], Optional[User]]:
     """用户登录"""
     user = authenticate_user(db, username, password)

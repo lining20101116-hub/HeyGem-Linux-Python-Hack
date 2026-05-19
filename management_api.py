@@ -37,18 +37,32 @@ import redis
 from database import (
     get_db, get_db_session, init_database, reset_processing_tasks,
     User, Model, Task, VideoModel, SystemSetting, Base, Material, MixVideo,
+    Group, GroupedDigitalHuman, GroupedTask, GroupedMaterial, GroupedMixVideo, WangganTemplate,
     get_user_by_username, create_user, update_user, get_models_by_user, get_all_models,
     get_models_count_by_user, get_all_models_count,
     create_model, get_tasks_by_user, get_all_tasks, get_tasks_count_by_user, get_all_tasks_count, create_task,
     update_model_status, update_task_status, get_completed_models_by_user, get_all_completed_models,
     get_video_models_by_user, get_all_video_models, get_completed_video_models_by_user, get_all_completed_video_models,
     get_video_models_count_by_user, get_all_video_models_count, create_video_model, get_video_model_by_uuid,
-    update_video_model_status, update_video_model_name, delete_video_model,
-    get_system_setting, get_all_system_settings, create_or_update_system_setting, delete_system_setting
+    update_video_model_status, update_video_model_name, delete_video_model, get_model_by_uuid,
+    get_system_setting, get_all_system_settings, create_or_update_system_setting, delete_system_setting,
+    get_groups_by_user, get_all_groups, get_groups_count_by_user, get_all_groups_count,
+    create_group, get_group_by_uuid, update_group, delete_group,
+    get_grouped_digital_humans_by_user, get_all_grouped_digital_humans, get_grouped_digital_humans_count_by_user, get_all_grouped_digital_humans_count,
+    create_grouped_digital_human, get_grouped_digital_human_by_uuid, update_grouped_digital_human_order, delete_grouped_digital_human,
+    get_grouped_tasks_by_user, get_all_grouped_tasks, get_grouped_tasks_count_by_user, get_all_grouped_tasks_count,
+    create_grouped_task, get_grouped_task_by_uuid, update_grouped_task_status, delete_grouped_task,
+    get_grouped_materials_by_user, get_all_grouped_materials, get_grouped_materials_count_by_user, get_all_grouped_materials_count,
+    create_grouped_material, get_grouped_material_by_uuid, delete_grouped_material,
+    get_grouped_mix_videos_by_user, get_all_grouped_mix_videos, get_grouped_mix_videos_count_by_user, get_all_grouped_mix_videos_count,
+    create_grouped_mix_video, get_grouped_mix_video_by_uuid, update_grouped_mix_video_status, delete_grouped_mix_video,
+    get_wanggan_templates_by_user, get_all_wanggan_templates, get_wanggan_templates_count_by_user, get_all_wanggan_templates_count,
+    create_wanggan_template, get_wanggan_template_by_id, update_wanggan_template, delete_wanggan_template, get_active_wanggan_templates
 )
 from auth import (
     login_user, get_current_user, get_current_admin_user, get_optional_current_user,
-    require_login, require_admin, check_model_permission, check_task_permission
+    require_login, require_admin, check_model_permission, check_task_permission,
+    require_login_page, require_admin_page, PageRedirectException
 )
 from material_management import Material, register_material_routes
 try:
@@ -229,6 +243,13 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# 添加页面重定向异常处理器
+@app.exception_handler(PageRedirectException)
+async def page_redirect_exception_handler(request, exc: PageRedirectException):
+    """处理页面重定向异常"""
+    return RedirectResponse(url=exc.url, status_code=302)
+
 # Mount static files and templates first
 app.mount("/static", StaticFiles(directory="static"), name="static")
 templates = Jinja2Templates(directory="templates")
@@ -238,6 +259,9 @@ register_material_routes(app)
 # 注册混剪管理API
 from mix_management import register_mix_apis
 register_mix_apis(app)
+# 注册分组管理API路由
+from api.group_api import router as group_router
+app.include_router(group_router)
 
 def get_db_with_pool():
     """获取数据库会话（使用线程池管理）"""
@@ -315,15 +339,45 @@ async def generate_audio_from_text(content: str, task_id: str, task_dir: str, mo
         logger.info(f"任务目录: {task_dir}")
         logger.info(f"模型ID: {model_id}")
 
-        # 使用远程服务器上的参考音频全路径
-        remote_audio_path = f"/mnt/d/index-tts-vllm/data/audio/{model_id}/audio.mp3"
-        logger.info(f"使用远程服务器音频文件全路径: {remote_audio_path}")
+                # 获取模型的参考音频路径 - 与训练时保持一致的路径
+        audio_dir = os.path.join("audio", model_id)
+        ref_audio_path = None
+
+        # 查找已训练的音频文件（与 audio_train 方法保持一致）
+        if os.path.exists(audio_dir):
+            for file in os.listdir(audio_dir):
+                if file.startswith("audio."):
+                    ref_audio_path = os.path.join(audio_dir, file)
+                    break
+
+        # 如果参考音频不存在，抛出异常并更新任务状态
+        if not ref_audio_path or not os.path.exists(ref_audio_path):
+            error_msg = f"模型 {model_id} 的参考音频文件不存在，请先完成模型训练"
+            logger.error(error_msg)
+
+            # 更新任务状态为失败
+            from database import get_db, update_task_status
+            db = next(get_db())
+            try:
+                update_task_status(db, task_id, "failed",
+                                   error_reason=error_msg)
+                logger.info(f"已更新任务 {task_id} 状态为失败")
+            except Exception as db_error:
+                logger.error(f"更新任务状态失败: {str(db_error)}")
+            finally:
+                db.close()
+
+            raise Exception(error_msg)
+
+        # 确保使用绝对路径
+        abs_ref_audio_path = os.path.abspath(ref_audio_path)
+        logger.info(f"找到参考音频文件: {abs_ref_audio_path}")
 
         # 调用 GPT-SoVITS API
         url = "http://localhost:11996/tts_url"
         params = {
             "text": content,
-            "audio_paths": [remote_audio_path]
+            "audio_paths": [abs_ref_audio_path]
         }
         logger.info(
             f"API 请求参数: {json.dumps(params, ensure_ascii=False, indent=2)}")
@@ -360,6 +414,61 @@ async def generate_audio_from_text(content: str, task_id: str, task_dir: str, mo
         logger.error(f"错误详情: {traceback.format_exc()}")
         raise Exception(error_msg)
 
+
+async def generate_audio_from_ref_audio(content: str, task_id: str, task_dir: str, ref_audio_path: str) -> str:
+    """
+    使用指定的参考音频生成语音（绕过模型ID，直接给定参考音频路径）
+
+    Args:
+        content: 文本内容
+        task_id: 任务ID
+        task_dir: 任务目录
+        ref_audio_path: 参考音频的绝对或相对路径
+
+    Returns:
+        生成音频的绝对路径
+    """
+    try:
+        abs_ref_audio_path = os.path.abspath(ref_audio_path)
+        if not os.path.exists(abs_ref_audio_path):
+            raise Exception(f"参考音频不存在: {abs_ref_audio_path}")
+
+        logger.info(f"开始调用 GPT-SoVITS API 生成音频(自定义参考音频)...")
+        logger.info(f"输入文本: {content}")
+        logger.info(f"任务ID: {task_id}")
+        logger.info(f"任务目录: {task_dir}")
+        logger.info(f"参考音频: {abs_ref_audio_path}")
+
+        url = "http://localhost:11996/tts_url"
+        params = {
+            "text": content,
+            "audio_paths": [abs_ref_audio_path]
+        }
+        logger.info(f"API 请求参数: {json.dumps(params, ensure_ascii=False, indent=2)}")
+
+        response = requests.post(url, json=params)
+        logger.info(f"API 响应状态码: {response.status_code}")
+
+        if response.status_code == 200:
+            audio_path = os.path.abspath(os.path.join(task_dir, "generated_audio.wav"))
+            os.makedirs(task_dir, exist_ok=True)
+            with open(audio_path, "wb") as f:
+                f.write(response.content)
+            logger.info("音频文件保存成功")
+            return audio_path
+        else:
+            raise Exception(f"GPT-SoVITS API 调用失败: 状态码 {response.status_code}, 响应内容: {response.text}")
+
+    except requests.exceptions.ConnectionError as e:
+        error_msg = f"连接 GPT-SoVITS API 失败: {str(e)}"
+        logger.error(error_msg)
+        logger.error("请确认 GPT-SoVITS 服务是否在运行于 http://localhost:11996/tts_url")
+        raise Exception(error_msg)
+    except Exception as e:
+        error_msg = f"生成音频过程中发生错误: {str(e)}"
+        logger.error(error_msg)
+        logger.error(f"错误详情: {traceback.format_exc()}")
+        raise Exception(error_msg)
 
 async def generate_fallback_audio(text: str, task_uuid: str, temp_dir: str) -> str:
     """
@@ -440,6 +549,61 @@ def get_audio_duration(audio_path: str) -> float:
         return 0.0
 
 
+def normalize_video_with_ffmpeg(input_path: str, output_path: str) -> bool:
+    """
+    使用FFmpeg统一视频参数处理
+    
+    Args:
+        input_path: 输入视频路径
+        output_path: 输出视频路径
+        
+    Returns:
+        bool: 处理是否成功
+    """
+    try:
+        logger.info(f"开始视频标准化处理: {input_path} -> {output_path}")
+        
+        # 构建FFmpeg命令
+        cmd = [
+            'ffmpeg', '-y', '-i', input_path,
+            '-vf', 'fps=25',  # 设置帧率为25fps
+            '-c:v', 'libx264',  # 视频编码器
+            '-crf', '23',  # 恒定质量因子
+            '-preset', 'fast',  # 编码预设
+            '-pix_fmt', 'yuv420p',  # 像素格式
+            '-c:a', 'aac',  # 音频编码器
+            '-ar', '44100',  # 音频采样率
+            '-ac', '2',  # 音频声道数
+            '-b:a', '128k',  # 音频比特率
+            output_path
+        ]
+        
+        logger.info(f"执行FFmpeg命令: {' '.join(cmd)}")
+        
+        # 执行FFmpeg命令
+        result = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            timeout=300  # 5分钟超时
+        )
+        
+        if result.returncode == 0:
+            logger.info(f"视频标准化处理成功: {output_path}")
+            return True
+        else:
+            logger.error(f"FFmpeg处理失败，返回码: {result.returncode}")
+            logger.error(f"错误输出: {result.stderr}")
+            return False
+            
+    except subprocess.TimeoutExpired:
+        logger.error("FFmpeg处理超时")
+        return False
+    except Exception as e:
+        logger.error(f"视频标准化处理异常: {str(e)}")
+        return False
+
+
 def extract_audio_from_video(video_path: str, output_dir: str, max_duration: float = 10.0) -> str:
     """
     从视频中提取音频，如果视频长度超过max_duration秒则只提取前max_duration秒
@@ -496,6 +660,99 @@ def extract_audio_from_video(video_path: str, output_dir: str, max_duration: flo
         raise Exception(error_msg)
 
 
+def ensure_ref_audio_from_video(video_model_uuid: str, target_ref_audio: str, desired_seconds: int = 10) -> str:
+    """
+    若 videos/{video_model_uuid}/audio.mp3 不存在，则从 source.mp4 提取音频至该路径；
+    若时长不足 desired_seconds，则循环拼接接近 desired_seconds。
+    返回生成或已存在的参考音频绝对路径。
+    """
+    video_dir = os.path.join("videos", video_model_uuid)
+    os.makedirs(video_dir, exist_ok=True)
+
+    source_video = os.path.join(video_dir, "source.mp4")
+    ref_audio = os.path.join(video_dir, "audio.mp3") if not target_ref_audio else target_ref_audio
+
+    abs_video_dir = os.path.abspath(video_dir)
+    abs_source_video = os.path.abspath(source_video)
+    abs_ref_audio = os.path.abspath(ref_audio)
+    if os.path.exists(abs_ref_audio):
+        return abs_ref_audio
+
+    if not os.path.exists(abs_source_video):
+        raise Exception(f"视频文件不存在: {abs_source_video}")
+
+    temp_wav = os.path.join(abs_video_dir, "audio_extracted.wav")
+    clipped_wav = os.path.join(abs_video_dir, "audio_clipped.wav")
+    concat_list = os.path.join(abs_video_dir, "concat.txt")
+    looped_wav = os.path.join(abs_video_dir, "audio_looped.wav")
+    final_wav = os.path.join(abs_video_dir, "audio_final.wav")
+
+    def _safe_remove(path: str):
+        try:
+            if path and os.path.exists(path):
+                os.remove(path)
+        except Exception:
+            pass
+
+    try:
+        # 先提取整段音频为 wav 以便操作
+        extract_cmd = f'ffmpeg -y -i "{abs_source_video}" -vn -ac 2 -ar 22050 -c:a pcm_s16le "{temp_wav}"'
+        result = subprocess.run(extract_cmd, shell=True, capture_output=True, text=True)
+        if result.returncode != 0:
+            raise Exception(f"音频提取失败: {result.stderr}")
+
+        # 计算音频时长
+        probe_cmd = f'ffprobe -v error -show_entries format=duration -of default=nw=1:nk=1 "{temp_wav}"'
+        probe = subprocess.run(probe_cmd, shell=True, capture_output=True, text=True)
+        if probe.returncode != 0:
+            raise Exception(f"音频时长获取失败: {probe.stderr}")
+        try:
+            duration = float(probe.stdout.strip())
+        except Exception:
+            duration = 0.0
+
+        # 取前 desired_seconds 秒
+        clip_cmd = f'ffmpeg -y -t {desired_seconds} -i "{temp_wav}" -c copy "{clipped_wav}"'
+        clip_res = subprocess.run(clip_cmd, shell=True, capture_output=True, text=True)
+        if clip_res.returncode != 0:
+            raise Exception(f"音频裁剪失败: {clip_res.stderr}")
+
+        # 若不足 desired_seconds，循环拼接
+        if duration < desired_seconds - 0.2:
+            loops = max(2, int(desired_seconds // max(duration, 0.1)) + 1)
+            clipped_wav_abs = os.path.abspath(clipped_wav)
+            with open(concat_list, "w") as f:
+                for _ in range(loops):
+                    f.write(f"file '{clipped_wav_abs}'\n")
+            concat_cmd = f'ffmpeg -y -f concat -safe 0 -i "{concat_list}" -c copy "{looped_wav}"'
+            concat_res = subprocess.run(concat_cmd, shell=True, capture_output=True, text=True)
+            if concat_res.returncode != 0:
+                raise Exception(f"音频拼接失败: {concat_res.stderr}")
+            # 再截断到精确 desired_seconds
+            final_clip = f'ffmpeg -y -t {desired_seconds} -i "{looped_wav}" -c copy "{final_wav}"'
+            final_res = subprocess.run(final_clip, shell=True, capture_output=True, text=True)
+            if final_res.returncode != 0:
+                raise Exception(f"音频二次裁剪失败: {final_res.stderr}")
+            final_input = final_wav
+        else:
+            final_input = clipped_wav
+
+        # 导出为 mp3 至 ref_audio
+        export_cmd = f'ffmpeg -y -i "{final_input}" -vn -c:a libmp3lame -q:a 2 "{abs_ref_audio}"'
+        export_res = subprocess.run(export_cmd, shell=True, capture_output=True, text=True)
+        if export_res.returncode != 0:
+            raise Exception(f"音频导出MP3失败: {export_res.stderr}")
+
+        return abs_ref_audio
+
+    finally:
+        # 清理中间临时文件
+        _safe_remove(temp_wav)
+        _safe_remove(clipped_wav)
+        _safe_remove(looped_wav)
+        _safe_remove(final_wav)
+        _safe_remove(concat_list)
+
 def adjust_audio_duration(input_path: str, output_path: str, target_duration: float = 5.0) -> bool:
     """
     调整音频文件时长到指定范围内
@@ -517,23 +774,23 @@ def adjust_audio_duration(input_path: str, output_path: str, target_duration: fl
 
         logger.info(f"原始音频时长: {current_duration:.2f}秒")
 
-        # if 3.0 <= current_duration <= 10.0:
+        if 3.0 <= current_duration <= 10.0:
             # 时长在范围内，直接复制
-        # logger.info("音频时长在3-10秒范围内，直接使用")
-        shutil.copy2(input_path, output_path)
-        return True
+            logger.info("音频时长在3-10秒范围内，直接使用")
+            shutil.copy2(input_path, output_path)
+            return True
 
-        # elif current_duration < 3.0:
-        #     # 时长太短，需要拼接
-        #     logger.info(
-        #         f"音频时长{current_duration:.2f}秒太短，需要拼接到{target_duration}秒")
-        #     return extend_audio(input_path, output_path, target_duration)
+        elif current_duration < 3.0:
+            # 时长太短，需要拼接
+            logger.info(
+                f"音频时长{current_duration:.2f}秒太短，需要拼接到{target_duration}秒")
+            return extend_audio(input_path, output_path, target_duration)
 
-        # else:
-        #     # 时长太长，需要截断
-        #     logger.info(
-        #         f"音频时长{current_duration:.2f}秒太长，需要截断到{target_duration}秒")
-        #     return truncate_audio(input_path, output_path, target_duration)
+        else:
+            # 时长太长，需要截断
+            logger.info(
+                f"音频时长{current_duration:.2f}秒太长，需要截断到{target_duration}秒")
+            return truncate_audio(input_path, output_path, target_duration)
 
     except Exception as e:
         logger.error(f"调整音频时长时发生错误: {str(e)}")
@@ -1250,7 +1507,7 @@ async def create_task_api(
             detail="任务名称已存在，请使用不同的名称"
         )
     
-
+    # Create regular task
     task = create_task(db, current_user.id, request.task_name,
                        request.content, request.model_uuid, request.video_model_uuid, request.subtitle_option)
 
@@ -1414,51 +1671,41 @@ async def audio_train(
         logger.info(f"音频文件时长: {current_duration:.2f}秒")
 
         # Adjust audio duration if needed
-        # if not (3.0 <= current_duration <= 10.0):
-        #     logger.info("音频时长不在3-10秒范围内，开始调整...")
+        if not (3.0 <= current_duration <= 10.0):
+            logger.info("音频时长不在3-10秒范围内，开始调整...")
 
-        #     # Update model status to processing
-        #     update_model_status(db, model_uuid, "training",
-        #                         error_reason="正在调整音频时长...")
+            # Update model status to processing
+            update_model_status(db, model_uuid, "training",
+                                error_reason="正在调整音频时长...")
 
-        #     # Determine target duration
-        #     if current_duration < 3.0:
-        #         target_duration = 5.0  # Extend short audio to 5 seconds
-        #     else:
-        #         target_duration = 8.0  # Truncate long audio to 8 seconds
+            # Determine target duration
+            if current_duration < 3.0:
+                target_duration = 5.0  # Extend short audio to 5 seconds
+            else:
+                target_duration = 10.0  # Truncate long audio to 10 seconds
 
-        #     success = adjust_audio_duration(
-        #         original_audio_path, final_audio_path, target_duration)
+            success = adjust_audio_duration(
+                original_audio_path, final_audio_path, target_duration)
 
-        #     if not success:
-        #         raise Exception("音频时长调整失败")
+            if not success:
+                raise Exception("音频时长调整失败")
 
-        #     # Verify adjusted duration
-        #     adjusted_duration = get_audio_duration(final_audio_path)
-        #     logger.info(f"调整后音频时长: {adjusted_duration:.2f}秒")
+            # Verify adjusted duration
+            adjusted_duration = get_audio_duration(final_audio_path)
+            logger.info(f"调整后音频时长: {adjusted_duration:.2f}秒")
 
-        #     if not (3.0 <= adjusted_duration <= 10.0):
-        #         raise Exception(f"音频调整后时长{adjusted_duration:.2f}秒仍不在有效范围内")
-        # else:
+            if not (3.0 <= adjusted_duration <= 11.0):
+                raise Exception(f"音频调整后时长{adjusted_duration:.2f}秒仍不在有效范围内")
+        else:
             # Duration is already in range, just copy the file
-        logger.info("音频时长在有效范围内，直接使用")
+            logger.info("音频时长在有效范围内，直接使用")
+            shutil.copy2(original_audio_path, final_audio_path)
         shutil.copy2(original_audio_path, final_audio_path)
 
         # Clean up original file
         if os.path.exists(original_audio_path):
             os.remove(original_audio_path)
             
-        # 同步音频到远程服务器
-        try:
-            logger.info(f"开始同步音频到远程服务器，模型ID: {model_uuid}")
-            success, message = sync_audio(final_audio_path, "audio", model_uuid)
-            if success:
-                logger.info(f"音频同步成功: {message}")
-            else:
-                logger.warning(f"音频同步失败: {message}")
-        except Exception as sync_error:
-            logger.error(f"音频同步过程中发生错误: {str(sync_error)}")
-            # 同步失败不影响主流程
 
     except Exception as e:
         logger.error(f"Error processing audio file: {str(e)}")
@@ -1679,7 +1926,7 @@ async def video_generate_with_audio(
 # Video synthesizer management endpoints
 
 @app.get("/api/video_synthesizer/status")
-async def get_video_synthesizer_status(current_user: User = Depends(require_admin)):
+async def get_video_synthesizer_status(current_user: User = Depends(require_admin_page)):
     """获取视频合成器状态（管理员）"""
     global video_synthesizer
 
@@ -1824,7 +2071,7 @@ async def admin_login_page(request: Request, current_user: Optional[User] = Depe
 
 
 @app.get("/admin/dashboard")
-async def admin_dashboard(request: Request, current_user: User = Depends(require_admin), db: Session = Depends(get_db_with_pool)):
+async def admin_dashboard(request: Request, current_user: User = Depends(require_admin_page), db: Session = Depends(get_db_with_pool)):
     """管理员仪表板"""
     app_name = get_app_name(db)
     return templates.TemplateResponse("admin_dashboard.html", {
@@ -1834,7 +2081,7 @@ async def admin_dashboard(request: Request, current_user: User = Depends(require
     })
 
 @app.get("/admin/materials")
-async def admin_materials_page(request: Request, current_user: User = Depends(require_admin), db: Session = Depends(get_db_with_pool)):
+async def admin_materials_page(request: Request, current_user: User = Depends(require_admin_page), db: Session = Depends(get_db_with_pool)):
     """素材管理页面（管理员）"""
     app_name = get_app_name(db)
     return templates.TemplateResponse("admin_materials.html", {
@@ -1846,7 +2093,7 @@ async def admin_materials_page(request: Request, current_user: User = Depends(re
 
 
 @app.get("/admin/users")
-async def admin_users_page(request: Request, current_user: User = Depends(require_admin), db: Session = Depends(get_db_with_pool)):
+async def admin_users_page(request: Request, current_user: User = Depends(require_admin_page), db: Session = Depends(get_db_with_pool)):
     """用户管理页面"""
     app_name = get_app_name(db)
     return templates.TemplateResponse("admin_users.html", {
@@ -1857,7 +2104,7 @@ async def admin_users_page(request: Request, current_user: User = Depends(requir
 
 
 @app.get("/admin/models")
-async def admin_models_page(request: Request, current_user: User = Depends(require_admin), db: Session = Depends(get_db_with_pool)):
+async def admin_models_page(request: Request, current_user: User = Depends(require_admin_page), db: Session = Depends(get_db_with_pool)):
     """模型管理页面（管理员）"""
     app_name = get_app_name(db)
     return templates.TemplateResponse("admin_models.html", {
@@ -1868,7 +2115,7 @@ async def admin_models_page(request: Request, current_user: User = Depends(requi
 
 
 @app.get("/admin/tasks")
-async def admin_tasks_page(request: Request, current_user: User = Depends(require_admin), db: Session = Depends(get_db_with_pool)):
+async def admin_tasks_page(request: Request, current_user: User = Depends(require_admin_page), db: Session = Depends(get_db_with_pool)):
     """任务管理页面（管理员）"""
     app_name = get_app_name(db)
     return templates.TemplateResponse("admin_tasks.html", {
@@ -1879,7 +2126,7 @@ async def admin_tasks_page(request: Request, current_user: User = Depends(requir
 
 
 @app.get("/admin/mix_videos")
-async def admin_mix_videos_page(request: Request, current_user: User = Depends(require_admin), db: Session = Depends(get_db_with_pool)):
+async def admin_mix_videos_page(request: Request, current_user: User = Depends(require_admin_page), db: Session = Depends(get_db_with_pool)):
     """混剪管理页面（管理员）"""
     app_name = get_app_name(db)
     return templates.TemplateResponse("admin_mix_videos.html", {
@@ -1891,7 +2138,7 @@ async def admin_mix_videos_page(request: Request, current_user: User = Depends(r
 
 
 @app.get("/user/dashboard")
-async def user_dashboard(request: Request, current_user: User = Depends(require_login), db: Session = Depends(get_db_with_pool)):
+async def user_dashboard(request: Request, current_user: User = Depends(require_login_page), db: Session = Depends(get_db_with_pool)):
     """用户仪表板"""
     app_name = get_app_name(db)
     return templates.TemplateResponse("user_dashboard.html", {
@@ -1901,7 +2148,7 @@ async def user_dashboard(request: Request, current_user: User = Depends(require_
     })
 
 @app.get("/user/materials")
-async def user_materials_page(request: Request, current_user: User = Depends(require_login), db: Session = Depends(get_db_with_pool)):
+async def user_materials_page(request: Request, current_user: User = Depends(require_login_page), db: Session = Depends(get_db_with_pool)):
     """素材管理页面（用户）"""
     app_name = get_app_name(db)
     return templates.TemplateResponse("user_materials.html", {
@@ -1913,7 +2160,7 @@ async def user_materials_page(request: Request, current_user: User = Depends(req
 
 
 @app.get("/user/models")
-async def user_models_page(request: Request, current_user: User = Depends(require_login), db: Session = Depends(get_db_with_pool)):
+async def user_models_page(request: Request, current_user: User = Depends(require_login_page), db: Session = Depends(get_db_with_pool)):
     """模型管理页面（用户）"""
     app_name = get_app_name(db)
     return templates.TemplateResponse("user_models.html", {
@@ -1924,7 +2171,7 @@ async def user_models_page(request: Request, current_user: User = Depends(requir
 
 
 @app.get("/user/tasks")
-async def user_tasks_page(request: Request, current_user: User = Depends(require_login), db: Session = Depends(get_db_with_pool)):
+async def user_tasks_page(request: Request, current_user: User = Depends(require_login_page), db: Session = Depends(get_db_with_pool)):
     """任务管理页面（用户）"""
     app_name = get_app_name(db)
     return templates.TemplateResponse("user_tasks.html", {
@@ -1935,7 +2182,7 @@ async def user_tasks_page(request: Request, current_user: User = Depends(require
 
 
 @app.get("/user/video_models")
-async def user_video_models_page(request: Request, current_user: User = Depends(require_login), db: Session = Depends(get_db_with_pool)):
+async def user_video_models_page(request: Request, current_user: User = Depends(require_login_page), db: Session = Depends(get_db_with_pool)):
     """视频形象管理页面（用户）"""
     app_name = get_app_name(db)
     return templates.TemplateResponse("user_video_models.html", {
@@ -1946,7 +2193,7 @@ async def user_video_models_page(request: Request, current_user: User = Depends(
 
 
 @app.get("/user/mix_videos")
-async def user_mix_videos_page(request: Request, current_user: User = Depends(require_login), db: Session = Depends(get_db_with_pool)):
+async def user_mix_videos_page(request: Request, current_user: User = Depends(require_login_page), db: Session = Depends(get_db_with_pool)):
     """用户混剪管理页面"""
     app_name = get_app_name(db)
     return templates.TemplateResponse("user_mix_videos.html", {
@@ -1957,8 +2204,63 @@ async def user_mix_videos_page(request: Request, current_user: User = Depends(re
     })
 
 
+@app.get("/user/groups")
+async def user_groups_page(request: Request, current_user: User = Depends(require_login_page), db: Session = Depends(get_db_with_pool)):
+    """我的分组页面"""
+    app_name = get_app_name(db)
+    return templates.TemplateResponse("user_groups.html", {
+        "request": request,
+        "user": current_user,
+        "app_name": app_name
+    })
+
+
+@app.get("/user/grouped_digital_humans")
+async def user_grouped_digital_humans_page(request: Request, current_user: User = Depends(require_login_page), db: Session = Depends(get_db_with_pool)):
+    """分组数字人管理页面"""
+    app_name = get_app_name(db)
+    return templates.TemplateResponse("user_grouped_digital_humans.html", {
+        "request": request,
+        "user": current_user,
+        "app_name": app_name
+    })
+
+
+@app.get("/user/grouped_tasks")
+async def user_grouped_tasks_page(request: Request, current_user: User = Depends(require_login_page), db: Session = Depends(get_db_with_pool)):
+    """分组任务管理页面"""
+    app_name = get_app_name(db)
+    return templates.TemplateResponse("user_grouped_tasks.html", {
+        "request": request,
+        "user": current_user,
+        "app_name": app_name
+    })
+
+
+@app.get("/user/grouped_materials")
+async def user_grouped_materials_page(request: Request, current_user: User = Depends(require_login_page), db: Session = Depends(get_db_with_pool)):
+    """分组素材管理页面"""
+    app_name = get_app_name(db)
+    return templates.TemplateResponse("user_grouped_materials.html", {
+        "request": request,
+        "user": current_user,
+        "app_name": app_name
+    })
+
+
+@app.get("/user/grouped_mix_videos")
+async def user_grouped_mix_videos_page(request: Request, current_user: User = Depends(require_login_page), db: Session = Depends(get_db_with_pool)):
+    """分组混剪管理页面"""
+    app_name = get_app_name(db)
+    return templates.TemplateResponse("user_grouped_mix_videos.html", {
+        "request": request,
+        "user": current_user,
+        "app_name": app_name
+    })
+
+
 @app.get("/admin/video_models")
-async def admin_video_models_page(request: Request, current_user: User = Depends(require_admin), db: Session = Depends(get_db_with_pool)):
+async def admin_video_models_page(request: Request, current_user: User = Depends(require_admin_page), db: Session = Depends(get_db_with_pool)):
     """视频形象管理页面（管理员）"""
     app_name = get_app_name(db)
     return templates.TemplateResponse("admin_video_models.html", {
@@ -1969,7 +2271,7 @@ async def admin_video_models_page(request: Request, current_user: User = Depends
 
 
 @app.get("/admin/system_settings")
-async def admin_system_settings_page(request: Request, current_user: User = Depends(require_admin), db: Session = Depends(get_db_with_pool)):
+async def admin_system_settings_page(request: Request, current_user: User = Depends(require_admin_page), db: Session = Depends(get_db_with_pool)):
     """系统设置管理页面（管理员）"""
     app_name = get_app_name(db)
     return templates.TemplateResponse("admin_system_settings.html", {
@@ -1979,8 +2281,85 @@ async def admin_system_settings_page(request: Request, current_user: User = Depe
     })
 
 
+@app.get("/admin/groups")
+async def admin_groups_page(request: Request, current_user: User = Depends(require_admin_page), db: Session = Depends(get_db_with_pool)):
+    """分组管理页面（管理员）"""
+    app_name = get_app_name(db)
+    return templates.TemplateResponse("admin_groups.html", {
+        "request": request,
+        "user": current_user,
+        "app_name": app_name
+    })
+
+
+@app.get("/admin/grouped_digital_humans")
+async def admin_grouped_digital_humans_page(request: Request, current_user: User = Depends(require_admin_page), db: Session = Depends(get_db_with_pool)):
+    """分组数字人管理页面（管理员）"""
+    app_name = get_app_name(db)
+    return templates.TemplateResponse("admin_grouped_digital_humans.html", {
+        "request": request,
+        "user": current_user,
+        "app_name": app_name
+    })
+
+
+@app.get("/admin/grouped_tasks")
+async def admin_grouped_tasks_page(request: Request, current_user: User = Depends(require_admin_page), db: Session = Depends(get_db_with_pool)):
+    """分组任务管理页面（管理员）"""
+    app_name = get_app_name(db)
+    return templates.TemplateResponse("admin_grouped_tasks.html", {
+        "request": request,
+        "user": current_user,
+        "app_name": app_name
+    })
+
+
+@app.get("/admin/grouped_materials")
+async def admin_grouped_materials_page(request: Request, current_user: User = Depends(require_admin_page), db: Session = Depends(get_db_with_pool)):
+    """分组素材管理页面（管理员）"""
+    app_name = get_app_name(db)
+    return templates.TemplateResponse("admin_grouped_materials.html", {
+        "request": request,
+        "user": current_user,
+        "app_name": app_name
+    })
+
+
+@app.get("/admin/grouped_mix_videos")
+async def admin_grouped_mix_videos_page(request: Request, current_user: User = Depends(require_admin_page), db: Session = Depends(get_db_with_pool)):
+    """分组混剪管理页面（管理员）"""
+    app_name = get_app_name(db)
+    return templates.TemplateResponse("admin_grouped_mix_videos.html", {
+        "request": request,
+        "user": current_user,
+        "app_name": app_name
+    })
+
+
+@app.get("/admin/wanggan_settings")
+async def admin_wanggan_settings_page(request: Request, current_user: User = Depends(require_admin_page), db: Session = Depends(get_db_with_pool)):
+    """网感设置管理页面（管理员）"""
+    app_name = get_app_name(db)
+    return templates.TemplateResponse("admin_wanggan_settings.html", {
+        "request": request,
+        "user": current_user,
+        "app_name": app_name
+    })
+
+
+@app.get("/admin/kaipai_settings")
+async def admin_kaipai_settings_page(request: Request, current_user: User = Depends(require_admin_page), db: Session = Depends(get_db_with_pool)):
+    """开拍配置管理页面（管理员）"""
+    app_name = get_app_name(db)
+    return templates.TemplateResponse("admin_kaipai_settings.html", {
+        "request": request,
+        "user": current_user,
+        "app_name": app_name
+    })
+
+
 @app.get("/admin/video_synthesizer")
-async def admin_video_synthesizer_page(request: Request, current_user: User = Depends(require_admin)):
+async def admin_video_synthesizer_page(request: Request, current_user: User = Depends(require_admin_page)):
     """视频合成器管理页面（管理员）"""
     return templates.TemplateResponse("admin_video_synthesizer.html", {
         "request": request,
@@ -2153,28 +2532,48 @@ async def video_train_api(
         os.makedirs(video_dir, exist_ok=True)
 
         # Save video file to temporary location first
+        # temp_video_path = os.path.join(video_dir, f"temp{file_extension}")
+        # with open(temp_video_path, "wb") as buffer:
+        #     buffer.write(content)
+
+        # logger.info(f"Temporary video file saved: {temp_video_path}")
+
+        # 保存原始视频到临时位置
         temp_video_path = os.path.join(video_dir, f"temp{file_extension}")
         with open(temp_video_path, "wb") as buffer:
             buffer.write(content)
-
-        logger.info(f"Temporary video file saved: {temp_video_path}")
-
-        # 清除旋转属性
-        final_video_path = os.path.join(video_dir, f"source{file_extension}")
-        success = process_video_with_ffmpeg(temp_video_path, final_video_path)
-
+        
+        logger.info(f"临时视频文件已保存: {temp_video_path}")
+        
+        # 使用FFmpeg统一参数处理视频
+        final_video_path = os.path.join(video_dir, "source.mp4")
+        success = normalize_video_with_ffmpeg(temp_video_path, final_video_path)
+        
         if not success:
             # 如果处理失败，直接使用原文件
             logger.warning("FFmpeg处理失败，使用原始视频文件")
             shutil.move(temp_video_path, final_video_path)
-
+        
         # 删除临时文件
         try:
             if os.path.exists(temp_video_path):
                 os.remove(temp_video_path)
-                logger.info(f"Temporary video file deleted: {temp_video_path}")
+                logger.info(f"临时视频文件已删除: {temp_video_path}")
         except Exception as e:
-            logger.warning(f"Failed to delete temporary file {temp_video_path}: {str(e)}")
+            logger.warning(f"删除临时文件失败 {temp_video_path}: {str(e)}")
+
+        # if not success:
+        #     # 如果处理失败，直接使用原文件
+        #     logger.warning("FFmpeg处理失败，使用原始视频文件")
+        #     shutil.move(temp_video_path, final_video_path)
+
+        # 删除临时文件
+        # try:
+        #     if os.path.exists(temp_video_path):
+        #         os.remove(temp_video_path)
+        #         logger.info(f"Temporary video file deleted: {temp_video_path}")
+        # except Exception as e:
+        #     logger.warning(f"Failed to delete temporary file {temp_video_path}: {str(e)}")
 
         logger.info(f"Final video file saved: {final_video_path}")
 
@@ -2437,12 +2836,11 @@ def process_video_with_ffmpeg(input_video, output_video):
             # 构建FFmpeg命令
             input_stream = ffmpeg.input(input_video)
             
-            # 输出参数 - 关键点：清除旋转标签并统一帧率为25fps
+            # 输出参数 - 关键点：只移除旋转元数据，不修改视频内容
             output_args = {
                 'c:v': 'libx264',
                 'preset': 'veryfast',
                 'pix_fmt': 'yuv420p',
-                'r': 25,  # 统一帧率为25fps
                 'metadata:s:v': 'rotate=0'  # 强制清除旋转标签
             }
             
@@ -2478,7 +2876,7 @@ def process_video_with_ffmpeg(input_video, output_video):
         except Exception as e:
             logger.error(f"视频处理失败: {str(e)}")
             return False
-
+        
 
 # Excel Template and Batch Processing APIs
 @app.get("/api/download_excel_template")
@@ -2595,6 +2993,53 @@ async def download_excel_template(
 
 class BatchTaskRequest(BaseModel):
     tasks: List[dict] = Field(..., description="批量任务数据")
+
+
+# Group Management Request Models
+class GroupCreateRequest(BaseModel):
+    name: str = Field(..., description="分组名称")
+    category: str = Field(..., description="分组类别：digital_human、material")
+
+
+class GroupUpdateRequest(BaseModel):
+    name: Optional[str] = Field(None, description="分组名称")
+
+
+class GroupedDigitalHumanCreateRequest(BaseModel):
+    name: str = Field(..., description="数字人名称")
+    group_uuid: str = Field(..., description="分组UUID")
+    video_model_uuid: str = Field(..., description="视频形象UUID")
+
+
+class GroupedDigitalHumanUpdateRequest(BaseModel):
+    name: Optional[str] = Field(None, description="数字人名称")
+    order_index: Optional[int] = Field(None, description="顺序")
+
+
+class GroupedTaskCreateRequest(BaseModel):
+    name: str = Field(..., description="任务名称")
+    group_uuid: str = Field(..., description="分组UUID")
+    model_uuid: Optional[str] = Field(None, description="声音模型UUID")
+    content: str = Field(..., description="文案")
+    digital_human_count: int = Field(..., ge=1, description="数字人个数")
+    digital_human_order: str = Field(..., description="数字人出镜顺序：random、sequential、reverse、custom")
+    custom_order: Optional[str] = Field(None, description="自定义顺序，如'1,3,2'")
+
+
+class GroupedMaterialCreateRequest(BaseModel):
+    name: str = Field(..., description="素材名称")
+    group_uuid: str = Field(..., description="分组UUID")
+    material_uuid: str = Field(..., description="素材UUID")
+
+
+class GroupedMixVideoCreateRequest(BaseModel):
+    name: str = Field(..., description="分组混剪名称")
+    grouped_task_uuid: str = Field(..., description="分组任务UUID")
+    material_group_uuid: str = Field(..., description="素材分组UUID")
+    material_order: str = Field(..., description="素材合成顺序：random、sequential、reverse、custom")
+    custom_material_order: Optional[str] = Field(None, description="自定义素材顺序")
+    material_ratio: str = Field(..., description="素材占用比例，0-1之间的一位小数")
+    wanggan_template: Optional[str] = Field(None, description="网感模板")
 
 
 @app.post("/api/batch_create_tasks")
@@ -2866,6 +3311,842 @@ async def delete_system_setting_api(
         "code": 200,
         "msg": "设置删除成功"
     }
+
+
+# Group Management API Endpoints
+
+@app.get("/api/groups")
+async def get_groups_api(
+    skip: int = 0,
+    limit: int = 50,
+    category: str = None,
+    search: str = None,
+    current_user: User = Depends(require_login),
+    db: Session = Depends(get_db_with_pool)
+):
+    """获取分组列表"""
+    if current_user.is_admin():
+        groups = get_all_groups(db, category=category, skip=skip, limit=limit)
+        total = get_all_groups_count(db, category=category)
+    else:
+        groups = get_groups_by_user(db, current_user.id, category=category, skip=skip, limit=limit)
+        total = get_groups_count_by_user(db, current_user.id, category=category)
+    
+    # 搜索过滤
+    if search:
+        groups = [g for g in groups if search.lower() in g.name.lower()]
+    
+    return {
+        "code": 200,
+        "msg": "success",
+        "data": [{
+            "id": group.id,
+            "name": group.name,
+            "group_uuid": group.group_uuid,
+            "category": group.category,
+            "created_time": group.created_time.isoformat(),
+            "updated_time": group.updated_time.isoformat(),
+            "owner_name": group.owner.nickname if current_user.is_admin() else None
+        } for group in groups],
+        "pagination": {
+            "total": total,
+            "skip": skip,
+            "limit": limit,
+            "has_more": skip + limit < total
+        }
+    }
+
+
+@app.post("/api/groups")
+async def create_group_api(
+    request: GroupCreateRequest,
+    current_user: User = Depends(require_login),
+    db: Session = Depends(get_db_with_pool)
+):
+    """创建分组"""
+    group = create_group(db, current_user.id, request.name, request.category)
+    return {
+        "code": 200,
+        "msg": "分组创建成功",
+        "data": {
+            "id": group.id,
+            "name": group.name,
+            "group_uuid": group.group_uuid,
+            "category": group.category,
+            "created_time": group.created_time.isoformat()
+        }
+    }
+
+
+@app.put("/api/groups/{group_uuid}")
+async def update_group_api(
+    group_uuid: str,
+    request: GroupUpdateRequest,
+    current_user: User = Depends(require_login),
+    db: Session = Depends(get_db_with_pool)
+):
+    """更新分组"""
+    group = get_group_by_uuid(db, group_uuid)
+    if not group:
+        raise HTTPException(status_code=404, detail="分组不存在")
+    
+    # 权限检查
+    if not current_user.is_admin() and group.user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="无权限修改此分组")
+    
+    updated_group = update_group(db, group_uuid, request.name)
+    return {
+        "code": 200,
+        "msg": "分组更新成功",
+        "data": {
+            "id": updated_group.id,
+            "name": updated_group.name,
+            "group_uuid": updated_group.group_uuid,
+            "category": updated_group.category,
+            "updated_time": updated_group.updated_time.isoformat()
+        }
+    }
+
+
+@app.delete("/api/groups/{group_uuid}")
+async def delete_group_api(
+    group_uuid: str,
+    current_user: User = Depends(require_login),
+    db: Session = Depends(get_db_with_pool)
+):
+    """删除分组"""
+    group = get_group_by_uuid(db, group_uuid)
+    if not group:
+        raise HTTPException(status_code=404, detail="分组不存在")
+    
+    # 权限检查
+    if not current_user.is_admin() and group.user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="无权限删除此分组")
+    
+    success = delete_group(db, group_uuid)
+    if success:
+        return {"code": 200, "msg": "分组删除成功"}
+    else:
+        raise HTTPException(status_code=500, detail="删除失败")
+
+
+# Grouped Digital Human Management API Endpoints
+
+@app.get("/api/grouped_digital_humans")
+async def get_grouped_digital_humans_api(
+    skip: int = 0,
+    limit: int = 50,
+    group_uuid: str = None,
+    current_user: User = Depends(require_login),
+    db: Session = Depends(get_db_with_pool)
+):
+    """获取分组数字人列表"""
+    if current_user.is_admin():
+        humans = get_all_grouped_digital_humans(db, group_uuid=group_uuid, skip=skip, limit=limit)
+        total = get_all_grouped_digital_humans_count(db, group_uuid=group_uuid)
+    else:
+        humans = get_grouped_digital_humans_by_user(db, current_user.id, group_uuid=group_uuid, skip=skip, limit=limit)
+        total = get_grouped_digital_humans_count_by_user(db, current_user.id, group_uuid=group_uuid)
+    
+    return {
+        "code": 200,
+        "msg": "success",
+        "data": [{
+            "id": human.id,
+            "name": human.name,
+            "grouped_human_uuid": human.grouped_human_uuid,
+            "group_uuid": human.group_uuid,
+            "group_name": human.group.name,
+            "video_model_uuid": human.video_model_uuid,
+            "video_model_name": human.video_model.model_name,
+            "order_index": human.order_index,
+            "status": human.status,
+            "created_time": human.created_time.isoformat(),
+            "updated_time": human.updated_time.isoformat()
+        } for human in humans],
+        "pagination": {
+            "total": total,
+            "skip": skip,
+            "limit": limit,
+            "has_more": skip + limit < total
+        }
+    }
+
+
+@app.post("/api/grouped_digital_humans")
+async def create_grouped_digital_human_api(
+    request: GroupedDigitalHumanCreateRequest,
+    current_user: User = Depends(require_login),
+    db: Session = Depends(get_db_with_pool)
+):
+    """创建分组数字人"""
+    # 检查分组是否存在
+    group = get_group_by_uuid(db, request.group_uuid)
+    if not group:
+        raise HTTPException(status_code=404, detail="分组不存在")
+    
+    # 权限检查
+    if not current_user.is_admin() and group.user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="无权限在此分组添加数字人")
+    
+    # 检查视频形象是否存在
+    video_model = get_video_model_by_uuid(db, request.video_model_uuid)
+    if not video_model:
+        raise HTTPException(status_code=404, detail="视频形象不存在")
+    
+    # 检查视频形象权限
+    if not current_user.is_admin() and video_model.user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="无权限使用此视频形象")
+    
+    human = create_grouped_digital_human(db, current_user.id, request.name, request.group_uuid, request.video_model_uuid)
+    return {
+        "code": 200,
+        "msg": "分组数字人创建成功",
+        "data": {
+            "id": human.id,
+            "name": human.name,
+            "grouped_human_uuid": human.grouped_human_uuid,
+            "order_index": human.order_index,
+            "created_time": human.created_time.isoformat()
+        }
+    }
+
+
+@app.put("/api/grouped_digital_humans/{grouped_human_uuid}")
+async def update_grouped_digital_human_api(
+    grouped_human_uuid: str,
+    request: GroupedDigitalHumanUpdateRequest,
+    current_user: User = Depends(require_login),
+    db: Session = Depends(get_db_with_pool)
+):
+    """更新分组数字人"""
+    human = get_grouped_digital_human_by_uuid(db, grouped_human_uuid)
+    if not human:
+        raise HTTPException(status_code=404, detail="分组数字人不存在")
+    
+    # 权限检查
+    if not current_user.is_admin() and human.user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="无权限修改此分组数字人")
+    
+    # 更新名称
+    if request.name is not None:
+        human.name = request.name
+    
+    # 更新顺序
+    if request.order_index is not None:
+        success = update_grouped_digital_human_order(db, grouped_human_uuid, request.order_index)
+        if not success:
+            raise HTTPException(status_code=500, detail="顺序更新失败")
+    
+    human.updated_time = datetime.now()
+    db.commit()
+    
+    return {
+        "code": 200,
+        "msg": "分组数字人更新成功",
+        "data": {
+            "id": human.id,
+            "name": human.name,
+            "order_index": human.order_index,
+            "updated_time": human.updated_time.isoformat()
+        }
+    }
+
+
+@app.delete("/api/grouped_digital_humans/{grouped_human_uuid}")
+async def delete_grouped_digital_human_api(
+    grouped_human_uuid: str,
+    current_user: User = Depends(require_login),
+    db: Session = Depends(get_db_with_pool)
+):
+    """删除分组数字人"""
+    human = get_grouped_digital_human_by_uuid(db, grouped_human_uuid)
+    if not human:
+        raise HTTPException(status_code=404, detail="分组数字人不存在")
+    
+    # 权限检查
+    if not current_user.is_admin() and human.user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="无权限删除此分组数字人")
+    
+    success = delete_grouped_digital_human(db, grouped_human_uuid)
+    if success:
+        return {"code": 200, "msg": "分组数字人删除成功"}
+    else:
+        raise HTTPException(status_code=500, detail="删除失败")
+
+
+# Grouped Task Management API Endpoints
+
+@app.get("/api/grouped_tasks")
+async def get_grouped_tasks_api(
+    skip: int = 0,
+    limit: int = 50,
+    group_uuid: str = None,
+    current_user: User = Depends(require_login),
+    db: Session = Depends(get_db_with_pool)
+):
+    """获取分组任务列表"""
+    if current_user.is_admin():
+        tasks = get_all_grouped_tasks(db, group_uuid=group_uuid, skip=skip, limit=limit)
+        total = get_all_grouped_tasks_count(db, group_uuid=group_uuid)
+    else:
+        tasks = get_grouped_tasks_by_user(db, current_user.id, group_uuid=group_uuid, skip=skip, limit=limit)
+        total = get_grouped_tasks_count_by_user(db, current_user.id, group_uuid=group_uuid)
+    
+    return {
+        "code": 200,
+        "msg": "success",
+        "data": [{
+            "id": task.id,
+            "name": task.name,
+            "grouped_task_uuid": task.grouped_task_uuid,
+            "group_uuid": task.group_uuid,
+            "group_name": task.group.name,
+            "model_uuid": task.model_uuid,
+            "model_name": task.model.model_name if task.model else None,
+            "status": task.status,
+            "digital_human_count": task.digital_human_count,
+            "digital_human_order": task.digital_human_order,
+            "custom_order": task.custom_order,
+            "content": task.content,
+            "download_url": task.download_url,
+            "error_reason": task.error_reason,
+            "created_time": task.created_time.isoformat(),
+            "updated_time": task.updated_time.isoformat()
+        } for task in tasks],
+        "pagination": {
+            "total": total,
+            "skip": skip,
+            "limit": limit,
+            "has_more": skip + limit < total
+        }
+    }
+
+
+@app.post("/api/grouped_tasks")
+async def create_grouped_task_api(
+    request: GroupedTaskCreateRequest,
+    current_user: User = Depends(require_login),
+    db: Session = Depends(get_db_with_pool)
+):
+    """创建分组任务"""
+    # 检查分组是否存在
+    group = get_group_by_uuid(db, request.group_uuid)
+    if not group:
+        raise HTTPException(status_code=404, detail="分组不存在")
+    
+    # 权限检查
+    if not current_user.is_admin() and group.user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="无权限在此分组创建任务")
+    
+    # 检查声音模型
+    if request.model_uuid:
+        from database import get_model_by_uuid
+        model = get_model_by_uuid(db, request.model_uuid)
+        if not model:
+            raise HTTPException(status_code=404, detail="声音模型不存在")
+        if not current_user.is_admin() and model.user_id != current_user.id:
+            raise HTTPException(status_code=403, detail="无权限使用此声音模型")
+    
+    task = create_grouped_task(
+        db, 
+        current_user.id, 
+        request.name, 
+        request.group_uuid, 
+        request.model_uuid,
+        request.content,
+        request.digital_human_count,
+        request.digital_human_order,
+        request.custom_order
+    )
+    
+    return {
+        "code": 200,
+        "msg": "分组任务创建成功",
+        "data": {
+            "id": task.id,
+            "name": task.name,
+            "grouped_task_uuid": task.grouped_task_uuid,
+            "status": task.status,
+            "created_time": task.created_time.isoformat()
+        }
+    }
+
+
+@app.delete("/api/grouped_tasks/{grouped_task_uuid}")
+async def delete_grouped_task_api(
+    grouped_task_uuid: str,
+    current_user: User = Depends(require_login),
+    db: Session = Depends(get_db_with_pool)
+):
+    """删除分组任务"""
+    task = get_grouped_task_by_uuid(db, grouped_task_uuid)
+    if not task:
+        raise HTTPException(status_code=404, detail="分组任务不存在")
+    
+    # 权限检查
+    if not current_user.is_admin() and task.user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="无权限删除此分组任务")
+    
+    success = delete_grouped_task(db, grouped_task_uuid)
+    if success:
+        return {"code": 200, "msg": "分组任务删除成功"}
+    else:
+        raise HTTPException(status_code=500, detail="删除失败")
+
+
+# Grouped Material Management API Endpoints
+
+@app.get("/api/grouped_materials")
+async def get_grouped_materials_api(
+    skip: int = 0,
+    limit: int = 50,
+    group_uuid: str = None,
+    current_user: User = Depends(require_login),
+    db: Session = Depends(get_db_with_pool)
+):
+    """获取分组素材列表"""
+    if current_user.is_admin():
+        materials = get_all_grouped_materials(db, group_uuid=group_uuid, skip=skip, limit=limit)
+        total = get_all_grouped_materials_count(db, group_uuid=group_uuid)
+    else:
+        materials = get_grouped_materials_by_user(db, current_user.id, group_uuid=group_uuid, skip=skip, limit=limit)
+        total = get_grouped_materials_count_by_user(db, current_user.id, group_uuid=group_uuid)
+    
+    return {
+        "code": 200,
+        "msg": "success",
+        "data": [{
+            "id": material.id,
+            "name": material.name,
+            "grouped_material_uuid": material.grouped_material_uuid,
+            "group_uuid": material.group_uuid,
+            "group_name": material.group.name,
+            "material_uuid": material.material_uuid,
+            "material_name": material.material.file_name,
+            "order_index": material.order_index,
+            "created_time": material.created_time.isoformat(),
+            "updated_time": material.updated_time.isoformat()
+        } for material in materials],
+        "pagination": {
+            "total": total,
+            "skip": skip,
+            "limit": limit,
+            "has_more": skip + limit < total
+        }
+    }
+
+
+@app.post("/api/grouped_materials")
+async def create_grouped_material_api(
+    request: GroupedMaterialCreateRequest,
+    current_user: User = Depends(require_login),
+    db: Session = Depends(get_db_with_pool)
+):
+    """创建分组素材"""
+    # 检查分组是否存在
+    group = get_group_by_uuid(db, request.group_uuid)
+    if not group:
+        raise HTTPException(status_code=404, detail="分组不存在")
+    
+    # 权限检查
+    if not current_user.is_admin() and group.user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="无权限在此分组添加素材")
+    
+    # 检查素材是否存在
+    material = db.query(Material).filter(Material.material_uuid == request.material_uuid).first()
+    if not material:
+        raise HTTPException(status_code=404, detail="素材不存在")
+    
+    # 检查素材权限
+    if not current_user.is_admin() and material.user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="无权限使用此素材")
+    
+    grouped_material = create_grouped_material(db, current_user.id, request.name, request.group_uuid, request.material_uuid)
+    return {
+        "code": 200,
+        "msg": "分组素材创建成功",
+        "data": {
+            "id": grouped_material.id,
+            "name": grouped_material.name,
+            "grouped_material_uuid": grouped_material.grouped_material_uuid,
+            "order_index": grouped_material.order_index,
+            "created_time": grouped_material.created_time.isoformat()
+        }
+    }
+
+
+@app.delete("/api/grouped_materials/{grouped_material_uuid}")
+async def delete_grouped_material_api(
+    grouped_material_uuid: str,
+    current_user: User = Depends(require_login),
+    db: Session = Depends(get_db_with_pool)
+):
+    """删除分组素材"""
+    material = get_grouped_material_by_uuid(db, grouped_material_uuid)
+    if not material:
+        raise HTTPException(status_code=404, detail="分组素材不存在")
+    
+    # 权限检查
+    if not current_user.is_admin() and material.user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="无权限删除此分组素材")
+    
+    success = delete_grouped_material(db, grouped_material_uuid)
+    if success:
+        return {"code": 200, "msg": "分组素材删除成功"}
+    else:
+        raise HTTPException(status_code=500, detail="删除失败")
+
+
+# Grouped Mix Video Management API Endpoints
+
+@app.get("/api/grouped_mix_videos")
+async def get_grouped_mix_videos_api(
+    skip: int = 0,
+    limit: int = 50,
+    current_user: User = Depends(require_login),
+    db: Session = Depends(get_db_with_pool)
+):
+    """获取分组混剪列表"""
+    if current_user.is_admin():
+        mix_videos = get_all_grouped_mix_videos(db, skip=skip, limit=limit)
+        total = get_all_grouped_mix_videos_count(db)
+    else:
+        mix_videos = get_grouped_mix_videos_by_user(db, current_user.id, skip=skip, limit=limit)
+        total = get_grouped_mix_videos_count_by_user(db, current_user.id)
+    
+    return {
+        "code": 200,
+        "msg": "success",
+        "data": [{
+            "id": mix.id,
+            "name": mix.name,
+            "grouped_mix_uuid": mix.grouped_mix_uuid,
+            "grouped_task_uuid": mix.grouped_task_uuid,
+            "grouped_task_name": mix.grouped_task.name if mix.grouped_task else None,
+            "material_group_uuid": mix.material_group_uuid,
+            "material_group_name": mix.material_group.name if mix.material_group else None,
+            "material_order": mix.material_order,
+            "custom_material_order": mix.custom_material_order,
+            "material_ratio": mix.material_ratio,
+            "wanggan_template": mix.wanggan_template,
+            "status": mix.status,
+            "output_file_path": mix.output_file_path,
+            "error_reason": mix.error_reason,
+            "created_time": mix.created_time.isoformat(),
+            "updated_time": mix.updated_time.isoformat()
+        } for mix in mix_videos],
+        "pagination": {
+            "total": total,
+            "skip": skip,
+            "limit": limit,
+            "has_more": skip + limit < total
+        }
+    }
+
+
+@app.post("/api/grouped_mix_videos")
+async def create_grouped_mix_video_api(
+    request: GroupedMixVideoCreateRequest,
+    current_user: User = Depends(require_login),
+    db: Session = Depends(get_db_with_pool)
+):
+    """创建分组混剪"""
+    # 检查分组任务是否存在
+    from database import get_grouped_task_by_uuid
+    grouped_task = get_grouped_task_by_uuid(db, request.grouped_task_uuid)
+    if not grouped_task:
+        raise HTTPException(status_code=404, detail="分组任务不存在")
+    
+    # 检查素材分组是否存在
+    material_group = get_group_by_uuid(db, request.material_group_uuid)
+    if not material_group:
+        raise HTTPException(status_code=404, detail="素材分组不存在")
+    
+    # 权限检查
+    if not current_user.is_admin():
+        if grouped_task.group.user_id != current_user.id:
+            raise HTTPException(status_code=403, detail="无权限使用此分组任务")
+        if material_group.user_id != current_user.id:
+            raise HTTPException(status_code=403, detail="无权限使用此素材分组")
+    
+    mix_video = create_grouped_mix_video(
+        db,
+        current_user.id,
+        request.name,
+        request.grouped_task_uuid,
+        request.material_group_uuid,
+        request.material_order,
+        request.custom_material_order,
+        request.material_ratio,
+        request.wanggan_template
+    )
+    
+    return {
+        "code": 200,
+        "msg": "分组混剪创建成功",
+        "data": {
+            "id": mix_video.id,
+            "name": mix_video.name,
+            "grouped_mix_uuid": mix_video.grouped_mix_uuid,
+            "status": mix_video.status,
+            "created_time": mix_video.created_time.isoformat()
+        }
+    }
+
+
+@app.delete("/api/grouped_mix_videos/{grouped_mix_uuid}")
+async def delete_grouped_mix_video_api(
+    grouped_mix_uuid: str,
+    current_user: User = Depends(require_login),
+    db: Session = Depends(get_db_with_pool)
+):
+    """删除分组混剪"""
+    mix_video = get_grouped_mix_video_by_uuid(db, grouped_mix_uuid)
+    if not mix_video:
+        raise HTTPException(status_code=404, detail="分组混剪不存在")
+    
+    # 权限检查
+    if not current_user.is_admin() and mix_video.user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="无权限删除此分组混剪")
+    
+    success = delete_grouped_mix_video(db, grouped_mix_uuid)
+    if success:
+        return {"code": 200, "msg": "分组混剪删除成功"}
+    else:
+        raise HTTPException(status_code=500, detail="删除失败")
+
+
+# Wanggan Template Management API Endpoints
+@app.get("/api/wanggan_templates")
+async def get_wanggan_templates_api(
+    skip: int = 0,
+    limit: int = 50,
+    search: str = None,
+    current_user: User = Depends(require_login),
+    db: Session = Depends(get_db_with_pool)
+):
+    """获取网感模板列表"""
+    if current_user.is_admin():
+        templates = get_all_wanggan_templates(db, skip=skip, limit=limit, search=search)
+        total = get_all_wanggan_templates_count(db, search=search)
+    else:
+        templates = get_wanggan_templates_by_user(db, current_user.id, skip=skip, limit=limit, search=search)
+        total = get_wanggan_templates_count_by_user(db, current_user.id, search=search)
+    
+    return {
+        "code": 200,
+        "msg": "success",
+        "data": [{
+            "id": template.id,
+            "name": template.name,
+            "description": template.description,
+            "token_cost": template.token_cost,
+            "config": template.config,
+            "is_active": template.is_active == 'true',
+            "created_time": template.created_time,
+            "owner_name": template.owner.nickname if current_user.is_admin() else None
+        } for template in templates],
+        "pagination": {
+            "total": total,
+            "skip": skip,
+            "limit": limit
+        }
+    }
+
+
+@app.get("/api/wanggan_templates/{template_id}")
+async def get_wanggan_template_api(
+    template_id: int,
+    current_user: User = Depends(require_login),
+    db: Session = Depends(get_db_with_pool)
+):
+    """获取单个网感模板详情"""
+    template = get_wanggan_template_by_id(db, template_id)
+    if not template:
+        raise HTTPException(status_code=404, detail="网感模板不存在")
+    
+    # 权限检查
+    if not current_user.is_admin() and template.user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="无权限访问此网感模板")
+    
+    return {
+        "code": 200,
+        "msg": "success",
+        "data": {
+            "id": template.id,
+            "name": template.name,
+            "description": template.description,
+            "token_cost": template.token_cost,
+            "config": template.config,
+            "is_active": template.is_active == 'true',
+            "created_time": template.created_time,
+            "updated_time": template.updated_time
+        }
+    }
+
+
+@app.post("/api/wanggan_templates")
+async def create_wanggan_template_api(
+    name: str = Form(...),
+    description: str = Form(None),
+    token_cost: str = Form("1.0"),
+    config: str = Form(None),
+    current_user: User = Depends(require_login),
+    db: Session = Depends(get_db_with_pool)
+):
+    """创建网感模板"""
+    try:
+        template = create_wanggan_template(
+            db=db,
+            user_id=current_user.id,
+            name=name,
+            description=description,
+            token_cost=token_cost,
+            config=config
+        )
+        return {
+            "code": 200,
+            "msg": "网感模板创建成功",
+            "data": {
+                "id": template.id,
+                "name": template.name,
+                "description": template.description,
+                "token_cost": template.token_cost,
+                "config": template.config,
+                "is_active": template.is_active == 'true',
+                "created_time": template.created_time
+            }
+        }
+    except Exception as e:
+        logger.error(f"Failed to create wanggan template: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"创建失败: {str(e)}")
+
+
+@app.put("/api/wanggan_templates/{template_id}")
+async def update_wanggan_template_api(
+    template_id: int,
+    name: str = Form(None),
+    description: str = Form(None),
+    token_cost: str = Form(None),
+    config: str = Form(None),
+    is_active: str = Form(None),
+    current_user: User = Depends(require_login),
+    db: Session = Depends(get_db_with_pool)
+):
+    """更新网感模板"""
+    template = get_wanggan_template_by_id(db, template_id)
+    if not template:
+        raise HTTPException(status_code=404, detail="网感模板不存在")
+    
+    # 权限检查
+    if not current_user.is_admin() and template.user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="无权限修改此网感模板")
+    
+    try:
+        updated_template = update_wanggan_template(
+            db=db,
+            template_id=template_id,
+            name=name,
+            description=description,
+            token_cost=token_cost,
+            config=config,
+            is_active=is_active
+        )
+        return {
+            "code": 200,
+            "msg": "网感模板更新成功",
+            "data": {
+                "id": updated_template.id,
+                "name": updated_template.name,
+                "description": updated_template.description,
+                "token_cost": updated_template.token_cost,
+                "config": updated_template.config,
+                "is_active": updated_template.is_active == 'true',
+                "updated_time": updated_template.updated_time
+            }
+        }
+    except Exception as e:
+        logger.error(f"Failed to update wanggan template: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"更新失败: {str(e)}")
+
+
+@app.delete("/api/wanggan_templates/{template_id}")
+async def delete_wanggan_template_api(
+    template_id: int,
+    current_user: User = Depends(require_login),
+    db: Session = Depends(get_db_with_pool)
+):
+    """删除网感模板"""
+    template = get_wanggan_template_by_id(db, template_id)
+    if not template:
+        raise HTTPException(status_code=404, detail="网感模板不存在")
+    
+    # 权限检查
+    if not current_user.is_admin() and template.user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="无权限删除此网感模板")
+    
+    success = delete_wanggan_template(db, template_id)
+    if success:
+        return {"code": 200, "msg": "网感模板删除成功"}
+    else:
+        raise HTTPException(status_code=500, detail="删除失败")
+
+
+@app.get("/api/wanggan_templates/active/list")
+async def get_active_wanggan_templates_api(
+    current_user: User = Depends(require_login),
+    db: Session = Depends(get_db_with_pool)
+):
+    """获取所有启用的网感模板列表（用于下拉选择）"""
+    templates = get_active_wanggan_templates(db)
+    
+    return {
+        "code": 200,
+        "msg": "success",
+        "data": [{
+            "id": template.id,
+            "name": template.name,
+            "token_cost": template.token_cost
+        } for template in templates]
+    }
+
+
+@app.post("/api/wanggan_sync")
+async def sync_wanggan_materials_api(
+    source: str = Form(...),
+    path: str = Form(...),
+    overwrite: bool = Form(False),
+    current_user: User = Depends(require_admin),
+    db: Session = Depends(get_db_with_pool)
+):
+    """同步网感素材"""
+    try:
+        # TODO: 实现实际的素材同步逻辑
+        # 这里只是一个示例实现
+        if source == "remote":
+            # 从远程服务器同步
+            logger.info(f"Syncing wanggan materials from remote server: {path}")
+        elif source == "local":
+            # 从本地目录同步
+            logger.info(f"Syncing wanggan materials from local path: {path}")
+        
+        # 模拟同步过程
+        await asyncio.sleep(2)
+        
+        return {
+            "code": 200,
+            "msg": "网感素材同步成功",
+            "data": {
+                "source": source,
+                "path": path,
+                "overwrite": overwrite,
+                "synced_count": 42  # 示例数据
+            }
+        }
+    except Exception as e:
+        logger.error(f"Failed to sync wanggan materials: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"同步失败: {str(e)}")
 
 
 # Application entry point

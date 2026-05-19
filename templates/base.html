@@ -80,11 +80,11 @@
                                 <i class="bi bi-camera-video"></i> 视频形象
                             </a>
                         </li>
-                        <li class="nav-item">
+                        <!-- <li class="nav-item">
                             <a class="nav-link" href="/admin/tasks">
                                 <i class="bi bi-list-task"></i> 任务管理
                             </a>
-                        </li>
+                        </li> -->
                         <li class="nav-item">
                             <a class="nav-link" href="/admin/materials">
                                 <i class="bi bi-collection"></i> 素材管理
@@ -98,6 +98,41 @@
                         <li class="nav-item">
                             <a class="nav-link" href="/admin/system_settings">
                                 <i class="bi bi-gear"></i> 系统设置
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="/admin/groups">
+                                <i class="bi bi-collection"></i> 分组管理
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="/admin/grouped_digital_humans">
+                                <i class="bi bi-people"></i> 分组数字人
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="/admin/grouped_tasks">
+                                <i class="bi bi-list-task"></i> 分组任务
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="/admin/grouped_materials">
+                                <i class="bi bi-collection"></i> 分组素材
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="/admin/grouped_mix_videos">
+                                <i class="bi bi-film"></i> 分组混剪
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="/admin/wanggan_settings">
+                                <i class="bi bi-gear"></i> 网感设置
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="/admin/kaipai_settings">
+                                <i class="bi bi-box-seam"></i> 开拍配置
                             </a>
                         </li>
                         {% else %}
@@ -116,11 +151,11 @@
                                 <i class="bi bi-camera-video"></i> 视频形象
                             </a>
                         </li>
-                        <li class="nav-item">
+                        <!-- <li class="nav-item">
                             <a class="nav-link" href="/user/tasks">
                                 <i class="bi bi-list-task"></i> 我的任务
                             </a>
-                        </li>
+                        </li> -->
                         <li class="nav-item">
                             <a class="nav-link" href="/user/materials">
                                 <i class="bi bi-collection"></i> 我的素材
@@ -129,6 +164,31 @@
                         <li class="nav-item">
                             <a class="nav-link" href="/user/mix_videos">
                                 <i class="bi bi-film"></i> 混剪管理
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="/user/groups">
+                                <i class="bi bi-collection"></i> 我的分组
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="/user/grouped_digital_humans">
+                                <i class="bi bi-people"></i> 分组数字人
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="/user/grouped_tasks">
+                                <i class="bi bi-list-task"></i> 分组任务
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="/user/grouped_materials">
+                                <i class="bi bi-collection"></i> 分组素材
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="/user/grouped_mix_videos">
+                                <i class="bi bi-film"></i> 分组混剪
                             </a>
                         </li>
                         {% endif %}
@@ -168,6 +228,54 @@
     <script src="/static/js/vendor/axios.min.js"></script>
     
     <script>
+        // ========== 全局axios拦截器 - 处理未登录自动跳转 ==========
+        if (typeof axios !== 'undefined') {
+            // 添加响应拦截器
+            axios.interceptors.response.use(
+                // 成功响应直接返回
+                function (response) {
+                    return response;
+                },
+                // 错误响应处理
+                function (error) {
+                    // 检查是否是401未授权或403禁止访问错误
+                    if (error.response && (error.response.status === 401 || error.response.status === 403)) {
+                        const errorDetail = error.response.data?.detail || '';
+                        
+                        // 检查错误消息是否包含"未登录"或"登录已过期"
+                        if (errorDetail.includes('未登录') || errorDetail.includes('登录已过期') || 
+                            errorDetail === '未登录或登录已过期') {
+                            
+                            console.log('检测到未登录，准备跳转到登录页面...');
+                            
+                            // 显示提示消息（稍后定义showAlert函数）
+                            setTimeout(() => {
+                                if (typeof showAlert === 'function') {
+                                    showAlert('登录已过期，请重新登录', 'warning');
+                                }
+                            }, 0);
+                            
+                            // 延迟跳转，让用户看到提示
+                            setTimeout(() => {
+                                // 判断当前页面类型，跳转到对应的登录页
+                                const currentPath = window.location.pathname;
+                                if (currentPath.startsWith('/admin')) {
+                                    window.location.href = '/admin/login?redirect=' + encodeURIComponent(currentPath);
+                                } else {
+                                    window.location.href = '/login?redirect=' + encodeURIComponent(currentPath);
+                                }
+                            }, 1500);
+                        }
+                    }
+                    
+                    // 返回错误，让具体的catch块也能处理
+                    return Promise.reject(error);
+                }
+            );
+            
+            console.log('✓ Axios全局拦截器已初始化 - 未登录自动跳转已启用');
+        }
+        
         // Set active nav link
         document.addEventListener('DOMContentLoaded', function() {
             const currentPath = window.location.pathname;

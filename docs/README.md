@@ -50,9 +50,9 @@ python check_env/check_onnx_cuda.py
 然后输入以下命令安装
 ```bash
 
-pip install -r requirements_0.txt 
+pip install -r requirements.txt 
 # 指定阿里云镜像
-# pip install -r requirements_0.tx -i https://mirrors.aliyun.com/pypi/simple/
+# pip install -r requirements.txt -i https://mirrors.aliyun.com/pypi/simple/
 
 ```
 
@@ -69,30 +69,8 @@ cd HeyGem-Linux-Python-Hack
 # 下载模型
 bash download.sh
 ```
-#### 开始使用  
-* repo 中已提供可以用于 demo 的音视频样例，代码可以直接运行。  
-#### command:  
-```bash
-python run.py 
-```  
-
-* 如果要使用自己的数据，可以外部传入参数，请注意，**path 是本地文件，且仅支持相对路径**.  
-
-#### command:  
-```bash
-python run.py --audio_path example/audio.wav --video_path example/video.mp4
-```  
-#### gradio:  
-```bash
-python app.py
-# 请等待模型初始化完成后提交任务
-```
-华为云镜像 mirrors.huaweicloud.com
-### ssh 网络隧道
-```
-ssh -p 12345 -fN -L 0.0.0.0:16753:localhost:9999 root@219.135.666.245
-
-```
+## 安装cuDNN
+conda install cudnn
 
 1. 安装 ImageMagick (最关键的一步)
 您需要在您的 Linux 系统上安装 ImageMagick。根据您的发行版，使用以下命令之一：
@@ -146,24 +124,53 @@ Xml
 保存文件后，无需重启服务，MoviePy 就能正常调用它了。
 
 
-## mysql启动
+## mysql启动 
+ [安装参考这个文件](MySQL_安装教程.md)
+```bash
 sudo mysqld_safe --user=mysql &
+```
 ## redis 启动
+[安装参考这个文件](REDIS_MIGRATION_README.md)
+```bash
 /etc/init.d/redis-server restart
+```
 
+## 安装asr环境
+```bash
+conda create -n py10 python=3.10 -y 
+conda activate py10
+pip install -r py10req.txt
+```
+## 启动数字人
+启动前修改server.sh 替换项目目录为自己的目录和conda对应的python路径 替换这些内容
+```bash
+SERVICE_CMD="/root/miniconda3/envs/heygem/bin/python"
+SERVICE_SCRIPT="/mnt/d/HeyGem-Linux-Python-Hack/management_api.py"
+LOGFILE="/mnt/d/HeyGem-Linux-Python-Hack/log/dh.log"
+SERVICE_DIR="/mnt/d/HeyGem-Linux-Python-Hack"
+
+nohup /root/miniconda3/envs/heygem/bin/python -m uvicorn material_management:upload_app --host 0.0.0.0 --port 8882 --workers 8 >> /tmp/material_management.log 2>&1 &
+echo "material_management 服务已启动 (端口: 8882)"
+
+# 启动 download_server 服务
+nohup /root/miniconda3/envs/heygem/bin/python -m uvicorn download_server:app --host 0.0.0.0 --port 8881 --workers 8 >> /tmp/download_server.log 2>&1 &
+echo "download_server 服务已启动 (端口: 8881)"
+
+sleep 2
+
+# 启动 zm.srt_server 服务
+nohup /root/miniconda3/envs/py10/bin/python -m gunicorn -w 1 -k gthread -t 3600 --threads 3 -b 0.0.0.0:8883 --timeout 3600 --log-level info zm.srt_server:app >> /tmp/srt_server.log 2>&1 &
+echo "zm.srt_server 服务已启动 (端口: 8883)"
+```
+bash server.sh restart
+
+## 安装tts环境
+```bash
+conda create -n index-tts-vllm python=3.12
+conda activate index-tts-vllm
+```
 ## tts启动命令
-cd /mnt/public/index-tts-vllm && VLLM_USE_V1=0 /mnt/public/miniconda3/envs/index-tts-vllm/bin/python api_server.py --model_dir /mnt/public/index-tts-vllm/model --port 11996
-
-## 启动下载服务
-uvicorn download_server:app --host 0.0.0.0 --port 8881 --workers 8 &
-## 启动上传服务
-uvicorn material_management:upload_app  --host 0.0.0.0 --port 8882 --workers 8 &
+运行前替换/mnt/public/miniconda3/envs/index-tts-vllm/bin/python 为你本地的index-tts-vllm环境的python路径
+cd  /mnt/public/index-tts-vllm && INDEXTTS_USE_CUDA_KERNEL=0 VLLM_USE_V1=0 /mnt/public/miniconda3/envs/index-tts-vllm/bin/python api_server.py --model_dir /mnt/public/index-tts-vllm/model --port 11996 --gpu_memory_utilization 0.3
 
 
-pip install moviepy numpy pillow
-
-conda config --add channels conda-forge
-conda config --set channel_priority strict
-
-# 安装cuDNN
-conda install cudnn

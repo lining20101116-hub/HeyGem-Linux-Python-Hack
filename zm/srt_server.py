@@ -191,7 +191,32 @@ class WhisperService:
                 os.remove(file_path)
         except Exception as e:
             logger.warning(f"⚠️ 清理临时文件失败: {e}")
+    def _split_text_into_lines(self, text: str, max_chars: int = 12) -> List[str]:
+        """
+        将一段文本按最大字符数切分为多行，优先在标点/空格处断开，且移除所有标点。
+        """
+        # 1. 移除所有标点符号
+        PUNCTUATION = '，。！？；：""''（）【】《》〈〉‘’“”…—–.!?,:;()[]{} \n\r\t'
+        cleaned = ''.join(ch for ch in text if ch not in PUNCTUATION)
 
+        if not cleaned:
+            return []
+
+        lines = []
+        current = ""
+
+        for char in cleaned:
+            # 如果加上这个字会超长，就先提交当前行
+            if len(current) + 1 > max_chars:
+                lines.append(current)
+                current = char
+            else:
+                current += char
+
+        if current:
+            lines.append(current)
+
+        return lines
     def _worker(self):
         while True:
             try:
@@ -215,10 +240,10 @@ class WhisperService:
                         language="zh",
                         vad_filter=True,
                         vad_parameters=dict(
-                            min_silence_duration_ms=500,
+                            min_silence_duration_ms=300,
                             speech_pad_ms=200
                         ),
-                        word_timestamps=False,
+                        word_timestamps=True,
                         temperature=0.0,  # 确定性输出
                         best_of=5,  # 增加候选数量
                         patience=1.0  # 耐心参数
@@ -228,11 +253,87 @@ class WhisperService:
 
                     subs = pysubs2.SSAFile()
                     for seg in segments:
-                        start = int(seg.start * 1000)
-                        end = int(seg.end * 1000)
-                        text = seg.text.strip()
-                        if text:  # 只添加非空文本
-                            subs.append(pysubs2.SSAEvent(start=start, end=end, text=text))
+                        if not hasattr(seg, "words") or not seg.words:
+                            text = seg.text.strip()
+                            if text:
+                                lines = self._split_text_into_lines(text, max_chars=12)
+                                total_duration = seg.end - seg.start  # 秒
+                                if len(lines) == 0:
+                                    continue
+                                # 平均分配时间（简单策略）
+                                avg_duration_per_line = total_duration / len(lines)
+                                for i, line in enumerate(lines):
+                                    if not line.strip():
+                                        continue
+                                    start = int((seg.start + i * avg_duration_per_line) * 1000)
+                                    end = int((seg.start + (i + 1) * avg_duration_per_line) * 1000)
+                                    # 防止 end 超过 seg.end
+                                    if i == len(lines) - 1:
+                                        end = int(seg.end * 1000)
+                                    subs.append(pysubs2.SSAEvent(start=start, end=end, text=line))
+                            continue
+                        # 定义要移除的标点（用于清洗显示文本）
+                        PUNCTUATION_TO_REMOVE = set('，。！？；：""''（）【】《》〈〉‘’“”…—–.!?,:;()[]{}')
+
+                        # 定义用于判断“是否应断句”的结束标点（保留原逻辑）
+                        END_PUNCTUATION = {
+                            '。', '！', '？', '…', '；', '：', '”', '’', '）', '】', '}', ']', ')',
+                            '.', '!', '?', '"', '}', ']', ')'
+                        }
+                        # 按词切分，组合成小粒度字幕
+                        max_duration = 4000  # 最大持续时间（ms）
+                        max_chars = 20       # 最大字符数
+                        current_text = ""
+                        current_start = None
+                        current_end = None
+
+                        for word_info in seg.words:
+                            raw_word = word_info.word  # 原始带标点的词
+                            start_ms = int(word_info.start * 1000)
+                            end_ms = int(word_info.end * 1000)
+
+                            # 清洗：移除所有标点，仅保留文字内容
+                            cleaned_word = ''.join(ch for ch in raw_word if ch not in PUNCTUATION_TO_REMOVE)
+
+                            # 跳过纯标点词（如单独的 "，" 或 "。"）
+                            if not cleaned_word.strip():
+                                # 但仍可能触发断句（比如遇到句号）
+                                if raw_word.strip() and any(ch in END_PUNCTUATION for ch in raw_word):
+                                    should_split = True
+                                else:
+                                    continue
+                            else:
+                                # 判断是否需要断句
+                                should_split = (
+                                    (current_start is not None and (end_ms - current_start) > max_duration) or
+                                    (current_text and len(current_text + cleaned_word) > max_chars) or
+                                    (raw_word.strip() and any(ch in END_PUNCTUATION for ch in raw_word))
+                                )
+
+                            if should_split:
+                                if current_text.strip():
+                                    subs.append(pysubs2.SSAEvent(
+                                        start=current_start,
+                                        end=current_end,
+                                        text=current_text.strip()
+                                    ))
+                                # 开启新片段
+                                current_text = cleaned_word
+                                current_start = start_ms
+                                current_end = end_ms
+                            else:
+                                if current_start is None:
+                                    current_start = start_ms
+                                current_text += cleaned_word
+                                current_end = end_ms
+
+                        # 添加最后一段
+                        if current_text.strip():
+                            subs.append(pysubs2.SSAEvent(
+                                start=current_start,
+                                end=current_end,
+                                text=current_text.strip()
+                            ))
 
                     os.makedirs(os.path.dirname(output_srt), exist_ok=True)
                     subs.save(output_srt, encoding="utf-8")

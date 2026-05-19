@@ -1,0 +1,28 @@
+# HeyGem管理系统配置文件示例
+# 复制此文件为 config.ini 并根据实际情况修改配置
+
+[SERVER]
+# 下载服务器基础URL
+download_base = http://0.0.0.0:8881/
+# 上传服务器基础URL
+upload_base = http://0.0.0.0:8881/
+
+[VIDEO_SYNTHESIS]
+# 视频合成工作线程数量
+num_workers = 1
+# 工作线程超时时间（秒）
+worker_timeout = 600
+
+[DATABASE]
+# 数据库连接配置（如果需要）
+# host = localhost
+# port = 3306
+# username = root
+# password = password
+# database = heygem
+
+[LOGGING]
+# 日志级别：DEBUG, INFO, WARNING, ERROR
+# level = INFO
+# 日志文件路径
+# file = logs/app.log

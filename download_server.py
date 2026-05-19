@@ -153,6 +153,10 @@ def preview_material(material_uuid: str, db: Session = Depends(get_db_with_pool)
 from mix_management import register_mix_download_api
 register_mix_download_api(app)
 
+# 注册分组混剪下载API
+from grouped_mix_management import register_grouped_mix_download_api
+register_grouped_mix_download_api(app)
+
 if __name__ == "__main__":
     import uvicorn
     # 单独启动下载服务，端口可以自定义，例如8881

@@ -879,7 +879,7 @@ function renderTasksTable() {
                             <i class="bi bi-pencil"></i>
                         </button>
                     ` : ''}
-                    ${task.task_status === 'new' ? `
+                    ${task.task_status === 'new' || task.task_status === 'failed' ? `
                         <button class="btn btn-outline-success"
                                 data-task-uuid="${task.task_uuid}"
                                 data-content="${(task.content || '').replace(/"/g, '&quot;').replace(/'/g, '&#39;')}"

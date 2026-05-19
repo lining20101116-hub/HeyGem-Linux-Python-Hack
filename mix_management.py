@@ -520,7 +520,7 @@ def process_mix_video(mix_uuid: str):
         #     return
 
         # 合成视频
-        output_video_path = os.path.join(output_dir, f"{material.file_name}")
+        output_video_path = os.path.join(output_dir, "output.mp4")
         try:
             merge_digital_with_material(
                 digital_video=digital_video_path,

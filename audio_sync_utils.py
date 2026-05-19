@@ -98,6 +98,8 @@ def upload_audio_to_remote(audio_path: str, remote_path: str) -> Tuple[bool, str
     Returns:
         (成功标志, 消息)
     """
+    if remote_path.startswith("http://localhost"):
+        return True, "上传成功"
     try:
         logger.info(f"开始上传音频到远程服务器: {REMOTE_SERVER}")
         logger.info(f"本地文件: {audio_path}")

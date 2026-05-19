@@ -98,7 +98,60 @@ def migrate_database():
                     print("✅ tasks.subtitle_option 列添加成功")
                 else:
                     print("ℹ️  tasks.subtitle_option 列已存在")
-
+                            # 检查并添加 groups 表的唯一约束
+                print("�� 检查 groups 表...")
+                
+                # 检查是否存在重复的分组名称（同一用户下）
+                cursor.execute("""
+                    SELECT user_id, name, COUNT(*) as count
+                    FROM groups 
+                    GROUP BY user_id, name 
+                    HAVING COUNT(*) > 1
+                """)
+                
+                duplicates = cursor.fetchall()
+                if duplicates:
+                    print(f"⚠️  发现 {len(duplicates)} 组重复的分组名称，正在清理...")
+                    for user_id, name, count in duplicates:
+                        # 保留最新的分组，删除其他重复的分组
+                        cursor.execute("""
+                            DELETE FROM groups 
+                            WHERE user_id = %s AND name = %s 
+                            AND id NOT IN (
+                                SELECT id FROM (
+                                    SELECT id FROM groups 
+                                    WHERE user_id = %s AND name = %s 
+                                    ORDER BY created_time DESC 
+                                    LIMIT 1
+                                ) as latest
+                            )
+                        """, (user_id, name, user_id, name))
+                        print(f"   清理用户 {user_id} 的分组 '{name}'，删除了 {count-1} 个重复项")
+                
+                # 检查是否已存在唯一约束
+                cursor.execute("""
+                    SELECT COUNT(*) 
+                    FROM information_schema.table_constraints 
+                    WHERE table_schema = %s 
+                    AND table_name = 'groups' 
+                    AND constraint_name = 'uq_user_group_name'
+                """, (database,))
+                
+                constraint_exists = cursor.fetchone()[0] > 0
+                
+                if not constraint_exists:
+                    print("🔧 添加 groups 表的唯一约束...")
+                    cursor.execute("""
+                        ALTER TABLE groups 
+                        ADD CONSTRAINT uq_user_group_name 
+                        UNIQUE (user_id, name)
+                    """)
+                    print("✅ 成功添加唯一约束 uq_user_group_name")
+                else:
+                    print("✅ 唯一约束 uq_user_group_name 已存在")
+                
+                connection.commit()
+                print("✅ groups 表迁移完成")
             connection.commit()
             print("🎉 数据库迁移完成！")
             return True

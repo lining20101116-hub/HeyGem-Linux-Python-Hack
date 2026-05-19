@@ -53,9 +53,9 @@ def get_subtitle_color_style(work_id: str) -> str:
             task = db.query(Task).filter(Task.task_uuid == work_id).first()
             if task and task.subtitle_option:
                 if task.subtitle_option == '黑':
-                    return ":force_style='FontName=WenQuanYi Zen Hei,PrimaryColour=&H000000&'"
+                    return ":force_style='FontName=WenQuanYi Zen Hei,FontSize=36,PrimaryColour=&H000000&'"
                 elif task.subtitle_option == '白':
-                    return ":force_style='FontName=WenQuanYi Zen Hei,PrimaryColour=&HFFFFFF&'"
+                    return ":force_style='FontName=WenQuanYi Zen Hei,FontSize=36,PrimaryColour=&HFFFFFF&'"
                 else:  # '无' 或其他值
                     return ""
             else:
@@ -137,7 +137,7 @@ def generate_audio(content: str, task_id: str, task_dir: str, video_path: str) -
             db = next(get_db())
             try:
                 update_task_status(db, task_id, "failed",
-                                   error_reason=error_msg)
+                                  error_reason=error_msg)
                 logger.info(f"已更新任务 {task_id} 状态为失败")
             except Exception as db_error:
                 logger.error(f"更新任务状态失败: {str(db_error)}")
@@ -149,12 +149,13 @@ def generate_audio(content: str, task_id: str, task_dir: str, video_path: str) -
         # 确保使用绝对路径
         abs_ref_audio_path = os.path.abspath(ref_audio_path)
         logger.info(f"找到参考音频文件: {abs_ref_audio_path}")
-        result_path = normalize_video_path(ref_audio_path)
+        #result_path = normalize_video_path(ref_audio_path)
+        content =content.replace(";", "。").replace(":", "。")
         # 调用 GPT-SoVITS API
-        url = "http://192.168.10.135:11996/tts_url"
+        url = "http://localhost:11996/tts_url"
         params = {
             "text": content,
-            "audio_paths": [ f"data/{result_path}" ],
+            "audio_paths": [ abs_ref_audio_path ],
             "speed":1.0
         }
         logger.info(
@@ -628,7 +629,7 @@ def drivered_video_pn(code, drivered_queue, drivered_path, audio_wenet_feature, 
                 logger.info('drivered_video >>>>>>>>>>>>>>>>>>>> 开始倒循环')
                 for frame_re_index in range(count_f, 0, -1):
                     logger.info(f'frame_re_index: {frame_re_index}')
-                    frame = cv2.imread(os.path.join(GlobalConfig.instance().temp_dir,code,  f'{frame_re_index}.png'))
+                    frame = cv2.imread(os.path.join(GlobalConfig.instance().temp_dir,code, f'{frame_re_index}.png'))
                     drivered_list.append(frame)
                     wenet_feature_list.append(audio_wenet_feature[current_idx])
                     current_idx += 1
@@ -851,7 +852,7 @@ class VideoSynthesizerWorker:
             db = get_db_session()
             try:
                 update_task_status(db, task_id, "processing",
-                                 error_reason="正在生成音频...")
+                                error_reason="正在生成音频...")
             finally:
                 db.close()
 

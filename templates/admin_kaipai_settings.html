@@ -1,0 +1,393 @@
+{% extends "base.html" %}
+
+{% block title %}开拍配置管理 - HeyGem 管理系统{% endblock %}
+
+{% block page_title %}开拍配置管理{% endblock %}
+
+{% block page_actions %}
+<div class="d-flex gap-2">
+    <button type="button" class="btn btn-success" onclick="refreshKaipaiConfigs()">
+        <i class="bi bi-arrow-clockwise"></i> 刷新
+    </button>
+    <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#createKaipaiConfigModal">
+        <i class="bi bi-plus"></i> 添加配置
+    </button>
+    <button type="button" class="btn btn-info" onclick="viewKaipaiRecipes()">
+        <i class="bi bi-box"></i> 查看模板库
+    </button>
+</div>
+{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-12">
+        <div class="alert alert-info">
+            <i class="bi bi-info-circle"></i>
+            <strong>使用说明：</strong>
+            <ol class="mb-0 mt-2">
+                <li>配置开拍API的 <code>Access-Token</code> 和 <code>__mt_web_access_token__</code></li>
+                <li>只能有一个配置处于启用状态</li>
+                <li>配置完成后，前往 <strong>网感设置</strong> 页面点击"同步开拍模板"按钮加载最新模板</li>
+                <li>同步后的模板可在创建分组混剪时选择使用</li>
+            </ol>
+        </div>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-body">
+        <div class="table-responsive">
+            <table class="table table-hover">
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>Access Token</th>
+                        <th>MT Web Access Token</th>
+                        <th>描述</th>
+                        <th>启用状态</th>
+                        <th>创建时间</th>
+                        <th>操作</th>
+                    </tr>
+                </thead>
+                <tbody id="kaipaiConfigsTable">
+                    <tr>
+                        <td colspan="7" class="text-center">加载中...</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- Create Kaipai Config Modal -->
+<div class="modal fade" id="createKaipaiConfigModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">添加开拍配置</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form id="createKaipaiConfigForm">
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label for="accessToken" class="form-label">
+                            Access-Token <span class="text-danger">*</span>
+                        </label>
+                        <textarea class="form-control font-monospace" id="accessToken" name="access_token" 
+                                  rows="3" required placeholder="粘贴 Access-Token..."></textarea>
+                        <div class="form-text">从开拍平台获取的 Access-Token</div>
+                    </div>
+                    <div class="mb-3">
+                        <label for="mtWebAccessToken" class="form-label">
+                            __mt_web_access_token__ <span class="text-danger">*</span>
+                        </label>
+                        <textarea class="form-control font-monospace" id="mtWebAccessToken" name="mt_web_access_token" 
+                                  rows="3" required placeholder="粘贴 __mt_web_access_token__..."></textarea>
+                        <div class="form-text">从开拍平台Cookie中获取</div>
+                    </div>
+                    <div class="mb-3">
+                        <label for="description" class="form-label">配置描述</label>
+                        <input type="text" class="form-control" id="description" name="description" 
+                               placeholder="例如：生产环境配置">
+                        <div class="form-text">用于标识此配置的用途</div>
+                    </div>
+                    <div class="mb-3">
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" id="isActive" name="is_active" checked>
+                            <label class="form-check-label" for="isActive">
+                                启用此配置
+                            </label>
+                        </div>
+                        <div class="form-text text-warning">
+                            <i class="bi bi-exclamation-triangle"></i> 
+                            启用新配置将自动禁用其他配置
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                    <button type="submit" class="btn btn-primary">
+                        <i class="bi bi-check-lg"></i> 保存配置
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Edit Kaipai Config Modal -->
+<div class="modal fade" id="editKaipaiConfigModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">编辑开拍配置</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form id="editKaipaiConfigForm">
+                <input type="hidden" id="editConfigId" name="config_id">
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label for="editAccessToken" class="form-label">
+                            Access-Token <span class="text-danger">*</span>
+                        </label>
+                        <textarea class="form-control font-monospace" id="editAccessToken" name="access_token" 
+                                  rows="3" required></textarea>
+                    </div>
+                    <div class="mb-3">
+                        <label for="editMtWebAccessToken" class="form-label">
+                            __mt_web_access_token__ <span class="text-danger">*</span>
+                        </label>
+                        <textarea class="form-control font-monospace" id="editMtWebAccessToken" name="mt_web_access_token" 
+                                  rows="3" required></textarea>
+                    </div>
+                    <div class="mb-3">
+                        <label for="editDescription" class="form-label">配置描述</label>
+                        <input type="text" class="form-control" id="editDescription" name="description">
+                    </div>
+                    <div class="mb-3">
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" id="editIsActive" name="is_active">
+                            <label class="form-check-label" for="editIsActive">
+                                启用此配置
+                            </label>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                    <button type="submit" class="btn btn-primary">
+                        <i class="bi bi-check-lg"></i> 保存修改
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Kaipai Recipes Modal -->
+<div class="modal fade" id="kaipaiRecipesModal" tabindex="-1">
+    <div class="modal-dialog modal-xl">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">开拍模板库</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="alert alert-warning">
+                    <i class="bi bi-info-circle"></i>
+                    模板库需要先在<strong>网感设置</strong>页面点击"同步开拍模板"按钮进行同步
+                </div>
+                <div class="table-responsive">
+                    <table class="table table-sm">
+                        <thead>
+                            <tr>
+                                <th>模板ID</th>
+                                <th>模板名称</th>
+                                <th>缩略图</th>
+                                <th>类型</th>
+                                <th>付费类型</th>
+                                <th>同步时间</th>
+                            </tr>
+                        </thead>
+                        <tbody id="kaipaiRecipesTable">
+                            <tr>
+                                <td colspan="6" class="text-center">加载中...</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">关闭</button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+let kaipaiConfigs = [];
+
+document.addEventListener('DOMContentLoaded', function() {
+    loadKaipaiConfigs();
+    
+    // Create form
+    document.getElementById('createKaipaiConfigForm').addEventListener('submit', handleCreateKaipaiConfig);
+    
+    // Edit form
+    document.getElementById('editKaipaiConfigForm').addEventListener('submit', handleEditKaipaiConfig);
+});
+
+async function loadKaipaiConfigs() {
+    try {
+        const response = await axios.get('/api/kaipai/configs');
+        kaipaiConfigs = response.data.data;
+        renderKaipaiConfigsTable();
+    } catch (error) {
+        console.error('Failed to load kaipai configs:', error);
+        showAlert('加载开拍配置失败', 'danger');
+        document.getElementById('kaipaiConfigsTable').innerHTML = 
+            '<tr><td colspan="7" class="text-center text-danger">加载失败</td></tr>';
+    }
+}
+
+function renderKaipaiConfigsTable() {
+    const tbody = document.getElementById('kaipaiConfigsTable');
+    
+    if (kaipaiConfigs.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="7" class="text-center">暂无配置，请点击"添加配置"按钮</td></tr>';
+        return;
+    }
+    
+    tbody.innerHTML = kaipaiConfigs.map(config => `
+        <tr>
+            <td>${config.id}</td>
+            <td>
+                <code class="text-truncate d-inline-block" style="max-width: 200px;" 
+                      title="${config.access_token}">${config.access_token}</code>
+            </td>
+            <td>
+                <code class="text-truncate d-inline-block" style="max-width: 200px;" 
+                      title="${config.mt_web_access_token}">${config.mt_web_access_token}</code>
+            </td>
+            <td>${config.description || '-'}</td>
+            <td>
+                <span class="badge bg-${config.is_active === 'true' ? 'success' : 'secondary'}">
+                    ${config.is_active === 'true' ? '已启用' : '未启用'}
+                </span>
+            </td>
+            <td>${formatDateTime(config.created_time)}</td>
+            <td>
+                <button class="btn btn-sm btn-outline-primary" onclick="editKaipaiConfig(${config.id})">
+                    <i class="bi bi-pencil"></i>
+                </button>
+                <button class="btn btn-sm btn-outline-danger" onclick="deleteKaipaiConfig(${config.id})">
+                    <i class="bi bi-trash"></i>
+                </button>
+            </td>
+        </tr>
+    `).join('');
+}
+
+async function handleCreateKaipaiConfig(e) {
+    e.preventDefault();
+    
+    const formData = new FormData(e.target);
+    const data = {
+        access_token: formData.get('access_token').trim(),
+        mt_web_access_token: formData.get('mt_web_access_token').trim(),
+        description: formData.get('description')?.trim() || null,
+        is_active: formData.get('is_active') ? 'true' : 'false'
+    };
+    
+    if (!data.access_token || !data.mt_web_access_token) {
+        showAlert('Access Token 和 MT Web Access Token 不能为空', 'danger');
+        return;
+    }
+    
+    try {
+        const response = await axios.post('/api/kaipai/configs', data);
+        showAlert('开拍配置创建成功', 'success');
+        bootstrap.Modal.getInstance(document.getElementById('createKaipaiConfigModal')).hide();
+        e.target.reset();
+        loadKaipaiConfigs();
+    } catch (error) {
+        console.error('Failed to create kaipai config:', error);
+        showAlert(error.response?.data?.detail || '创建失败', 'danger');
+    }
+}
+
+async function handleEditKaipaiConfig(e) {
+    e.preventDefault();
+    
+    const formData = new FormData(e.target);
+    const configId = formData.get('config_id');
+    const data = {
+        access_token: formData.get('access_token').trim(),
+        mt_web_access_token: formData.get('mt_web_access_token').trim(),
+        description: formData.get('description')?.trim() || null,
+        is_active: formData.get('is_active') ? 'true' : 'false'
+    };
+    
+    try {
+        const response = await axios.put(`/api/kaipai/configs/${configId}`, data);
+        showAlert('开拍配置更新成功', 'success');
+        bootstrap.Modal.getInstance(document.getElementById('editKaipaiConfigModal')).hide();
+        loadKaipaiConfigs();
+    } catch (error) {
+        console.error('Failed to update kaipai config:', error);
+        showAlert(error.response?.data?.detail || '更新失败', 'danger');
+    }
+}
+
+function editKaipaiConfig(configId) {
+    const config = kaipaiConfigs.find(c => c.id === configId);
+    if (!config) return;
+    
+    document.getElementById('editConfigId').value = config.id;
+    document.getElementById('editAccessToken').value = config.access_token;
+    document.getElementById('editMtWebAccessToken').value = config.mt_web_access_token;
+    document.getElementById('editDescription').value = config.description || '';
+    document.getElementById('editIsActive').checked = config.is_active === 'true';
+    
+    new bootstrap.Modal(document.getElementById('editKaipaiConfigModal')).show();
+}
+
+async function deleteKaipaiConfig(configId) {
+    if (!confirm('确定要删除此配置吗？')) {
+        return;
+    }
+    
+    try {
+        const response = await axios.delete(`/api/kaipai/configs/${configId}`);
+        showAlert('删除成功', 'success');
+        loadKaipaiConfigs();
+    } catch (error) {
+        console.error('Failed to delete kaipai config:', error);
+        showAlert(error.response?.data?.detail || '删除失败', 'danger');
+    }
+}
+
+function refreshKaipaiConfigs() {
+    loadKaipaiConfigs();
+}
+
+async function viewKaipaiRecipes() {
+    try {
+        const response = await axios.get('/api/kaipai/recipes');
+        const recipes = response.data.data;
+        
+        const tbody = document.getElementById('kaipaiRecipesTable');
+        
+        if (recipes.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="6" class="text-center">暂无模板，请先在网感设置页面同步</td></tr>';
+        } else {
+            tbody.innerHTML = recipes.map(recipe => `
+                <tr>
+                    <td><code>${recipe.recipe_id}</code></td>
+                    <td>${recipe.recipe_name}</td>
+                    <td>
+                        ${recipe.thumbnail ? `<img src="${recipe.thumbnail}" style="max-width: 100px; max-height: 60px;">` : '-'}
+                    </td>
+                    <td>${recipe.recipe_type || '-'}</td>
+                    <td>${recipe.pay_type === 0 ? '免费' : recipe.pay_type === 1 ? '付费' : '-'}</td>
+                    <td>${formatDateTime(recipe.created_time)}</td>
+                </tr>
+            `).join('');
+        }
+        
+        new bootstrap.Modal(document.getElementById('kaipaiRecipesModal')).show();
+    } catch (error) {
+        console.error('Failed to load kaipai recipes:', error);
+        showAlert('加载模板库失败', 'danger');
+    }
+}
+
+function formatDateTime(dateString) {
+    const date = new Date(dateString);
+    return date.toLocaleString('zh-CN');
+}
+</script>
+{% endblock %}
+

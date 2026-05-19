@@ -170,10 +170,20 @@ document.addEventListener('DOMContentLoaded', function() {
                 // Login successful
                 showAlert('登录成功，正在跳转...', 'success');
                 setTimeout(() => {
-                    if (response.data.user_type === 'admin') {
-                        window.location.href = '/admin/dashboard';
+                    // 检查是否有重定向参数
+                    const urlParams = new URLSearchParams(window.location.search);
+                    const redirectUrl = urlParams.get('redirect');
+                    
+                    if (redirectUrl) {
+                        // 如果有重定向URL，跳转到该URL
+                        window.location.href = decodeURIComponent(redirectUrl);
                     } else {
-                        window.location.href = '/user/dashboard';
+                        // 否则跳转到默认的仪表板
+                        if (response.data.user_type === 'admin') {
+                            window.location.href = '/admin/dashboard';
+                        } else {
+                            window.location.href = '/user/dashboard';
+                        }
                     }
                 }, 1000);
             } else {

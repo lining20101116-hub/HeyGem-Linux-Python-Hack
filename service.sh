@@ -4,7 +4,7 @@
 # 用法: ./service.sh start|stop|restart
 
 SERVICE_CMD="/root/miniconda3/envs/heygem/bin/python"
-SERVICE_SCRIPT="/mnt/d/HeyGem-Linux-Python-Hack/management_api.py"
+SERVICE_SCRIPT="/mnt/d/HeyGem-Linux-Python-Hack/main.py"
 LOGFILE="/mnt/d/HeyGem-Linux-Python-Hack/log/dh.log"
 SERVICE_DIR="/mnt/d/HeyGem-Linux-Python-Hack"
 
@@ -19,7 +19,8 @@ start_service() {
     echo "Redis 已启动"
     
     # 启动 MySQL
-    /etc/init.d/mysql restart > /dev/null 2>&1 &
+    # /etc/init.d/mysql restart > /dev/null 2>&1 &
+    sudo mysqld_safe --user=mysql > /dev/null 2>&1 &
     echo "MySQL 已启动"
     
     # 等待基础服务启动
@@ -40,6 +41,10 @@ start_service() {
     # 启动 zm.srt_server 服务
     nohup /root/miniconda3/envs/py10/bin/python -m gunicorn -w 1 -k gthread -t 3600 --threads 3 -b 0.0.0.0:8883 --timeout 3600 --log-level info zm.srt_server:app >> /tmp/srt_server.log 2>&1 &
     echo "zm.srt_server 服务已启动 (端口: 8883)"
+    
+    # 启动 index-tts-vllm 服务
+    cd /mnt/d/HeyGem-Linux-Python-Hack/index-tts-vllm && nohup env INDEXTTS_USE_CUDA_KERNEL=0 VLLM_USE_V1=0 /root/miniconda3/envs/index-tts-vllm/bin/python api_server.py --model_dir /mnt/d/HeyGem-Linux-Python-Hack/index-tts-vllm/model --port 11996 --gpu_memory_utilization 0.3 >> /tmp/index_tts_vllm.log 2>&1 &
+    echo "index-tts-vllm 服务已启动 (端口: 11996)"
     
     sleep 25
     
@@ -63,7 +68,8 @@ stop_service() {
     pkill -f "uvicorn material_management:upload_app"
     pkill -f "uvicorn download_server:app"
     pkill -f "gunicorn.*zm.srt_server:app"
-    pkill -f "python.*management_api.py"
+    pkill -f "python.*api_server.py"
+    pkill -f "python.*main.py"
     
     # 等待进程停止
     sleep 3
@@ -71,7 +77,8 @@ stop_service() {
     # 强制杀死任何残留的相关进程
     pkill -9 -f "uvicorn" 2>/dev/null || true
     pkill -9 -f "gunicorn" 2>/dev/null || true
-    pkill -9 -f "management_api.py" 2>/dev/null || true
+    pkill -9 -f "api_server.py" 2>/dev/null || true
+    pkill -9 -f "main.py" 2>/dev/null || true
     
     echo "所有服务已停止"
 }
