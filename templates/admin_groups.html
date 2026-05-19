@@ -28,11 +28,20 @@
 
 {% block content %}
 <div class="card">
+    <div class="card-header d-flex justify-content-between align-items-center py-2">
+        <span></span>
+        <button type="button" class="btn btn-sm btn-outline-danger" onclick="batchDeleteGroups()" id="batchDeleteBtn" disabled>
+            <i class="bi bi-trash"></i> 批量删除 (<span id="selectedCount">0</span>)
+        </button>
+    </div>
     <div class="card-body">
         <div class="table-responsive">
             <table class="table table-hover">
                 <thead>
                     <tr>
+                        <th style="width: 40px;">
+                            <input type="checkbox" class="form-check-input" id="selectAll" onchange="toggleSelectAll()">
+                        </th>
                         <th>ID</th>
                         <th>分组名称</th>
                         <th>分类</th>
@@ -44,7 +53,7 @@
                 </thead>
                 <tbody id="groupsTable">
                     <tr>
-                        <td colspan="7" class="text-center">加载中...</td>
+                        <td colspan="8" class="text-center">加载中...</td>
                     </tr>
                 </tbody>
             </table>
@@ -182,6 +191,9 @@ function renderGroupsTable() {
     
     tbody.innerHTML = groups.map(group => `
         <tr>
+            <td>
+                <input type="checkbox" class="form-check-input group-checkbox" value="${group.group_uuid}" onchange="updateSelectedCount()">
+            </td>
             <td>${group.id}</td>
             <td>${group.name}</td>
             <td>
@@ -324,6 +336,67 @@ function refreshGroups() {
 function formatDateTime(dateString) {
     const date = new Date(dateString);
     return date.toLocaleString('zh-CN');
+}
+
+function toggleSelectAll() {
+    const selectAll = document.getElementById('selectAll');
+    const checkboxes = document.querySelectorAll('.group-checkbox');
+    checkboxes.forEach(cb => cb.checked = selectAll.checked);
+    updateSelectedCount();
+}
+
+function updateSelectedCount() {
+    const checkboxes = document.querySelectorAll('.group-checkbox:checked');
+    const count = checkboxes.length;
+    document.getElementById('selectedCount').textContent = count;
+    document.getElementById('batchDeleteBtn').disabled = count === 0;
+
+    // Update select all checkbox state
+    const allCheckboxes = document.querySelectorAll('.group-checkbox');
+    const selectAll = document.getElementById('selectAll');
+    if (allCheckboxes.length > 0) {
+        selectAll.checked = checkboxes.length === allCheckboxes.length;
+        selectAll.indeterminate = checkboxes.length > 0 && checkboxes.length < allCheckboxes.length;
+    }
+}
+
+async function batchDeleteGroups() {
+    const checkboxes = document.querySelectorAll('.group-checkbox:checked');
+    const groupUuids = Array.from(checkboxes).map(cb => cb.value);
+
+    if (groupUuids.length === 0) {
+        showAlert('请选择要删除的分组', 'warning');
+        return;
+    }
+
+    if (!confirm(`确定要删除选中的 ${groupUuids.length} 个分组吗？删除后无法恢复。`)) {
+        return;
+    }
+
+    try {
+        const response = await axios.post('/api/groups/batch_delete', {
+            group_uuids: groupUuids
+        });
+
+        const result = response.data;
+        if (result.success_count > 0 || result.fail_count > 0) {
+            let message = `批量删除完成！成功: ${result.success_count} 条`;
+            if (result.fail_count > 0) {
+                message += `，失败: ${result.fail_count} 条`;
+            }
+            showAlert(message, result.fail_count > 0 ? 'warning' : 'success');
+        }
+
+        // Reset select all checkbox
+        document.getElementById('selectAll').checked = false;
+        updateSelectedCount();
+
+        // Reload the list
+        loadGroups(currentPage);
+    } catch (error) {
+        console.error('Failed to batch delete groups:', error);
+        showAlert(error.response?.data?.detail || '批量删除失败', 'danger');
+    }
 }
 </script>
 {% endblock %}

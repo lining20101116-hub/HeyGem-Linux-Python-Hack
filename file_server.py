@@ -9,11 +9,10 @@ from fastapi.middleware.cors import CORSMiddleware
 
 app = FastAPI(title="大文件下载服务", version="1.0")
 
-# 基础存储路径
-#BASE_STORAGE_PATH = "/mnt/d/index-tts-vllm/data"
-
-BASE_STORAGE_PATH = Path("/mnt/d/WSL")
-BASE_STORAGE_PATH.mkdir(exist_ok=True)
+# 基础存储路径（Windows本地）
+# 支持相对路径或绝对路径
+BASE_STORAGE_PATH = Path("./data/files")
+BASE_STORAGE_PATH.mkdir(parents=True, exist_ok=True)
 
 # 允许跨域（可选）
 app.add_middleware(

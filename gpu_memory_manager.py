@@ -20,6 +20,7 @@ import time
 import threading
 import subprocess
 import configparser
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from datetime import datetime, timedelta
 from typing import Dict, List, Optional
 
@@ -149,29 +150,34 @@ class GPUMemoryManager:
             return []
 
     def cleanup_pytorch_cache(self) -> int:
-        """清理PyTorch CUDA缓存"""
+        """清理PyTorch CUDA缓存（在独立进程中执行，避免阻塞主线程GIL）"""
         freed_mb = 0
         try:
-            import torch
-            if torch.cuda.is_available():
-                # 记录清理前的显存
-                before = self.get_gpu_memory_info()
+            before = self.get_gpu_memory_info()
 
-                # 清理缓存
-                torch.cuda.empty_cache()
-                torch.cuda.synchronize()
+            # 在独立进程中执行 torch.cuda.empty_cache() + gc.collect()
+            # 避免 GIL 阻塞 uvicorn 事件循环
+            result = subprocess.run(
+                ['python', '-c',
+                 'import torch; import gc; '
+                 'torch.cuda.empty_cache() if torch.cuda.is_available() else None; '
+                 'gc.collect()'],
+                capture_output=True, text=True, timeout=10
+            )
 
-                # 强制垃圾回收
-                gc.collect()
+            # 也在当前进程做一次轻量级清理（不调用 synchronize）
+            try:
+                import torch
+                if torch.cuda.is_available():
+                    torch.cuda.empty_cache()
+            except:
+                pass
+            gc.collect()
 
-                # 等待一秒让系统更新
-                time.sleep(1)
+            after = self.get_gpu_memory_info()
+            freed_mb = before['used_mb'] - after['used_mb']
 
-                # 记录清理后的显存
-                after = self.get_gpu_memory_info()
-                freed_mb = before['used_mb'] - after['used_mb']
-
-                logger.info(f"[GPU管理器] PyTorch缓存已清理，释放 {freed_mb}MB")
+            logger.info(f"[GPU管理器] PyTorch缓存已清理，释放 {freed_mb}MB")
         except Exception as e:
             logger.warning(f"[GPU管理器] 清理PyTorch缓存失败: {e}")
 
@@ -345,21 +351,29 @@ class GPUMemoryManager:
         self.cleanup(reason='task')
 
     def _monitor_loop(self):
-        """监控循环"""
+        """监控循环（清理操作在子线程池中执行，避免阻塞）"""
         logger.info("[GPU管理器] 监控线程已启动")
+        self._cleanup_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="gpu-cleanup")
+        self._cleanup_running = False
 
         while not self._stop_event.is_set():
             try:
-                # 检查是否需要清理
-                should_clean, reason_text = self.should_cleanup()
+                # 跳过：如果上一次清理还在执行
+                if self._cleanup_running:
+                    pass
+                else:
+                    # 检查是否需要清理
+                    should_clean, reason_text = self.should_cleanup()
 
-                if should_clean:
-                    # 避免频繁清理（至少间隔30秒）
-                    since_last = (datetime.now() - self._last_cleanup).total_seconds()
-                    if since_last >= 30:
-                        reason = 'threshold' if '阈值' in reason_text else 'idle'
-                        logger.info(f"[GPU管理器] 触发自动清理 - {reason_text}")
-                        self.cleanup(reason=reason)
+                    if should_clean:
+                        # 避免频繁清理（至少间隔30秒）
+                        since_last = (datetime.now() - self._last_cleanup).total_seconds()
+                        if since_last >= 30:
+                            reason = 'threshold' if '阈值' in reason_text else 'idle'
+                            logger.info(f"[GPU管理器] 触发自动清理 - {reason_text}")
+                            self._cleanup_running = True
+                            future = self._cleanup_executor.submit(self._safe_cleanup, reason)
+                            future.add_done_callback(lambda f: setattr(self, '_cleanup_running', False))
 
             except Exception as e:
                 logger.error(f"[GPU管理器] 监控循环异常: {e}")
@@ -367,7 +381,15 @@ class GPUMemoryManager:
             # 等待下一次检查
             self._stop_event.wait(self.monitor_interval)
 
+        self._cleanup_executor.shutdown(wait=False)
         logger.info("[GPU管理器] 监控线程已停止")
+
+    def _safe_cleanup(self, reason: str):
+        """在独立线程中执行清理，捕获异常"""
+        try:
+            self.cleanup(reason=reason)
+        except Exception as e:
+            logger.error(f"[GPU管理器] 异步清理失败: {e}")
 
     def start_monitoring(self):
         """启动监控"""

@@ -200,7 +200,7 @@ class UsageTracker:
                 ON DUPLICATE KEY UPDATE
                     last_used_at = :last_used,
                     total_calls = total_calls + 1,
-                    updated_at = CURRENT_TIMESTAMP
+                    updated_time = CURRENT_TIMESTAMP
             """), {
                 "name": model.name,
                 "type": model.type.value,

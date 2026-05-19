@@ -25,6 +25,9 @@
     <button type="button" class="btn btn-success" onclick="refreshTasks()">
         <i class="bi bi-arrow-clockwise"></i> 刷新
     </button>
+    <button type="button" class="btn btn-danger" onclick="batchDeleteTasks()" id="batchDeleteBtn" style="display:none;">
+        <i class="bi bi-trash"></i> 批量删除 (<span id="selectedCount">0</span>)
+    </button>
     <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#createGroupedTaskModal">
         <i class="bi bi-plus"></i> 新建任务
     </button>
@@ -38,6 +41,9 @@
             <table class="table table-hover">
                 <thead>
                     <tr>
+                        <th style="width: 40px;">
+                            <input type="checkbox" id="selectAll" class="form-check-input" onchange="toggleSelectAll()">
+                        </th>
                         <th>ID</th>
                         <th>任务名称</th>
                         <th>分组</th>
@@ -51,7 +57,7 @@
                 </thead>
                 <tbody id="groupedTasksTable">
                     <tr>
-                        <td colspan="9" class="text-center">加载中...</td>
+                        <td colspan="10" class="text-center">加载中...</td>
                     </tr>
                 </tbody>
             </table>
@@ -121,6 +127,109 @@
                         <textarea class="form-control" id="taskContent" name="content" rows="5" required placeholder="请输入文案内容，每行一个片段..."></textarea>
                         <div class="form-text">系统将根据换行符自动分割文案进行批量合成</div>
                     </div>
+
+                    <!-- 封面配置 -->
+                    <hr class="my-3">
+                    <h6><i class="bi bi-image"></i> 封面配置</h6>
+                    <div class="mb-3">
+                        <div class="form-check form-switch">
+                            <input class="form-check-input" type="checkbox" id="coverEnabled" name="cover_enabled" onchange="toggleCoverOptions('create')">
+                            <label class="form-check-label" for="coverEnabled">启用视频封面</label>
+                        </div>
+                        <div class="form-text">启用后，合成的视频将在开头添加封面页</div>
+                    </div>
+                    <div id="coverOptions" style="display: none;">
+                        <div class="mb-3">
+                            <label for="coverTitle" class="form-label">封面标题</label>
+                            <input type="text" class="form-control" id="coverTitle" name="cover_title" placeholder="留空则使用任务名称作为封面标题">
+                            <div class="form-text">显示在封面上的标题文字</div>
+                        </div>
+                        <div class="row">
+                            <div class="col-md-6 mb-3">
+                                <label for="coverPosition" class="form-label">文字位置</label>
+                                <select class="form-select" id="coverPosition" name="cover_position">
+                                    <option value="top">顶部</option>
+                                    <option value="center" selected>居中</option>
+                                    <option value="bottom">底部</option>
+                                </select>
+                            </div>
+                            <div class="col-md-6 mb-3">
+                                <label for="coverDuration" class="form-label">封面时长</label>
+                                <select class="form-select" id="coverDuration" name="cover_duration">
+                                    <option value="1.0">1 秒</option>
+                                    <option value="1.5">1.5 秒</option>
+                                    <option value="2.0" selected>2 秒</option>
+                                    <option value="2.5">2.5 秒</option>
+                                    <option value="3.0">3 秒</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- BGM背景音乐配置 -->
+                <hr class="my-3">
+                <h6><i class="bi bi-music-note-beamed"></i> 背景音乐配置</h6>
+                <div class="mb-3">
+                    <div class="form-check form-switch">
+                        <input class="form-check-input" type="checkbox" id="bgmEnabled" name="bgm_enabled" onchange="toggleBgmOptions('create')">
+                        <label class="form-check-label" for="bgmEnabled">启用背景音乐</label>
+                    </div>
+                    <div class="form-text">启用后，合成的视频将添加背景音乐</div>
+                </div>
+                <div id="bgmOptions" style="display: none;">
+                    <div class="mb-3">
+                        <label for="bgmSelect" class="form-label">选择BGM</label>
+                        <select class="form-select" id="bgmSelect" onchange="onBgmSelectChange('create')">
+                            <option value="">随机选择</option>
+                            <option value="__custom__">手动输入路径...</option>
+                        </select>
+                    </div>
+                    <div class="mb-3" id="bgmCustomPathGroup" style="display: none;">
+                        <label for="bgmCustomPath" class="form-label">自定义BGM路径</label>
+                        <input type="text" class="form-control" id="bgmCustomPath" placeholder="例如: E:\BGM库\music.mp3 或 E:/music/bgm.mp3">
+                        <div class="form-text">支持Windows路径格式，系统会自动转换</div>
+                    </div>
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label for="bgmVolume" class="form-label">BGM音量</label>
+                            <div class="d-flex align-items-center">
+                                <input type="range" class="form-range flex-grow-1" id="bgmVolumeRange" min="0" max="100" value="20"
+                                       oninput="document.getElementById('bgmVolumeDisplay').textContent = this.value + '%'">
+                                <span class="ms-2" id="bgmVolumeDisplay">20%</span>
+                            </div>
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <div class="form-check form-switch mt-4">
+                                <input class="form-check-input" type="checkbox" id="bgmSmartDuck" name="bgm_smart_duck">
+                                <label class="form-check-label" for="bgmSmartDuck">智能闪避(人声时降低BGM)</label>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label for="bgmFadeIn" class="form-label">淡入时长</label>
+                            <select class="form-select" id="bgmFadeIn" name="bgm_fade_in">
+                                <option value="0">0 秒</option>
+                                <option value="0.5">0.5 秒</option>
+                                <option value="1.0">1 秒</option>
+                                <option value="1.5" selected>1.5 秒</option>
+                                <option value="2.0">2 秒</option>
+                                <option value="2.5">2.5 秒</option>
+                            </select>
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <label for="bgmFadeOut" class="form-label">淡出时长</label>
+                            <select class="form-select" id="bgmFadeOut" name="bgm_fade_out">
+                                <option value="0">0 秒</option>
+                                <option value="1.0">1 秒</option>
+                                <option value="1.5">1.5 秒</option>
+                                <option value="2.0">2 秒</option>
+                                <option value="2.5" selected>2.5 秒</option>
+                                <option value="3.0">3 秒</option>
+                            </select>
+                        </div>
+                    </div>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
@@ -182,6 +291,109 @@
                         <textarea class="form-control" id="editTaskContent" name="content" rows="5" required placeholder="请输入文案内容，每行一个片段..."></textarea>
                         <div class="form-text">系统将根据换行符自动分割文案进行批量合成</div>
                     </div>
+
+                    <!-- 封面配置 -->
+                    <hr class="my-3">
+                    <h6><i class="bi bi-image"></i> 封面配置</h6>
+                    <div class="mb-3">
+                        <div class="form-check form-switch">
+                            <input class="form-check-input" type="checkbox" id="editCoverEnabled" name="cover_enabled" onchange="toggleCoverOptions('edit')">
+                            <label class="form-check-label" for="editCoverEnabled">启用视频封面</label>
+                        </div>
+                        <div class="form-text">启用后，合成的视频将在开头添加封面页</div>
+                    </div>
+                    <div id="editCoverOptions" style="display: none;">
+                        <div class="mb-3">
+                            <label for="editCoverTitle" class="form-label">封面标题</label>
+                            <input type="text" class="form-control" id="editCoverTitle" name="cover_title" placeholder="留空则使用任务名称作为封面标题">
+                            <div class="form-text">显示在封面上的标题文字</div>
+                        </div>
+                        <div class="row">
+                            <div class="col-md-6 mb-3">
+                                <label for="editCoverPosition" class="form-label">文字位置</label>
+                                <select class="form-select" id="editCoverPosition" name="cover_position">
+                                    <option value="top">顶部</option>
+                                    <option value="center" selected>居中</option>
+                                    <option value="bottom">底部</option>
+                                </select>
+                            </div>
+                            <div class="col-md-6 mb-3">
+                                <label for="editCoverDuration" class="form-label">封面时长</label>
+                                <select class="form-select" id="editCoverDuration" name="cover_duration">
+                                    <option value="1.0">1 秒</option>
+                                    <option value="1.5">1.5 秒</option>
+                                    <option value="2.0" selected>2 秒</option>
+                                    <option value="2.5">2.5 秒</option>
+                                    <option value="3.0">3 秒</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- BGM背景音乐配置 (编辑) -->
+                <hr class="my-3">
+                <h6><i class="bi bi-music-note-beamed"></i> 背景音乐配置</h6>
+                <div class="mb-3">
+                    <div class="form-check form-switch">
+                        <input class="form-check-input" type="checkbox" id="editBgmEnabled" name="bgm_enabled" onchange="toggleBgmOptions('edit')">
+                        <label class="form-check-label" for="editBgmEnabled">启用背景音乐</label>
+                    </div>
+                    <div class="form-text">启用后，合成的视频将添加背景音乐</div>
+                </div>
+                <div id="editBgmOptions" style="display: none;">
+                    <div class="mb-3">
+                        <label for="editBgmSelect" class="form-label">选择BGM</label>
+                        <select class="form-select" id="editBgmSelect" onchange="onBgmSelectChange('edit')">
+                            <option value="">随机选择</option>
+                            <option value="__custom__">手动输入路径...</option>
+                        </select>
+                    </div>
+                    <div class="mb-3" id="editBgmCustomPathGroup" style="display: none;">
+                        <label for="editBgmCustomPath" class="form-label">自定义BGM路径</label>
+                        <input type="text" class="form-control" id="editBgmCustomPath" placeholder="例如: E:\BGM库\music.mp3 或 E:/music/bgm.mp3">
+                        <div class="form-text">支持Windows路径格式，系统会自动转换</div>
+                    </div>
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label for="editBgmVolume" class="form-label">BGM音量</label>
+                            <div class="d-flex align-items-center">
+                                <input type="range" class="form-range flex-grow-1" id="editBgmVolumeRange" min="0" max="100" value="20"
+                                       oninput="document.getElementById('editBgmVolumeDisplay').textContent = this.value + '%'">
+                                <span class="ms-2" id="editBgmVolumeDisplay">20%</span>
+                            </div>
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <div class="form-check form-switch mt-4">
+                                <input class="form-check-input" type="checkbox" id="editBgmSmartDuck" name="bgm_smart_duck">
+                                <label class="form-check-label" for="editBgmSmartDuck">智能闪避(人声时降低BGM)</label>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label for="editBgmFadeIn" class="form-label">淡入时长</label>
+                            <select class="form-select" id="editBgmFadeIn" name="bgm_fade_in">
+                                <option value="0">0 秒</option>
+                                <option value="0.5">0.5 秒</option>
+                                <option value="1.0">1 秒</option>
+                                <option value="1.5" selected>1.5 秒</option>
+                                <option value="2.0">2 秒</option>
+                                <option value="2.5">2.5 秒</option>
+                            </select>
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <label for="editBgmFadeOut" class="form-label">淡出时长</label>
+                            <select class="form-select" id="editBgmFadeOut" name="bgm_fade_out">
+                                <option value="0">0 秒</option>
+                                <option value="1.0">1 秒</option>
+                                <option value="1.5">1.5 秒</option>
+                                <option value="2.0">2 秒</option>
+                                <option value="2.5" selected>2.5 秒</option>
+                                <option value="3.0">3 秒</option>
+                            </select>
+                        </div>
+                    </div>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
@@ -239,6 +451,7 @@
 let groupedTasks = [];
 let groups = [];
 let voiceModels = [];
+let bgmFiles = [];
 let currentPage = 0;
 let pageSize = 20;
 let totalTasks = 0;
@@ -250,17 +463,14 @@ let currentTaskUuid = null;
 document.addEventListener('DOMContentLoaded', function() {
     loadGroups();
     loadVoiceModels();
+    loadBgmLibrary();
     loadGroupedTasks();
     
     // Create form
     document.getElementById('createGroupedTaskForm').addEventListener('submit', handleCreateGroupedTask);
     
-    // Edit form (placeholder for future implementation)
-    document.getElementById('editGroupedTaskForm').addEventListener('submit', function(e) {
-        e.preventDefault();
-        showAlert('管理员编辑功能开发中，请直接使用用户界面进行编辑', 'info');
-        bootstrap.Modal.getInstance(document.getElementById('editGroupedTaskModal')).hide();
-    });
+    // Edit form
+    document.getElementById('editGroupedTaskForm').addEventListener('submit', handleEditGroupedTask);
     
     // Handle order change for create form
     document.getElementById('digitalHumanOrder').addEventListener('change', function() {
@@ -341,6 +551,90 @@ async function loadVoiceModels() {
     }
 }
 
+// BGM相关函数
+async function loadBgmLibrary() {
+    try {
+        const response = await axios.get('/api/bgm/library');
+        if (response.data.code === 200) {
+            bgmFiles = response.data.data.files;
+            // 填充创建表单的BGM下拉框
+            populateBgmSelect('bgmSelect', bgmFiles);
+            // 填充编辑表单的BGM下拉框
+            populateBgmSelect('editBgmSelect', bgmFiles);
+        }
+    } catch (error) {
+        console.error('Failed to load BGM library:', error);
+    }
+}
+
+// 填充BGM下拉框
+function populateBgmSelect(selectId, files) {
+    const select = document.getElementById(selectId);
+    if (!select) return;
+
+    // 保留前两个选项（随机选择和手动输入）
+    const defaultOptions = `
+        <option value="">随机选择</option>
+        <option value="__custom__">手动输入路径...</option>
+    `;
+
+    // 按分类分组
+    const categories = {};
+    files.forEach(f => {
+        if (!categories[f.category]) {
+            categories[f.category] = [];
+        }
+        categories[f.category].push(f);
+    });
+
+    // 生成选项
+    let optionsHtml = defaultOptions;
+    for (const [category, categoryFiles] of Object.entries(categories)) {
+        optionsHtml += `<optgroup label="${category}">`;
+        categoryFiles.forEach(f => {
+            optionsHtml += `<option value="${f.path}">${f.name} (${f.size_mb}MB)</option>`;
+        });
+        optionsHtml += '</optgroup>';
+    }
+
+    select.innerHTML = optionsHtml;
+}
+
+// BGM开关切换
+function toggleBgmOptions(mode) {
+    const prefix = mode === 'edit' ? 'edit' : '';
+    const checkbox = document.getElementById(prefix ? 'editBgmEnabled' : 'bgmEnabled');
+    const optionsDiv = document.getElementById(prefix ? 'editBgmOptions' : 'bgmOptions');
+
+    if (checkbox.checked) {
+        optionsDiv.style.display = 'block';
+    } else {
+        optionsDiv.style.display = 'none';
+    }
+}
+
+// BGM选择变化处理
+function onBgmSelectChange(mode) {
+    const prefix = mode === 'edit' ? 'edit' : '';
+    const select = document.getElementById(prefix ? 'editBgmSelect' : 'bgmSelect');
+    const customGroup = document.getElementById(prefix ? 'editBgmCustomPathGroup' : 'bgmCustomPathGroup');
+    customGroup.style.display = select.value === '__custom__' ? 'block' : 'none';
+}
+
+// 获取实际的BGM路径
+function getActualBgmPath(mode) {
+    const prefix = mode === 'edit' ? 'edit' : '';
+    const select = document.getElementById(prefix ? 'editBgmSelect' : 'bgmSelect');
+    const customInput = document.getElementById(prefix ? 'editBgmCustomPath' : 'bgmCustomPath');
+
+    if (select.value === '__custom__') {
+        return customInput.value.trim() || null;
+    } else if (select.value === '') {
+        return null; // 随机选择
+    }
+    return select.value;
+}
+
 async function loadGroupedTasks(page = 0) {
     try {
         const params = new URLSearchParams({
@@ -375,18 +669,29 @@ async function loadGroupedTasks(page = 0) {
 
 function renderGroupedTasksTable() {
     const tbody = document.getElementById('groupedTasksTable');
-    
+
     if (groupedTasks.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="9" class="text-center">暂无数据</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="10" class="text-center">暂无数据</td></tr>';
         return;
     }
-    
+
     tbody.innerHTML = groupedTasks.map(task => {
         const statusBadge = getStatusBadge(task.status);
         const orderText = getOrderText(task.digital_human_order, task.custom_order);
-        
+        const isProcessing = task.status === 'processing';
+        const checkboxDisabled = isProcessing ? 'disabled' : '';
+        const checkboxTitle = isProcessing ? '处理中的任务无法删除' : '';
+
         return `
             <tr>
+                <td>
+                    <input type="checkbox"
+                           class="form-check-input task-checkbox"
+                           value="${task.grouped_task_uuid}"
+                           ${checkboxDisabled}
+                           title="${checkboxTitle}"
+                           onchange="updateBatchDeleteButton()">
+                </td>
                 <td>${task.id}</td>
                 <td>${task.name || task.task_name}</td>
                 <td>${task.group_name || '-'}</td>
@@ -491,21 +796,38 @@ function renderPagination() {
 
 async function handleCreateGroupedTask(e) {
     e.preventDefault();
-    
+
     const formData = new FormData(e.target);
     const data = Object.fromEntries(formData);
-    
+
     // Validate custom order if needed
     if (data.digital_human_order === 'custom' && !data.custom_order) {
         showAlert('请输入自定义顺序', 'danger');
         return;
     }
-    
+
+    // 处理封面启用状态（checkbox不勾选时FormData不会包含该字段）
+    data.cover_enabled = document.getElementById('coverEnabled').checked ? 'true' : 'false';
+
+    // 处理BGM参数
+    data.bgm_enabled = document.getElementById('bgmEnabled').checked ? 'true' : 'false';
+    if (data.bgm_enabled === 'true') {
+        data.bgm_path = getActualBgmPath('create');
+        data.bgm_volume = (parseInt(document.getElementById('bgmVolumeRange').value) / 100).toFixed(2);
+        data.bgm_fade_in = document.getElementById('bgmFadeIn').value;
+        data.bgm_fade_out = document.getElementById('bgmFadeOut').value;
+        data.bgm_smart_duck = document.getElementById('bgmSmartDuck').checked ? 'true' : 'false';
+    }
+
     try {
         const response = await axios.post('/api/grouped_tasks', data);
         showAlert('分组任务创建成功', 'success');
         bootstrap.Modal.getInstance(document.getElementById('createGroupedTaskModal')).hide();
         e.target.reset();
+        // 重置封面选项显示
+        document.getElementById('coverOptions').style.display = 'none';
+        // 重置BGM选项显示
+        document.getElementById('bgmOptions').style.display = 'none';
         loadGroupedTasks();
     } catch (error) {
         console.error('Failed to create grouped task:', error);
@@ -590,6 +912,97 @@ function refreshTasks() {
     loadGroupedTasks(0);
 }
 
+// ============ 批量删除功能 ============
+
+function toggleSelectAll() {
+    const selectAll = document.getElementById('selectAll');
+    const checkboxes = document.querySelectorAll('.task-checkbox:not([disabled])');
+
+    checkboxes.forEach(checkbox => {
+        checkbox.checked = selectAll.checked;
+    });
+
+    updateBatchDeleteButton();
+}
+
+function updateBatchDeleteButton() {
+    const selectedCheckboxes = document.querySelectorAll('.task-checkbox:checked');
+    const count = selectedCheckboxes.length;
+    const btn = document.getElementById('batchDeleteBtn');
+    const countSpan = document.getElementById('selectedCount');
+
+    if (count > 0) {
+        btn.style.display = 'inline-block';
+        countSpan.textContent = count;
+    } else {
+        btn.style.display = 'none';
+        document.getElementById('selectAll').checked = false;
+    }
+}
+
+async function batchDeleteTasks() {
+    const selectedCheckboxes = document.querySelectorAll('.task-checkbox:checked');
+    const taskUuids = Array.from(selectedCheckboxes).map(cb => cb.value);
+
+    if (taskUuids.length === 0) {
+        showAlert('请选择要删除的任务', 'warning');
+        return;
+    }
+
+    // 确认弹窗
+    const confirmMsg = `确定要删除选中的 ${taskUuids.length} 个任务吗？\n\n删除后将无法恢复，相关的视频文件也会被删除。`;
+    if (!confirm(confirmMsg)) {
+        return;
+    }
+
+    // 显示加载提示
+    const btn = document.getElementById('batchDeleteBtn');
+    const originalHtml = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = '<i class="bi bi-hourglass-split"></i> 删除中...';
+
+    try {
+        const response = await axios.post('/api/grouped_tasks/batch_delete', {
+            task_uuids: taskUuids
+        });
+
+        const data = response.data.data;
+
+        // 显示结果
+        let msg = `批量删除完成！\n成功: ${data.success_count} 条\n失败: ${data.failed_count} 条`;
+
+        if (data.errors.length > 0) {
+            msg += '\n\n失败原因:\n' + data.errors.slice(0, 5).join('\n');
+            if (data.errors.length > 5) {
+                msg += `\n... 还有 ${data.errors.length - 5} 条错误`;
+            }
+        }
+
+        if (data.failed_count > 0) {
+            showAlert(msg, 'warning');
+        } else {
+            showAlert(`成功删除 ${data.success_count} 条任务`, 'success');
+        }
+
+        // 清除选择状态
+        document.getElementById('selectAll').checked = false;
+
+        // 重新加载列表
+        loadGroupedTasks(currentPage);
+
+    } catch (error) {
+        console.error('批量删除失败:', error);
+        showAlert(error.response?.data?.detail || '批量删除失败', 'danger');
+    } finally {
+        // 恢复按钮状态
+        btn.disabled = false;
+        btn.innerHTML = originalHtml;
+        updateBatchDeleteButton();
+    }
+}
+
+// ============ 批量删除功能结束 ============
+
 function formatDateTime(dateString) {
     const date = new Date(dateString);
     return date.toLocaleString('zh-CN');
@@ -628,9 +1041,175 @@ async function loadGroupDigitalHumans() {
     }
 }
 
+// 封面选项切换显示
+function toggleCoverOptions(mode) {
+    const prefix = mode === 'edit' ? 'edit' : '';
+    const checkbox = document.getElementById(prefix ? 'editCoverEnabled' : 'coverEnabled');
+    const optionsDiv = document.getElementById(prefix ? 'editCoverOptions' : 'coverOptions');
+
+    if (checkbox.checked) {
+        optionsDiv.style.display = 'block';
+    } else {
+        optionsDiv.style.display = 'none';
+    }
+}
+
 // 编辑分组任务
 async function editGroupedTask(taskUuid) {
-    showAlert('管理员编辑功能开发中，请直接使用用户界面进行编辑', 'info');
+    const task = groupedTasks.find(t => t.grouped_task_uuid === taskUuid);
+    if (!task) {
+        showAlert('任务不存在', 'danger');
+        return;
+    }
+
+    // 填充编辑表单基本信息
+    document.getElementById('editTaskUuid').value = task.grouped_task_uuid;
+    document.getElementById('editTaskName').value = task.name || task.task_name || '';
+    document.getElementById('editTaskGroup').value = task.group_uuid || '';
+    document.getElementById('editVoiceModel').value = task.model_uuid || '';
+    document.getElementById('editDigitalHumanCount').value = task.digital_human_count || 1;
+    document.getElementById('editDigitalHumanOrder').value = task.digital_human_order || 'sequential';
+    document.getElementById('editCustomOrder').value = task.custom_order || '';
+    document.getElementById('editTaskContent').value = task.content || '';
+
+    // 处理自定义顺序显示
+    const customOrderGroup = document.getElementById('editCustomOrderGroup');
+    if (task.digital_human_order === 'custom') {
+        customOrderGroup.style.display = 'block';
+    } else {
+        customOrderGroup.style.display = 'none';
+    }
+
+    // 填充封面配置
+    const coverEnabled = task.cover_enabled === 'true';
+    document.getElementById('editCoverEnabled').checked = coverEnabled;
+    document.getElementById('editCoverTitle').value = task.cover_title || '';
+    document.getElementById('editCoverPosition').value = task.cover_position || 'center';
+    document.getElementById('editCoverDuration').value = task.cover_duration || '2.0';
+
+    // 显示/隐藏封面选项
+    document.getElementById('editCoverOptions').style.display = coverEnabled ? 'block' : 'none';
+
+    // 填充BGM配置
+    const bgmEnabled = task.bgm_enabled === 'true';
+    document.getElementById('editBgmEnabled').checked = bgmEnabled;
+    document.getElementById('editBgmOptions').style.display = bgmEnabled ? 'block' : 'none';
+
+    // 处理BGM路径选择
+    if (task.bgm_path) {
+        // 检查是否在BGM库中
+        const bgmSelect = document.getElementById('editBgmSelect');
+        let foundInLibrary = false;
+        for (let i = 0; i < bgmSelect.options.length; i++) {
+            if (bgmSelect.options[i].value === task.bgm_path) {
+                bgmSelect.value = task.bgm_path;
+                foundInLibrary = true;
+                break;
+            }
+        }
+        if (!foundInLibrary) {
+            // 不在库中，设置为自定义路径
+            bgmSelect.value = '__custom__';
+            document.getElementById('editBgmCustomPathGroup').style.display = 'block';
+            document.getElementById('editBgmCustomPath').value = task.bgm_path;
+        } else {
+            document.getElementById('editBgmCustomPathGroup').style.display = 'none';
+        }
+    } else {
+        document.getElementById('editBgmSelect').value = '';
+        document.getElementById('editBgmCustomPathGroup').style.display = 'none';
+        document.getElementById('editBgmCustomPath').value = '';
+    }
+
+    // 设置BGM音量 (转换为0-100的百分比)
+    const bgmVolume = parseFloat(task.bgm_volume || '0.20');
+    const volumePercent = Math.round(bgmVolume * 100);
+    document.getElementById('editBgmVolumeRange').value = volumePercent;
+    document.getElementById('editBgmVolumeDisplay').textContent = volumePercent + '%';
+
+    // 设置淡入淡出时长
+    document.getElementById('editBgmFadeIn').value = task.bgm_fade_in || '1.5';
+    document.getElementById('editBgmFadeOut').value = task.bgm_fade_out || '2.5';
+
+    // 设置智能闪避
+    document.getElementById('editBgmSmartDuck').checked = task.bgm_smart_duck === 'true';
+
+    // 加载分组数字人信息
+    if (task.group_uuid) {
+        await loadEditGroupDigitalHumans();
+    }
+
+    // 显示编辑模态框
+    new bootstrap.Modal(document.getElementById('editGroupedTaskModal')).show();
+}
+
+// 编辑时加载分组数字人
+async function loadEditGroupDigitalHumans() {
+    const groupUuid = document.getElementById('editTaskGroup').value;
+    const countInput = document.getElementById('editDigitalHumanCount');
+
+    if (!groupUuid) {
+        countInput.max = 10;
+        return;
+    }
+
+    try {
+        const response = await axios.get(`/api/grouped_digital_humans?group_uuid=${groupUuid}&limit=1000`);
+        const humans = response.data.data;
+        const totalCount = humans.length;
+
+        countInput.max = Math.min(totalCount, 10);
+
+        if (countInput.value > countInput.max) {
+            countInput.value = countInput.max;
+        }
+
+        if (totalCount === 0) {
+            showAlert('所选分组中没有数字人，请先添加数字人到该分组', 'warning');
+        }
+    } catch (error) {
+        console.error('Failed to load group digital humans:', error);
+        showAlert('加载分组数字人信息失败', 'danger');
+    }
+}
+
+// 处理编辑表单提交
+async function handleEditGroupedTask(e) {
+    e.preventDefault();
+
+    const formData = new FormData(e.target);
+    const data = Object.fromEntries(formData);
+    const taskUuid = data.grouped_task_uuid;
+    delete data.grouped_task_uuid;
+
+    // 处理封面启用状态
+    data.cover_enabled = document.getElementById('editCoverEnabled').checked ? 'true' : 'false';
+
+    // 处理BGM参数
+    data.bgm_enabled = document.getElementById('editBgmEnabled').checked ? 'true' : 'false';
+    if (data.bgm_enabled === 'true') {
+        data.bgm_path = getActualBgmPath('edit');
+        data.bgm_volume = (parseInt(document.getElementById('editBgmVolumeRange').value) / 100).toFixed(2);
+        data.bgm_fade_in = document.getElementById('editBgmFadeIn').value;
+        data.bgm_fade_out = document.getElementById('editBgmFadeOut').value;
+        data.bgm_smart_duck = document.getElementById('editBgmSmartDuck').checked ? 'true' : 'false';
+    }
+
+    // 验证自定义顺序
+    if (data.digital_human_order === 'custom' && !data.custom_order) {
+        showAlert('请输入自定义顺序', 'danger');
+        return;
+    }
+
+    try {
+        const response = await axios.put(`/api/grouped_tasks/${taskUuid}`, data);
+        showAlert('任务修改成功', 'success');
+        bootstrap.Modal.getInstance(document.getElementById('editGroupedTaskModal')).hide();
+        loadGroupedTasks();
+    } catch (error) {
+        console.error('Failed to update grouped task:', error);
+        showAlert(error.response?.data?.detail || '修改任务失败', 'danger');
+    }
 }
 
 // 开始合成任务

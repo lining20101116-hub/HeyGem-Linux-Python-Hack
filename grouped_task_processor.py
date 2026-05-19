@@ -8,8 +8,125 @@ import uuid
 from typing import List, Dict, Any, Optional, Tuple
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import subprocess
+from functools import wraps
 
 from y_utils.logger import logger
+from task_state_tracker import get_task_state_tracker, TaskStateTracker
+
+# 重试配置
+SEGMENT_MAX_RETRIES = 3  # 片段处理最大重试次数
+SEGMENT_RETRY_DELAY = 5  # 重试间隔（秒）
+AUDIO_GENERATION_MAX_RETRIES = 3  # 音频生成最大重试次数
+VIDEO_GENERATION_MAX_RETRIES = 3  # 视频生成最大重试次数
+
+# 音视频时长匹配容差（秒）
+AV_DURATION_TOLERANCE = 1.0
+
+
+def get_av_durations(video_path: str) -> Tuple[float, float]:
+    """
+    获取视频文件的视频轨道和音频轨道时长
+
+    Args:
+        video_path: 视频文件路径
+
+    Returns:
+        (video_duration, audio_duration) 元组，单位秒
+        如果获取失败返回 (0.0, 0.0)
+    """
+    try:
+        cmd = [
+            'ffprobe', '-v', 'quiet',
+            '-show_entries', 'stream=codec_type,duration',
+            '-of', 'csv=p=0',
+            video_path
+        ]
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+
+        video_duration = 0.0
+        audio_duration = 0.0
+
+        # ✅ 修复：检查stdout是否为None
+        if result and result.stdout:
+            for line in result.stdout.strip().split('\n'):
+                if line:
+                    parts = line.split(',')
+                    if len(parts) >= 2:
+                        codec_type = parts[0].strip()
+                        try:
+                            duration = float(parts[1].strip())
+                            if codec_type == 'video':
+                                video_duration = duration
+                            elif codec_type == 'audio':
+                                audio_duration = duration
+                        except (ValueError, IndexError):
+                            continue
+        else:
+            logger.warning(f"ffprobe未返回有效输出: {video_path}")
+
+        return video_duration, audio_duration
+    except Exception as e:
+        logger.warning(f"获取视频时长信息失败 {video_path}: {str(e)}")
+        return 0.0, 0.0
+
+
+def validate_av_sync(video_path: str, tolerance: float = AV_DURATION_TOLERANCE) -> Tuple[bool, str]:
+    """
+    验证视频文件的音视频时长是否匹配
+
+    Args:
+        video_path: 视频文件路径
+        tolerance: 允许的时长差异（秒）
+
+    Returns:
+        (is_valid, message) 元组
+    """
+    video_duration, audio_duration = get_av_durations(video_path)
+
+    if video_duration == 0.0 and audio_duration == 0.0:
+        return False, "无法获取音视频时长信息"
+
+    if video_duration == 0.0:
+        return False, "视频轨道时长为0"
+
+    if audio_duration == 0.0:
+        # 纯视频文件，没有音轨，这是允许的
+        return True, "纯视频文件（无音轨）"
+
+    diff = abs(video_duration - audio_duration)
+
+    if diff > tolerance:
+        return False, f"音视频时长不匹配: 视频={video_duration:.2f}s, 音频={audio_duration:.2f}s, 差异={diff:.2f}s"
+
+    return True, f"音视频同步正常: 视频={video_duration:.2f}s, 音频={audio_duration:.2f}s"
+
+
+def retry_async(max_retries: int = 3, delay: float = 3.0, exceptions: tuple = (Exception,)):
+    """
+    异步函数重试装饰器
+
+    Args:
+        max_retries: 最大重试次数
+        delay: 重试间隔（秒）
+        exceptions: 需要重试的异常类型
+    """
+    def decorator(func):
+        @wraps(func)
+        async def wrapper(*args, **kwargs):
+            last_exception = None
+            for attempt in range(max_retries):
+                try:
+                    return await func(*args, **kwargs)
+                except exceptions as e:
+                    last_exception = e
+                    if attempt < max_retries - 1:
+                        logger.warning(f"{func.__name__} 第 {attempt + 1} 次尝试失败: {str(e)}, {delay}秒后重试...")
+                        await asyncio.sleep(delay)
+                    else:
+                        logger.error(f"{func.__name__} 重试 {max_retries} 次后仍然失败: {str(e)}")
+            raise last_exception
+        return wrapper
+    return decorator
 from grouped_task_manager import get_grouped_task_manager
 from database import (
     get_db_session, GroupedTask, GroupedDigitalHuman, VideoModel,
@@ -29,7 +146,7 @@ class GroupedTaskProcessor:
     def __init__(self, max_workers: int = 3):
         """
         初始化分组任务处理器
-        
+
         Args:
             max_workers: 最大并发处理数量
         """
@@ -37,6 +154,14 @@ class GroupedTaskProcessor:
         self.task_manager = get_grouped_task_manager()
         self.executor = ThreadPoolExecutor(max_workers=max_workers)
         self.processing_tasks = set()  # 正在处理的任务集合
+
+        # 初始化状态追踪器
+        try:
+            self.state_tracker = get_task_state_tracker()
+            logger.info("分组任务处理器已连接到状态追踪器")
+        except Exception as e:
+            logger.warning(f"状态追踪器初始化失败，将不进行状态持久化: {e}")
+            self.state_tracker = None
 
     def split_content_into_segments(self, content: str, num_segments: int) -> List[str]:
         """
@@ -190,16 +315,17 @@ class GroupedTaskProcessor:
         finally:
             db.close()
 
+    @retry_async(max_retries=AUDIO_GENERATION_MAX_RETRIES, delay=SEGMENT_RETRY_DELAY)
     async def generate_audio_for_segment(self, segment: str, model_uuid: str, task_id: str, segment_index: int, digital_human_info: Dict[str, Any]) -> Tuple[str, str]:
         """
-        为单个文案片段生成音频
-        
+        为单个文案片段生成音频（带自动重试机制）
+
         Args:
             segment: 文案片段
             model_uuid: 声音模型UUID
             task_id: 任务ID
             segment_index: 片段索引
-            
+
         Returns:
             (音频文件路径, 片段文本)
         """
@@ -232,18 +358,19 @@ class GroupedTaskProcessor:
             logger.error(f"片段 {segment_index} 音频生成失败: {str(e)}")
             raise
 
-    async def generate_video_for_segment(self, audio_path: str, segment_text: str, digital_human_info: Dict[str, Any], 
+    @retry_async(max_retries=VIDEO_GENERATION_MAX_RETRIES, delay=SEGMENT_RETRY_DELAY)
+    async def generate_video_for_segment(self, audio_path: str, segment_text: str, digital_human_info: Dict[str, Any],
                                        task_id: str, segment_index: int) -> Tuple[str, Dict[str, Any]]:
         """
-        为单个片段生成数字人视频
-        
+        为单个片段生成数字人视频（带自动重试机制）
+
         Args:
             audio_path: 音频文件路径
             segment_text: 片段文本
             digital_human_info: 数字人信息字典
             task_id: 任务ID
             segment_index: 片段索引
-            
+
         Returns:
             (视频文件路径, 视频信息字典)
         """
@@ -322,25 +449,82 @@ class GroupedTaskProcessor:
             logger.warning(f"获取视频时长失败: {str(e)}")
             return 0.0
 
+    def _trigger_pending_mix_videos(self, grouped_task_uuid: str):
+        """
+        分组任务完成后，自动触发关联的待处理分组混剪
+
+        Args:
+            grouped_task_uuid: 分组任务UUID
+        """
+        try:
+            from database import get_pending_mix_videos_by_task
+            from grouped_mix_management import grouped_mix_executor, process_grouped_mix_video
+
+            db = get_db_session()
+            try:
+                # 获取关联的待处理混剪（new或failed状态）
+                pending_mixes = get_pending_mix_videos_by_task(db, grouped_task_uuid)
+
+                if pending_mixes:
+                    logger.info(f"分组任务 {grouped_task_uuid} 完成，发现 {len(pending_mixes)} 个待处理的分组混剪")
+
+                    for mix_video in pending_mixes:
+                        logger.info(f"自动触发分组混剪: {mix_video.grouped_mix_uuid} ({mix_video.name})")
+                        # 提交到混剪处理线程池
+                        grouped_mix_executor.submit(process_grouped_mix_video, mix_video.grouped_mix_uuid)
+                else:
+                    logger.info(f"分组任务 {grouped_task_uuid} 完成，没有待处理的分组混剪")
+
+            finally:
+                db.close()
+
+        except Exception as e:
+            logger.error(f"触发分组混剪失败: {str(e)}")
+            import traceback
+            traceback.print_exc()
+
     def merge_videos_in_order(self, video_info_list: List[Dict[str, Any]], task_id: str) -> str:
         """
         按顺序合并所有数字人视频
-        
+
         Args:
             video_info_list: 视频信息列表
             task_id: 任务ID
-            
+
         Returns:
             合并后的视频文件路径
         """
         try:
             # 按segment_index排序
             video_info_list.sort(key=lambda x: x['segment_index'])
-            
+
+            # 验证每个视频片段的音视频同步性
+            invalid_segments = []
+            for video_info in video_info_list:
+                video_path = video_info['video_path']
+                segment_index = video_info.get('segment_index', '?')
+
+                is_valid, message = validate_av_sync(video_path)
+                if is_valid:
+                    logger.info(f"片段 {segment_index} 验证通过: {message}")
+                else:
+                    logger.warning(f"片段 {segment_index} 音视频不同步: {message}")
+                    invalid_segments.append({
+                        'segment_index': segment_index,
+                        'video_path': video_path,
+                        'error': message
+                    })
+
+            # 如果有不同步的片段，记录警告但继续处理（因为已在video_synthesis中添加了-shortest修复）
+            if invalid_segments:
+                logger.warning(f"发现 {len(invalid_segments)} 个音视频不同步的片段，将继续合并（已通过-shortest修复）:")
+                for seg in invalid_segments:
+                    logger.warning(f"  - 片段 {seg['segment_index']}: {seg['error']}")
+
             # 创建输出目录
             output_dir = os.path.join("data", "grouped_tasks", task_id)
             os.makedirs(output_dir, exist_ok=True)
-            
+
             # 创建视频列表文件
             video_list_file = os.path.join(output_dir, "video_list.txt")
             with open(video_list_file, 'w', encoding='utf-8') as f:
@@ -390,35 +574,108 @@ class GroupedTaskProcessor:
             except Exception:
                 pass
 
+    def _get_checkpoint_state(self, grouped_task_uuid: str) -> Dict[str, Any]:
+        """
+        获取任务的断点状态，用于断点续启
+
+        Args:
+            grouped_task_uuid: 任务UUID
+
+        Returns:
+            断点状态字典，包含已完成的片段信息
+        """
+        checkpoint = {
+            'has_checkpoint': False,
+            'completed_audio': {},  # {segment_index: audio_path}
+            'completed_video': {},  # {segment_index: {'video_path': path, 'video_info': info}}
+            'task_state': None
+        }
+
+        if not self.state_tracker:
+            return checkpoint
+
+        try:
+            # 获取任务状态
+            task_state = self.state_tracker.get_task_state(grouped_task_uuid)
+            if not task_state:
+                return checkpoint
+
+            checkpoint['task_state'] = task_state
+
+            # 获取片段状态
+            segments_state = self.state_tracker.get_segments_state(grouped_task_uuid)
+            if not segments_state:
+                return checkpoint
+
+            # 检查已完成的音频和视频
+            for seg_idx, seg_state in segments_state.items():
+                audio_path = seg_state.get('audio_path', '')
+                video_path = seg_state.get('video_path', '')
+
+                # 检查音频是否已完成且文件存在
+                if seg_state.get('state') in ['audio_done', 'video_processing', 'video_done']:
+                    if audio_path and os.path.exists(audio_path):
+                        checkpoint['completed_audio'][seg_idx] = audio_path
+                        checkpoint['has_checkpoint'] = True
+
+                # 检查视频是否已完成且文件存在
+                if seg_state.get('state') == 'video_done':
+                    if video_path and os.path.exists(video_path):
+                        checkpoint['completed_video'][seg_idx] = {
+                            'video_path': video_path,
+                            'video_info': seg_state
+                        }
+
+            if checkpoint['has_checkpoint']:
+                logger.info(f"任务 {grouped_task_uuid} 发现断点: "
+                           f"已完成音频 {len(checkpoint['completed_audio'])} 个, "
+                           f"已完成视频 {len(checkpoint['completed_video'])} 个")
+
+        except Exception as e:
+            logger.warning(f"获取断点状态失败: {e}")
+
+        return checkpoint
+
     async def process_grouped_task(self, grouped_task_uuid: str):
         """
-        处理分组任务的主要方法
-        
+        处理分组任务的主要方法（支持断点续启）
+
         Args:
             grouped_task_uuid: 分组任务UUID
         """
         if grouped_task_uuid in self.processing_tasks:
             logger.warning(f"分组任务 {grouped_task_uuid} 已在处理中")
             return
-        
+
         self.processing_tasks.add(grouped_task_uuid)
-        
+
         try:
             logger.info(f"开始处理分组任务: {grouped_task_uuid}")
-            
+
+            # 检查是否有断点可以续启
+            checkpoint = self._get_checkpoint_state(grouped_task_uuid)
+            is_resume = checkpoint['has_checkpoint']
+
+            if is_resume:
+                logger.info(f"=" * 60)
+                logger.info(f"检测到断点续启模式")
+                logger.info(f"已完成音频: {list(checkpoint['completed_audio'].keys())}")
+                logger.info(f"已完成视频: {list(checkpoint['completed_video'].keys())}")
+                logger.info(f"=" * 60)
+
             # 获取任务信息
             db = get_db_session()
             try:
                 grouped_task = get_grouped_task_by_uuid(db, grouped_task_uuid)
                 if not grouped_task:
                     raise ValueError(f"分组任务不存在: {grouped_task_uuid}")
-                
+
                 # 更新数据库状态为processing
                 update_grouped_task_status(db, grouped_task_uuid, 'processing')
-                
+
             finally:
                 db.close()
-            
+
             # 添加到任务管理器
             self.task_manager.add_task(
                 grouped_task_uuid=grouped_task_uuid,
@@ -429,18 +686,30 @@ class GroupedTaskProcessor:
                 digital_human_order=grouped_task.digital_human_order,
                 custom_order=grouped_task.custom_order
             )
-            
+
             # 步骤1: 拆分文案
             logger.info(f"步骤1: 拆分文案")
             self.task_manager.update_task_step(grouped_task_uuid, 'content_splitting', 10)
-            
+
             segments = self.split_content_into_segments(grouped_task.content, grouped_task.digital_human_count)
             logger.info(f"文案拆分完成，共 {len(segments)} 个片段: {segments}")
-            
+
+            # 开始/恢复状态追踪
+            if self.state_tracker and not is_resume:
+                try:
+                    self.state_tracker.start_task(
+                        task_uuid=grouped_task_uuid,
+                        total_segments=len(segments),
+                        content=grouped_task.content,
+                        group_uuid=grouped_task.group_uuid
+                    )
+                except Exception as e:
+                    logger.warning(f"状态追踪启动失败: {e}")
+
             # 步骤2: 获取数字人顺序
             logger.info(f"步骤2: 获取数字人顺序")
             self.task_manager.update_task_step(grouped_task_uuid, 'digital_humans_ordering', 20)
-            
+
             digital_humans = self.get_digital_humans_in_order(
                 grouped_task.group_uuid,
                 grouped_task.digital_human_count,
@@ -448,13 +717,26 @@ class GroupedTaskProcessor:
                 grouped_task.custom_order
             )
             logger.info(f"数字人顺序确定，共 {len(digital_humans)} 个数字人")
-            
-            # 步骤3: 批量生成音频
-            logger.info(f"步骤3: 批量生成音频")
+
+            # 步骤3: 批量生成音频（支持断点续启）
+            logger.info(f"步骤3: 批量生成音频" + (" (断点续启)" if is_resume else ""))
             self.task_manager.update_task_step(grouped_task_uuid, 'audio_generation', 30)
-            
+
             audio_tasks = []
+            skipped_audio = 0
             for i, segment in enumerate(segments):
+                # 检查是否已有断点数据
+                if i in checkpoint['completed_audio']:
+                    audio_path = checkpoint['completed_audio'][i]
+                    logger.info(f"片段 {i} 音频已存在，跳过生成: {audio_path}")
+                    audio_tasks.append({
+                        'segment_index': i,
+                        'segment_text': segment,
+                        'audio_path': audio_path
+                    })
+                    skipped_audio += 1
+                    continue
+
                 # 片段对应的数字人（循环分配）
                 human_for_segment = digital_humans[i % len(digital_humans)] if len(digital_humans) > 0 else {}
                 audio_path, segment_text = await self.generate_audio_for_segment(
@@ -465,34 +747,82 @@ class GroupedTaskProcessor:
                     'segment_text': segment_text,
                     'audio_path': audio_path
                 })
-                
+
+                # 更新状态追踪：音频生成完成
+                if self.state_tracker:
+                    try:
+                        self.state_tracker.update_segment_audio_done(grouped_task_uuid, i, audio_path)
+                    except Exception as e:
+                        logger.warning(f"更新音频状态失败: {e}")
+
                 # 更新进度
                 progress = 30 + (i + 1) * 30 / len(segments)
                 self.task_manager.update_task_step(grouped_task_uuid, 'audio_generation', int(progress))
-            
+
+            if skipped_audio > 0:
+                logger.info(f"断点续启: 跳过 {skipped_audio} 个已完成的音频")
             logger.info(f"所有音频生成完成")
-            
-            # 步骤4: 批量生成数字人视频
-            logger.info(f"步骤4: 批量生成数字人视频")
+
+            # 步骤4: 批量生成数字人视频（支持断点续启）
+            logger.info(f"步骤4: 批量生成数字人视频" + (" (断点续启)" if is_resume else ""))
             self.task_manager.update_task_step(grouped_task_uuid, 'video_generation', 60)
-            
+
             video_info_list = []
+            skipped_video = 0
             for i, audio_task in enumerate(audio_tasks):
+                segment_index = audio_task['segment_index']
+
+                # 检查是否已有断点数据
+                if segment_index in checkpoint['completed_video']:
+                    video_data = checkpoint['completed_video'][segment_index]
+                    video_path = video_data['video_path']
+                    logger.info(f"片段 {segment_index} 视频已存在，跳过生成: {video_path}")
+
+                    # 构建视频信息
+                    video_info = {
+                        'segment_index': segment_index,
+                        'segment_text': audio_task['segment_text'],
+                        'digital_human_uuid': digital_humans[i % len(digital_humans)].get('grouped_human_uuid'),
+                        'digital_human_name': digital_humans[i % len(digital_humans)].get('video_model_name', f"数字人{i}"),
+                        'video_path': video_path,
+                        'audio_path': audio_task['audio_path'],
+                        'duration': self._get_video_duration(video_path)
+                    }
+                    video_info_list.append(video_info)
+                    skipped_video += 1
+                    continue
+
                 digital_human_info = digital_humans[i % len(digital_humans)]  # 循环使用数字人
-                
+
+                # 更新状态追踪：视频开始生成
+                if self.state_tracker:
+                    try:
+                        self.state_tracker.update_segment_video_start(grouped_task_uuid, segment_index)
+                    except Exception as e:
+                        logger.warning(f"更新视频开始状态失败: {e}")
+
                 video_path, video_info = await self.generate_video_for_segment(
                     audio_task['audio_path'],
                     audio_task['segment_text'],
                     digital_human_info,
                     grouped_task_uuid,
-                    i
+                    segment_index
                 )
                 video_info_list.append(video_info)
-                
+
+                # 更新状态追踪：视频生成完成
+                if self.state_tracker:
+                    try:
+                        self.state_tracker.update_segment_video_done(grouped_task_uuid, segment_index, video_path)
+                    except Exception as e:
+                        logger.warning(f"更新视频完成状态失败: {e}")
+
                 # 更新进度
                 progress = 60 + (i + 1) * 25 / len(audio_tasks)
                 self.task_manager.update_task_step(grouped_task_uuid, 'video_generation', int(progress))
-            
+
+            if skipped_video > 0:
+                logger.info(f"断点续启: 跳过 {skipped_video} 个已完成的视频")
             logger.info(f"所有数字人视频生成完成")
             
             # 步骤5: 合并视频
@@ -537,19 +867,40 @@ class GroupedTaskProcessor:
                 final_video_path,
                 f"/api/grouped_tasks/{grouped_task_uuid}/download"
             )
-            
+
             logger.info(f"分组任务 {grouped_task_uuid} 处理完成")
-            
+
+            # 更新状态追踪：任务完成
+            if self.state_tracker:
+                try:
+                    self.state_tracker.mark_task_completed(grouped_task_uuid, final_video_path)
+                except Exception as e:
+                    logger.warning(f"更新任务完成状态失败: {e}")
+
+            # 自动触发关联的分组混剪合成
+            self._trigger_pending_mix_videos(grouped_task_uuid)
+
         except Exception as e:
             logger.error(f"分组任务 {grouped_task_uuid} 处理失败: {str(e)}")
-            
+
+            # 更新状态追踪：任务失败
+            if self.state_tracker:
+                try:
+                    self.state_tracker.update_task_state(
+                        grouped_task_uuid,
+                        TaskStateTracker.STATE_FAILED,
+                        error_reason=str(e)
+                    )
+                except Exception as te:
+                    logger.warning(f"更新任务失败状态失败: {te}")
+
             # 更新数据库状态为失败
             db = get_db_session()
             try:
                 update_grouped_task_status(db, grouped_task_uuid, 'failed', error_reason=str(e))
             finally:
                 db.close()
-            
+
             # 标记任务失败
             self.task_manager.mark_task_failed(grouped_task_uuid, str(e))
             

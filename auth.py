@@ -13,7 +13,7 @@ except ImportError:
 
 # Read configuration
 config = configparser.ConfigParser()
-config.read('config/config.ini')
+config.read('config/config.ini', encoding='utf-8')
 
 SECRET_KEY = config.get('SESSION', 'secret_key')
 ALGORITHM = config.get('SESSION', 'algorithm')

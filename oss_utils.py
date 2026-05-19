@@ -11,19 +11,19 @@ import oss2
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
 logger = logging.getLogger("oss_utils")
 
-# Aliyun OSS configuration
-OSS_ACCESS_KEY_ID = "***REDACTED_KEY_ID***"
-OSS_ACCESS_KEY_SECRET = "***REDACTED_KEY_SECRET***"
+# Aliyun OSS configuration - Please configure your own credentials
+OSS_ACCESS_KEY_ID = ""  # Your Aliyun AccessKey ID
+OSS_ACCESS_KEY_SECRET = ""  # Your Aliyun AccessKey Secret
 
 # Image bucket configuration
-OSS_BUCKET_NAME = "jpg8"
-OSS_ENDPOINT = "oss-cn-shanghai.aliyuncs.com"
-OSS_BUCKET_DOMAIN = "jpg8.oss-cn-shanghai.aliyuncs.com"
+OSS_BUCKET_NAME = ""  # Your bucket name
+OSS_ENDPOINT = ""  # e.g. oss-cn-shanghai.aliyuncs.com
+OSS_BUCKET_DOMAIN = ""  # e.g. your-bucket.oss-cn-shanghai.aliyuncs.com
 
 # Video bucket configuration
-VIDEO_OSS_BUCKET_NAME = "video25"
-VIDEO_OSS_ENDPOINT = "oss-cn-shanghai.aliyuncs.com"
-VIDEO_OSS_BUCKET_DOMAIN = "video25.oss-cn-shanghai.aliyuncs.com"
+VIDEO_OSS_BUCKET_NAME = ""  # Your video bucket name
+VIDEO_OSS_ENDPOINT = ""  # e.g. oss-cn-shanghai.aliyuncs.com
+VIDEO_OSS_BUCKET_DOMAIN = ""  # e.g. your-video-bucket.oss-cn-shanghai.aliyuncs.com
 
 class OSSManager:
     """
@@ -32,21 +32,33 @@ class OSSManager:
 
     def __init__(self):
         """Initialize the OSS manager with Aliyun credentials."""
-        # Initialize OSS auth and bucket
-        self.auth = oss2.Auth(OSS_ACCESS_KEY_ID, OSS_ACCESS_KEY_SECRET)
-        self.bucket = oss2.Bucket(self.auth, f"https://{OSS_ENDPOINT}", OSS_BUCKET_NAME)
+        self.enabled = False
+        self.auth = None
+        self.bucket = None
 
-        # Test connection
+        # Check if credentials are configured
+        if not OSS_ACCESS_KEY_ID or not OSS_ACCESS_KEY_SECRET or not OSS_ENDPOINT or not OSS_BUCKET_NAME:
+            logger.warning("OSS credentials not configured. Cloud upload is disabled. Files will only be available via local download service.")
+            return
+
+        # Initialize OSS auth and bucket
         try:
+            self.auth = oss2.Auth(OSS_ACCESS_KEY_ID, OSS_ACCESS_KEY_SECRET)
+            self.bucket = oss2.Bucket(self.auth, f"https://{OSS_ENDPOINT}", OSS_BUCKET_NAME)
             self.bucket.get_bucket_info()
+            self.enabled = True
             logger.info("Successfully connected to Aliyun OSS")
         except Exception as e:
-            logger.error(f"Failed to connect to Aliyun OSS: {str(e)}")
+            logger.warning(f"Failed to connect to Aliyun OSS: {str(e)}. Cloud upload is disabled.")
 
     def upload_file(self, local_file_path: str, model_id: str) -> Tuple[bool, Optional[str]]:
         """
         Upload a file to Aliyun OSS using resumable upload (compatible with latest oss2).
         """
+        if not self.enabled:
+            logger.debug("OSS upload skipped - not configured")
+            return False, None
+
         model_id = f"{model_id}{uuid.uuid4()}"
         try:
             # Validate file
@@ -112,6 +124,10 @@ class OSSManager:
         Returns:
             Tuple of (success, url)
         """
+        if not self.enabled:
+            logger.debug("OSS upload skipped - not configured")
+            return False, None
+
         model_id =f"{model_id}{uuid.uuid4()}"
         try:
             # Create year-month directory format (YYYYMM)
@@ -148,6 +164,15 @@ class OSSManager:
         Returns:
             Tuple of (success, url)
         """
+        if not self.enabled:
+            logger.debug("OSS video upload skipped - not configured")
+            return False, None
+
+        # Check video bucket configuration
+        if not VIDEO_OSS_ENDPOINT or not VIDEO_OSS_BUCKET_NAME or not VIDEO_OSS_BUCKET_DOMAIN:
+            logger.debug("OSS video bucket not configured")
+            return False, None
+
         task_id =f"{task_id}{uuid.uuid4()}"
         try:
             # Initialize video bucket if not already done

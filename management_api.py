@@ -57,7 +57,9 @@ from database import (
     get_grouped_mix_videos_by_user, get_all_grouped_mix_videos, get_grouped_mix_videos_count_by_user, get_all_grouped_mix_videos_count,
     create_grouped_mix_video, get_grouped_mix_video_by_uuid, update_grouped_mix_video_status, delete_grouped_mix_video,
     get_wanggan_templates_by_user, get_all_wanggan_templates, get_wanggan_templates_count_by_user, get_all_wanggan_templates_count,
-    create_wanggan_template, get_wanggan_template_by_id, update_wanggan_template, delete_wanggan_template, get_active_wanggan_templates
+    create_wanggan_template, get_wanggan_template_by_id, update_wanggan_template, delete_wanggan_template, get_active_wanggan_templates,
+    EncodingStats, create_encoding_stat, get_encoding_stats, get_encoding_stats_count,
+    get_encoding_stats_summary, get_recent_fallbacks, delete_old_encoding_stats
 )
 from auth import (
     login_user, get_current_user, get_current_admin_user, get_optional_current_user,
@@ -131,6 +133,53 @@ def get_video_synthesis_config():
     except Exception as e:
         logger.error(f"读取视频合成配置失败: {str(e)}，使用默认配置")
         return default_config
+
+
+def get_tts_config():
+    """获取TTS服务配置"""
+    config = load_config()
+
+    # 默认配置
+    default_config = {
+        'base_url': 'http://localhost:11996',
+        'tts_url': 'http://localhost:11996/tts_url',
+        'health_check_url': 'http://localhost:11996/health',
+        'timeout': 120,
+        'health_check_timeout': 5,
+        'max_retries': 3,
+        'retry_delay': 3
+    }
+
+    try:
+        if config.has_section('TTS'):
+            base_url = config.get('TTS', 'base_url', fallback=default_config['base_url'])
+            tts_url = config.get('TTS', 'tts_url', fallback=default_config['tts_url'])
+            health_check_url = config.get('TTS', 'health_check_url', fallback=default_config['health_check_url'])
+            timeout = config.getint('TTS', 'timeout', fallback=default_config['timeout'])
+            health_check_timeout = config.getint('TTS', 'health_check_timeout', fallback=default_config['health_check_timeout'])
+            max_retries = config.getint('TTS', 'max_retries', fallback=default_config['max_retries'])
+            retry_delay = config.getint('TTS', 'retry_delay', fallback=default_config['retry_delay'])
+
+            logger.info(f"TTS服务配置: base_url={base_url}, timeout={timeout}")
+            return {
+                'base_url': base_url,
+                'tts_url': tts_url,
+                'health_check_url': health_check_url,
+                'timeout': timeout,
+                'health_check_timeout': health_check_timeout,
+                'max_retries': max_retries,
+                'retry_delay': retry_delay
+            }
+        else:
+            logger.warning("配置文件中未找到 [TTS] 节，使用默认配置")
+            return default_config
+    except Exception as e:
+        logger.error(f"读取TTS配置失败: {str(e)}，使用默认配置")
+        return default_config
+
+
+# 加载TTS配置（全局变量）
+TTS_CONFIG = get_tts_config()
 
 
 @asynccontextmanager
@@ -373,8 +422,8 @@ async def generate_audio_from_text(content: str, task_id: str, task_dir: str, mo
         abs_ref_audio_path = os.path.abspath(ref_audio_path)
         logger.info(f"找到参考音频文件: {abs_ref_audio_path}")
 
-        # 调用 GPT-SoVITS API
-        url = "http://localhost:11996/tts_url"
+        # 调用 GPT-SoVITS API（使用配置文件中的URL）
+        url = TTS_CONFIG['tts_url']
         params = {
             "text": content,
             "audio_paths": [abs_ref_audio_path]
@@ -383,7 +432,7 @@ async def generate_audio_from_text(content: str, task_id: str, task_dir: str, mo
             f"API 请求参数: {json.dumps(params, ensure_ascii=False, indent=2)}")
 
         logger.info("发送 API 请求...")
-        response = requests.post(url, json=params)
+        response = requests.post(url, json=params, timeout=TTS_CONFIG['timeout'])
         logger.info(f"API 响应状态码: {response.status_code}")
 
         if response.status_code == 200:
@@ -406,7 +455,7 @@ async def generate_audio_from_text(content: str, task_id: str, task_dir: str, mo
     except requests.exceptions.ConnectionError as e:
         error_msg = f"连接 GPT-SoVITS API 失败: {str(e)}"
         logger.error(error_msg)
-        logger.error("请确认 GPT-SoVITS 服务是否在运行于 http://localhost:11996/tts_url")
+        logger.error(f"请确认 GPT-SoVITS 服务是否在运行于 {TTS_CONFIG['tts_url']}")
         raise Exception(error_msg)
     except Exception as e:
         error_msg = f"生成音频过程中发生错误: {str(e)}"
@@ -439,14 +488,15 @@ async def generate_audio_from_ref_audio(content: str, task_id: str, task_dir: st
         logger.info(f"任务目录: {task_dir}")
         logger.info(f"参考音频: {abs_ref_audio_path}")
 
-        url = "http://localhost:11996/tts_url"
+        # 使用配置文件中的TTS URL
+        url = TTS_CONFIG['tts_url']
         params = {
             "text": content,
             "audio_paths": [abs_ref_audio_path]
         }
         logger.info(f"API 请求参数: {json.dumps(params, ensure_ascii=False, indent=2)}")
 
-        response = requests.post(url, json=params)
+        response = requests.post(url, json=params, timeout=TTS_CONFIG['timeout'])
         logger.info(f"API 响应状态码: {response.status_code}")
 
         if response.status_code == 200:
@@ -462,7 +512,7 @@ async def generate_audio_from_ref_audio(content: str, task_id: str, task_dir: st
     except requests.exceptions.ConnectionError as e:
         error_msg = f"连接 GPT-SoVITS API 失败: {str(e)}"
         logger.error(error_msg)
-        logger.error("请确认 GPT-SoVITS 服务是否在运行于 http://localhost:11996/tts_url")
+        logger.error(f"请确认 GPT-SoVITS 服务是否在运行于 {TTS_CONFIG['tts_url']}")
         raise Exception(error_msg)
     except Exception as e:
         error_msg = f"生成音频过程中发生错误: {str(e)}"

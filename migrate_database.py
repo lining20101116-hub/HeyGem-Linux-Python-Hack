@@ -98,52 +98,73 @@ def migrate_database():
                     print("✅ tasks.subtitle_option 列添加成功")
                 else:
                     print("ℹ️  tasks.subtitle_option 列已存在")
-                            # 检查并添加 groups 表的唯一约束
+
+                # 检查并添加 batch_processes.synthesis_started 列
+                cursor.execute("""
+                    SELECT COUNT(*)
+                    FROM information_schema.columns
+                    WHERE table_schema = %s
+                    AND table_name = 'batch_processes'
+                    AND column_name = 'synthesis_started'
+                """, (database,))
+
+                if cursor.fetchone()[0] == 0:
+                    print("📝 添加 batch_processes.synthesis_started 列...")
+                    cursor.execute("""
+                        ALTER TABLE batch_processes
+                        ADD COLUMN synthesis_started INT DEFAULT 0
+                        AFTER material_groups_created
+                    """)
+                    print("✅ batch_processes.synthesis_started 列添加成功")
+                else:
+                    print("ℹ️  batch_processes.synthesis_started 列已存在")
+
+                # 检查并添加 groups 表的唯一约束
                 print("�� 检查 groups 表...")
                 
                 # 检查是否存在重复的分组名称（同一用户下）
                 cursor.execute("""
                     SELECT user_id, name, COUNT(*) as count
-                    FROM groups 
-                    GROUP BY user_id, name 
+                    FROM `groups`
+                    GROUP BY user_id, name
                     HAVING COUNT(*) > 1
                 """)
-                
+
                 duplicates = cursor.fetchall()
                 if duplicates:
                     print(f"⚠️  发现 {len(duplicates)} 组重复的分组名称，正在清理...")
                     for user_id, name, count in duplicates:
                         # 保留最新的分组，删除其他重复的分组
                         cursor.execute("""
-                            DELETE FROM groups 
-                            WHERE user_id = %s AND name = %s 
+                            DELETE FROM `groups`
+                            WHERE user_id = %s AND name = %s
                             AND id NOT IN (
                                 SELECT id FROM (
-                                    SELECT id FROM groups 
-                                    WHERE user_id = %s AND name = %s 
-                                    ORDER BY created_time DESC 
+                                    SELECT id FROM `groups`
+                                    WHERE user_id = %s AND name = %s
+                                    ORDER BY created_time DESC
                                     LIMIT 1
                                 ) as latest
                             )
                         """, (user_id, name, user_id, name))
                         print(f"   清理用户 {user_id} 的分组 '{name}'，删除了 {count-1} 个重复项")
-                
+
                 # 检查是否已存在唯一约束
                 cursor.execute("""
-                    SELECT COUNT(*) 
-                    FROM information_schema.table_constraints 
-                    WHERE table_schema = %s 
-                    AND table_name = 'groups' 
+                    SELECT COUNT(*)
+                    FROM information_schema.table_constraints
+                    WHERE table_schema = %s
+                    AND table_name = 'groups'
                     AND constraint_name = 'uq_user_group_name'
                 """, (database,))
-                
+
                 constraint_exists = cursor.fetchone()[0] > 0
-                
+
                 if not constraint_exists:
                     print("🔧 添加 groups 表的唯一约束...")
                     cursor.execute("""
-                        ALTER TABLE groups 
-                        ADD CONSTRAINT uq_user_group_name 
+                        ALTER TABLE `groups`
+                        ADD CONSTRAINT uq_user_group_name
                         UNIQUE (user_id, name)
                     """)
                     print("✅ 成功添加唯一约束 uq_user_group_name")
@@ -152,10 +173,94 @@ def migrate_database():
                 
                 connection.commit()
                 print("✅ groups 表迁移完成")
+
+                # 检查并添加 grouped_mix_videos.material_folder_path 列
+                cursor.execute("""
+                    SELECT COUNT(*)
+                    FROM information_schema.columns
+                    WHERE table_schema = %s
+                    AND table_name = 'grouped_mix_videos'
+                    AND column_name = 'material_folder_path'
+                """, (database,))
+
+                if cursor.fetchone()[0] == 0:
+                    print("📝 添加 grouped_mix_videos.material_folder_path 列...")
+                    cursor.execute("""
+                        ALTER TABLE grouped_mix_videos
+                        ADD COLUMN material_folder_path VARCHAR(500) NULL
+                        AFTER material_group_uuid
+                    """)
+                    print("✅ grouped_mix_videos.material_folder_path 列添加成功")
+                else:
+                    print("ℹ️  grouped_mix_videos.material_folder_path 列已存在")
+
+                # 修改 material_group_uuid 为可空（如果还不是的话）
+                cursor.execute("""
+                    SELECT IS_NULLABLE
+                    FROM information_schema.columns
+                    WHERE table_schema = %s
+                    AND table_name = 'grouped_mix_videos'
+                    AND column_name = 'material_group_uuid'
+                """, (database,))
+
+                result = cursor.fetchone()
+                if result and result[0] == 'NO':
+                    print("📝 修改 grouped_mix_videos.material_group_uuid 为可空...")
+                    cursor.execute("""
+                        ALTER TABLE grouped_mix_videos
+                        MODIFY COLUMN material_group_uuid CHAR(36) NULL
+                    """)
+                    print("✅ grouped_mix_videos.material_group_uuid 已修改为可空")
+                else:
+                    print("ℹ️  grouped_mix_videos.material_group_uuid 已经是可空")
+
+                connection.commit()
+
+                # 检查并添加 batch_processes.material_assignment 列
+                cursor.execute("""
+                    SELECT COUNT(*)
+                    FROM information_schema.columns
+                    WHERE table_schema = %s
+                    AND table_name = 'batch_processes'
+                    AND column_name = 'material_assignment'
+                """, (database,))
+
+                if cursor.fetchone()[0] == 0:
+                    print("📝 添加 batch_processes.material_assignment 列...")
+                    cursor.execute("""
+                        ALTER TABLE batch_processes
+                        ADD COLUMN material_assignment VARCHAR(20) DEFAULT 'all'
+                        AFTER articles_path
+                    """)
+                    print("✅ batch_processes.material_assignment 列添加成功")
+                else:
+                    print("ℹ️  batch_processes.material_assignment 列已存在")
+
+                # 修改 batch_processes.materials_path 为 TEXT 类型以支持 JSON 格式路径列表
+                cursor.execute("""
+                    SELECT DATA_TYPE
+                    FROM information_schema.columns
+                    WHERE table_schema = %s
+                    AND table_name = 'batch_processes'
+                    AND column_name = 'materials_path'
+                """, (database,))
+
+                result = cursor.fetchone()
+                if result and result[0].lower() != 'text':
+                    print("📝 修改 batch_processes.materials_path 为 TEXT 类型...")
+                    cursor.execute("""
+                        ALTER TABLE batch_processes
+                        MODIFY COLUMN materials_path TEXT NOT NULL
+                    """)
+                    print("✅ batch_processes.materials_path 已修改为 TEXT 类型")
+                else:
+                    print("ℹ️  batch_processes.materials_path 已经是 TEXT 类型")
+
+                connection.commit()
             connection.commit()
             print("🎉 数据库迁移完成！")
             return True
-            
+
         finally:
             connection.close()
             

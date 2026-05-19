@@ -23,6 +23,7 @@ from database import (
 )
 from auth import require_login, require_admin
 from y_utils.logger import logger
+from config_manager import get_result_dir, get_data_dir
 from zm.zm import generate_subtitle
 from process_video import merge_digital_with_material
 
@@ -487,11 +488,11 @@ def process_mix_video(mix_uuid: str):
             return
 
         # 创建输出目录
-        output_dir = os.path.join("data", "mix", mix_uuid)
+        output_dir = os.path.join(get_data_dir(), "mix", mix_uuid)
         os.makedirs(output_dir, exist_ok=True)
 
         # 生成字幕文件
-        subtitle_path = os.path.join("result", f"{task.task_uuid}.srt")
+        subtitle_path = os.path.join(get_result_dir(), f"{task.task_uuid}.srt")
         # try:
         #     # 获取音频时长
         #     import subprocess

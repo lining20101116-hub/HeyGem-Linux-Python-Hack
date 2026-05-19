@@ -22,6 +22,7 @@ import service.trans_dh_service
 from h_utils.custom import CustomError
 from y_utils.config import GlobalConfig
 from y_utils.logger import logger
+from config_manager import get_result_dir, get_temp_dir
 import requests
 import math
 
@@ -469,7 +470,7 @@ class VideoProcessor:
             result_path = self.task.task_dic[code][2]
 
             # 确保目标目录存在
-            final_result_dir = os.path.join("result", code)
+            final_result_dir = os.path.join(get_result_dir(), code)
             os.makedirs(final_result_dir, exist_ok=True)
 
             # 如果目标文件已存在，则先删除

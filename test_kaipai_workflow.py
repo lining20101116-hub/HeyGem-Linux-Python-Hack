@@ -26,15 +26,18 @@ KAIPAI_RECIPE_ID = 1740048719723189  # 数字类型的recipe_id (对应模板 WS
 
 class KaipaiWorkflowTest:
     """开拍流程测试类"""
-    
-    def __init__(self, video_path: str, recipe_id: int, output_filename: str = None):
+
+    def __init__(self, video_path: str, recipe_id: int, output_filename: str = None, fallback_text: str = None):
         self.video_path = video_path
         self.recipe_id = recipe_id  # recipe_id 应该是整数类型
         self.output_filename = output_filename or "kaipai_video"
+        # 备用文本：当音频识别为空时使用（如任务名称、封面标题等）
+        # 如果没有提供，使用output_filename作为备用
+        self.fallback_text = fallback_text or output_filename or os.path.splitext(os.path.basename(video_path))[0]
         self.access_token = None
         self.mt_web_access_token = None
         self.final_output_path = None
-        
+
         # 加载配置
         self._load_config()
     
@@ -182,55 +185,153 @@ class KaipaiWorkflowTest:
             logger.info("=" * 60)
             logger.info("步骤3: 上传视频文件")
             logger.info("=" * 60)
-            
+
             if not os.path.exists(self.video_path):
                 raise Exception(f"视频文件不存在: {self.video_path}")
-            
+
             file_size = os.path.getsize(self.video_path)
             logger.info(f"视频文件: {self.video_path}")
             logger.info(f"文件大小: {file_size / 1024 / 1024:.2f} MB")
-            
-            mtyun_policy = policy_data.get('mtyun', {})
+
+            # 根据 order 字段决定使用哪种上传方式
+            order = policy_data.get('order', [])
+            logger.info(f"上传策略order: {order}")
+
+            # 优先使用 oss，其次 mtyun
+            if 'oss' in order and 'oss' in policy_data:
+                return self._upload_via_oss(policy_data['oss'])
+            elif 'mtyun' in order and 'mtyun' in policy_data:
+                return self._upload_via_mtyun(policy_data['mtyun'])
+            elif 'oss' in policy_data:
+                return self._upload_via_oss(policy_data['oss'])
+            elif 'mtyun' in policy_data:
+                return self._upload_via_mtyun(policy_data['mtyun'])
+            else:
+                raise Exception(f"不支持的上传策略格式: {list(policy_data.keys())}")
+
+        except Exception as e:
+            logger.error(f"✗ 视频上传失败: {e}")
+            return False, None
+
+    def _upload_via_oss(self, oss_policy: dict) -> Tuple[bool, Optional[dict]]:
+        """通过阿里云 OSS 上传视频"""
+        try:
+            logger.info("使用 OSS 方式上传...")
+
+            credentials = oss_policy.get('credentials', {})
+            access_key = credentials.get('access_key')
+            secret_key = credentials.get('secret_key')
+            session_token = credentials.get('session_token')
+
+            bucket = oss_policy.get('bucket')
+            region = oss_policy.get('region')
+            key = oss_policy.get('key')
+            data_url = oss_policy.get('data')  # 最终的视频URL
+
+            logger.info(f"OSS bucket: {bucket}")
+            logger.info(f"OSS region: {region}")
+            logger.info(f"OSS key: {key}")
+            logger.info(f"最终URL: {data_url}")
+
+            # 构建 OSS 上传 URL
+            upload_url = f"https://{bucket}.{region}.aliyuncs.com/{key}"
+
+            # 读取文件内容
+            with open(self.video_path, 'rb') as f:
+                file_content = f.read()
+
+            # 使用签名上传
+            import hashlib
+            import hmac
+            import base64
+            from datetime import datetime
+
+            # GMT 格式时间
+            date_str = datetime.utcnow().strftime('%a, %d %b %Y %H:%M:%S GMT')
+            content_type = 'video/mp4'
+
+            # 构建签名字符串
+            string_to_sign = f"PUT\n\n{content_type}\n{date_str}\nx-oss-security-token:{session_token}\n/{bucket}/{key}"
+
+            # 计算签名
+            signature = base64.b64encode(
+                hmac.new(secret_key.encode('utf-8'), string_to_sign.encode('utf-8'), hashlib.sha1).digest()
+            ).decode('utf-8')
+
+            headers = {
+                'Content-Type': content_type,
+                'Date': date_str,
+                'Authorization': f'OSS {access_key}:{signature}',
+                'x-oss-security-token': session_token
+            }
+
+            logger.info("开始上传文件到 OSS...")
+            response = requests.put(upload_url, data=file_content, headers=headers, timeout=300)
+
+            logger.info(f"响应状态码: {response.status_code}")
+            if response.status_code not in [200, 204]:
+                logger.info(f"响应内容: {response.text}")
+                raise Exception(f"OSS上传失败，状态码: {response.status_code}")
+
+            logger.info(f"✓ OSS视频上传成功")
+            logger.info(f"  key: {key}")
+            logger.info(f"  url: {data_url}")
+
+            # 等待服务端处理上传
+            logger.info("等待服务端处理上传的文件...")
+            time.sleep(3)
+
+            return True, {"key": key, "url": data_url}
+
+        except Exception as e:
+            logger.error(f"✗ OSS上传失败: {e}")
+            raise
+
+    def _upload_via_mtyun(self, mtyun_policy: dict) -> Tuple[bool, Optional[dict]]:
+        """通过美图云上传视频"""
+        try:
+            logger.info("使用 MTYUN 方式上传...")
+
             upload_url = mtyun_policy.get('url')
             token = mtyun_policy.get('token')
             key = mtyun_policy.get('key')
-            
+
             logger.info(f"上传URL: {upload_url}")
             logger.info(f"上传key: {key}")
-            
+
             with open(self.video_path, 'rb') as f:
                 files = {'file': (os.path.basename(self.video_path), f, 'video/mp4')}
                 data = {
                     'token': token,
                     'key': key
                 }
-                
+
                 logger.info("开始上传文件...")
                 response = requests.post(upload_url, files=files, data=data, timeout=300)
-            
+
             logger.info(f"响应状态码: {response.status_code}")
             logger.info(f"响应内容: {response.text}")
-            
+
             if response.status_code != 200:
                 raise Exception(f"上传失败，状态码: {response.status_code}")
-            
+
             # 解析上传响应
             upload_result = response.json()
             video_url = upload_result.get('data') or upload_result.get('url')
-            
-            logger.info(f"✓ 视频上传成功")
+
+            logger.info(f"✓ MTYUN视频上传成功")
             logger.info(f"  key: {key}")
             logger.info(f"  url: {video_url}")
-            
+
             # 等待服务端处理上传
             logger.info("等待服务端处理上传的文件...")
             time.sleep(3)
-            
+
             return True, {"key": key, "url": video_url}
-            
+
         except Exception as e:
-            logger.error(f"✗ 视频上传失败: {e}")
-            return False, None
+            logger.error(f"✗ MTYUN上传失败: {e}")
+            raise
     
     def step4_submit(self, video_data: dict) -> Tuple[bool, Optional[str]]:
         """步骤4: 提交视频并获取record_id"""
@@ -425,14 +526,14 @@ class KaipaiWorkflowTest:
             
             text = recognizer_result.get('text', '')
             word_list = recognizer_result.get('word_list', [])
-            
+
             # 提取视频信息
             media_info = response_data.get('media_info', {})
             video_width = media_info.get('width', 1080)
             video_height = media_info.get('height', 1920)
             duration = response_data.get('duration', 0)
             video_duration = int(duration * 1000)  # 转换为毫秒
-            
+
             # 构建用于formula的text列表
             text_list = []
             for item in word_list:
@@ -442,6 +543,24 @@ class KaipaiWorkflowTest:
                     "text": item.get('word', ''),
                     "type": 0
                 })
+
+            # 【修复】当音频识别为空时，使用备用文本（任务名称/封面标题）
+            if not text.strip() and not word_list and self.fallback_text:
+                logger.warning(f"音频识别结果为空，使用备用文本: {self.fallback_text}")
+                text = self.fallback_text
+                # 构建覆盖整个视频时长的word_list
+                word_list = [{
+                    'word': self.fallback_text,
+                    'start_time': 0,
+                    'end_time': video_duration
+                }]
+                # 构建对应的text_list
+                text_list = [{
+                    "start": 0,
+                    "end": video_duration,
+                    "text": self.fallback_text,
+                    "type": 0
+                }]
             
             # 提取source视频URL
             source = response_data.get('source', '')
@@ -1243,12 +1362,34 @@ class KaipaiWorkflowTest:
             
             # 轮询等待导出完成
             max_attempts = 120  # 最多等待10分钟
+            network_retry_count = 0  # 网络重试计数
+            max_network_retries = 5  # 最大网络重试次数
+
             for attempt in range(max_attempts):
                 if attempt > 0:
                     time.sleep(5)
-                
-                response = requests.post(url, headers=headers, cookies=cookies, json=payload, timeout=30)
-                
+
+                # 增加网络请求重试机制
+                response = None
+                for retry in range(3):
+                    try:
+                        response = requests.post(url, headers=headers, cookies=cookies, json=payload, timeout=30)
+                        network_retry_count = 0  # 成功后重置计数
+                        break
+                    except (requests.exceptions.ConnectionError, requests.exceptions.Timeout) as net_err:
+                        network_retry_count += 1
+                        if retry < 2:
+                            logger.warning(f"网络请求失败，{retry + 1}/3 次重试中... 错误: {net_err}")
+                            time.sleep(3 * (retry + 1))  # 指数退避
+                        else:
+                            if network_retry_count >= max_network_retries:
+                                raise Exception(f"网络连接持续失败，已重试 {network_retry_count} 次: {net_err}")
+                            logger.warning(f"网络请求失败，等待下一轮轮询... (累计网络错误: {network_retry_count}/{max_network_retries})")
+                            continue
+
+                if response is None:
+                    continue  # 网络错误，继续下一轮轮询
+
                 logger.info(f"响应状态码: {response.status_code}")
                 logger.info(f"响应内容: {json.dumps(response.json(), indent=2, ensure_ascii=False)}")
                 

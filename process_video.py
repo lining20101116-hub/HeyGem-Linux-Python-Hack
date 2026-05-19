@@ -1,10 +1,19 @@
 import os
 import random
+import tempfile
+import shutil
 from moviepy.editor import *
 from moviepy.config import change_settings
 import re
 from y_utils.logger import logger as log
 from typing import List, Dict, Union, Optional, Tuple
+
+# 可选导入转场引擎
+try:
+    from video_effects_system.core import TransitionEngine, TransitionConfig, TransitionType, ClipSegment
+    TRANSITION_ENGINE_AVAILABLE = True
+except ImportError:
+    TRANSITION_ENGINE_AVAILABLE = False
 
 class VideoMerger:
     """视频融合处理工具，将数字人视频与素材视频融合为竖屏格式"""
@@ -29,7 +38,13 @@ class VideoMerger:
                  font_color: str = "white",
                  stroke_color: str = "white",
                  stroke_width: float = 1.5,
-                 log_level: str = "INFO"):
+                 log_level: str = "INFO",
+                 # 转场配置
+                 transition_enabled: bool = False,
+                 transition_type: str = "fade",
+                 transition_duration: float = 0.5,
+                 dm_transition: bool = True,
+                 mm_transition: bool = True):
         """
         初始化视频融合器
         
@@ -53,6 +68,11 @@ class VideoMerger:
         :param stroke_color: 字体描边颜色
         :param stroke_width: 字体描边宽度
         :param log_level: 日志级别 (DEBUG, INFO, WARNING, ERROR)
+        :param transition_enabled: 是否启用转场效果
+        :param transition_type: 转场类型 (fade/dissolve/wipe/slide/zoom等)
+        :param transition_duration: 转场时长(秒)
+        :param dm_transition: 数字人↔素材边界是否启用转场
+        :param mm_transition: 素材↔素材边界是否启用转场
         """
         # 配置日志
         self.logger = log
@@ -83,7 +103,17 @@ class VideoMerger:
         self.font_color = font_color
         self.stroke_color = stroke_color
         self.stroke_width = stroke_width
-        
+
+        # 转场参数
+        self.transition_enabled = transition_enabled and TRANSITION_ENGINE_AVAILABLE
+        self.transition_type = transition_type
+        self.transition_duration = transition_duration
+        self.dm_transition = dm_transition
+        self.mm_transition = mm_transition
+
+        if transition_enabled and not TRANSITION_ENGINE_AVAILABLE:
+            self.logger.warning("转场引擎不可用，将使用硬切模式")
+
         # 验证参数
         self._validate_parameters()
         
@@ -163,12 +193,13 @@ class VideoMerger:
                 self.logger.info(f"调整帧率: {clip.fps} -> {self.target_fps}")
                 clip = clip.set_fps(self.target_fps)
 
-            # ✅ 时间拉伸：使素材视频与数字人视频时长一致
+            # 保持素材原始播放速度，不对素材做时间拉伸。
+            # 后续的片段选择逻辑会在素材不足时自动循环使用素材内容。
             digital_duration = self.digital_clip.duration
-            if clip.duration != digital_duration:
-                speed_factor = clip.duration / digital_duration
-                self.logger.info(f"时间拉伸素材视频: 原始时长 {clip.duration:.2f}s -> 目标时长 {digital_duration:.2f}s (倍速因子: {speed_factor:.3f})")
-                clip = clip.fx(vfx.speedx, speed_factor)
+            if abs(clip.duration - digital_duration) > 0.01:
+                self.logger.info(
+                    f"保持素材原速: 素材时长 {clip.duration:.2f}s, 数字人时长 {digital_duration:.2f}s"
+                )
 
             # ✅ 缩放并居中放置于目标分辨率中
             target_w, target_h = self.target_resolution
@@ -236,8 +267,10 @@ class VideoMerger:
         target_material_duration = total_duration * self.material_percent
 
         # 调整片段类型以达到目标素材占比
+        # 注意：跳过第一个片段(segments[0])，确保开头始终是数字人
         while material_duration < target_material_duration:
-            digital_segments = [s for s in segments if s['type'] == 'digital']
+            # 从第二个片段开始选择，保护第一个数字人片段
+            digital_segments = [s for s in segments[1:] if s['type'] == 'digital']
             if not digital_segments:
                 break
             longest_digital_seg = max(digital_segments, key=lambda s: s['end'] - s['start'])
@@ -245,7 +278,8 @@ class VideoMerger:
             material_duration += (longest_digital_seg['end'] - longest_digital_seg['start'])
 
         while material_duration > target_material_duration:
-            material_segments = [s for s in segments if s['type'] == 'material']
+            # 从第二个片段开始选择，保护第一个数字人片段
+            material_segments = [s for s in segments[1:] if s['type'] == 'material']
             if not material_segments:
                 break
             shortest_material_seg = min(material_segments, key=lambda s: s['end'] - s['start'])
@@ -257,6 +291,43 @@ class VideoMerger:
             self.logger.info(f"目标素材占比: {self.material_percent*100:.1f}%, 实际素材占比: {material_duration/total_duration*100:.1f}%")
         return segments
     
+    def _extract_material_segment(self, duration: float, material_time_cursor: float) -> Tuple[Optional[VideoClip], float]:
+        """Extract a material clip segment, looping source content when needed."""
+        source_clip = self.material_clip
+        if not source_clip or duration <= 0:
+            return None, material_time_cursor
+
+        material_start = material_time_cursor
+        material_end = material_start + duration
+
+        if material_end > source_clip.duration:
+            remaining = duration
+            temp_clips = []
+
+            if source_clip.duration > material_start:
+                first_part_duration = source_clip.duration - material_start
+                temp_clips.append(source_clip.subclip(material_start, source_clip.duration))
+                remaining -= first_part_duration
+
+            while remaining > 0:
+                segment_duration = min(remaining, source_clip.duration)
+                temp_clips.append(source_clip.subclip(0, segment_duration))
+                remaining -= segment_duration
+
+            if len(temp_clips) > 1:
+                clip = concatenate_videoclips(temp_clips, method="compose")
+            elif temp_clips:
+                clip = temp_clips[0]
+            else:
+                return None, material_time_cursor
+
+            material_time_cursor = (material_time_cursor + duration) % source_clip.duration
+            return clip, material_time_cursor
+
+        clip = source_clip.subclip(material_start, material_end)
+        material_time_cursor = (material_time_cursor + duration) % source_clip.duration
+        return clip, material_time_cursor
+
     def parse_srt(self) -> List[Dict]:
         """解析SRT字幕文件"""
         if not self.subtitle_path or not os.path.exists(self.subtitle_path):
@@ -374,7 +445,7 @@ class VideoMerger:
             self.material_clip = self.preprocess_material_video()
             
             # 获取视频总时长
-            video_duration = self.audio.duration
+            video_duration = self.audio.duration if self.audio else self.digital_clip.duration
             
             # 创建片段分割方案
             segments = self.create_segments(video_duration)
@@ -384,48 +455,20 @@ class VideoMerger:
             for seg in segments:
                 start, end, seg_type = seg['start'], seg['end'], seg['type']
                 duration = end - start
-                if duration <= 0: 
+                if duration <= 0:
                     continue
 
                 if seg_type == "digital":
                     safe_end = min(end, self.digital_clip.duration)
-                    if start >= safe_end: 
+                    if start >= safe_end:
                         continue
                     clip = self.digital_clip.subclip(start, safe_end)
                     clips_to_concatenate.append(clip)
                 else:
                     if self.material_clip:
-                        material_start = material_time_cursor
-                        material_end = material_start + duration
-
-                        if material_end > self.material_clip.duration:
-                            remaining = duration
-                            temp_clips = []
-
-                            if self.material_clip.duration > material_start:
-                                first_part_duration = self.material_clip.duration - material_start
-                                sub_material_clip = self.material_clip.subclip(material_start, self.material_clip.duration)
-                                temp_clips.append(sub_material_clip)
-                                remaining -= first_part_duration
-
-                            while remaining > 0:
-                                segment_duration = min(remaining, self.material_clip.duration)
-                                sub_material_clip = self.material_clip.subclip(0, segment_duration)
-                                temp_clips.append(sub_material_clip)
-                                remaining -= segment_duration
-
-                            if len(temp_clips) > 1:
-                                clip = concatenate_videoclips(temp_clips)
-                            elif temp_clips:
-                                clip = temp_clips[0]
-                            else:
-                                continue
-                            material_time_cursor = (material_time_cursor + duration) % self.material_clip.duration
-                        else:
-                            clip = self.material_clip.subclip(material_start, material_end)
-                            material_time_cursor = material_end
-
-                        clips_to_concatenate.append(clip)
+                        clip, material_time_cursor = self._extract_material_segment(duration, material_time_cursor)
+                        if clip:
+                            clips_to_concatenate.append(clip)
                     else:
                         self.logger.warning(f"素材视频不可用，使用数字人视频替代 {start:.2f}s-{end:.2f}s")
                         clip = self.digital_clip.subclip(start, end)
@@ -433,9 +476,14 @@ class VideoMerger:
 
             if not clips_to_concatenate:
                 raise ValueError("未能生成任何视频片段，程序终止。")
-            
+
             self.logger.info(f"拼接 {len(clips_to_concatenate)} 个视频片段...")
-            base_video = concatenate_videoclips(clips_to_concatenate, method="compose")
+
+            # 转场处理分支
+            if self.transition_enabled and len(clips_to_concatenate) > 1:
+                base_video = self._merge_with_transitions(clips_to_concatenate, segments)
+            else:
+                base_video = concatenate_videoclips(clips_to_concatenate, method="compose")
 
             # 处理字幕
             subtitles = self.parse_srt()
@@ -450,7 +498,7 @@ class VideoMerger:
                 self.logger.info("设置最终音频...")
                 final_video = final_video.set_audio(self.audio.subclip(0, final_video.duration))
             # ✅ 额外防护：强制视频时长匹配音频
-            if final_video.duration > self.audio.duration:
+            if self.audio and final_video.duration > self.audio.duration:
                 self.logger.warning(f"视频超长 {self.audio.duration}s → 裁剪至音频长度")
                 final_video = final_video.subclip(0, self.audio.duration)
             self.logger.info(f"开始写入最终文件: {self.output_path}")
@@ -472,10 +520,33 @@ class VideoMerger:
             self.logger.info("清理所有视频剪辑资源...")
             self._close_clips(clips_to_concatenate)
             self._close_clips(subtitle_clips)
-            if self.digital_clip: 
-                self.digital_clip.close()
-            if self.material_clip: 
-                self.material_clip.close()
+            if 'final_video' in locals():
+                try:
+                    final_video.close()
+                except Exception:
+                    pass
+            if 'base_video' in locals():
+                try:
+                    base_video.close()
+                except Exception:
+                    pass
+            if self.digital_clip:
+                try:
+                    self.digital_clip.close()
+                except Exception:
+                    pass
+            if self.material_clip:
+                try:
+                    self.material_clip.close()
+                except Exception:
+                    pass
+            # 清理转场临时目录
+            if 'base_video' in locals() and hasattr(base_video, '_temp_transition_dir'):
+                try:
+                    shutil.rmtree(base_video._temp_transition_dir)
+                    self.logger.debug("已清理转场临时目录")
+                except Exception:
+                    pass
             self.logger.info("=" * 50)
             self.logger.info("处理流程结束。")
             self.logger.info("=" * 50)
@@ -489,6 +560,129 @@ class VideoMerger:
                 except Exception:
                     pass
 
+    def _merge_with_transitions(
+        self,
+        clips: List[VideoClip],
+        segments: List[Dict]
+    ) -> VideoClip:
+        """
+        使用转场效果合并视频片段
+
+        Args:
+            clips: MoviePy视频片段列表
+            segments: 片段信息列表 [{"start": 0, "end": 5, "type": "digital"}, ...]
+
+        Returns:
+            合并后的VideoClip
+        """
+        self.logger.info(f"启用转场效果: {self.transition_type}, 时长: {self.transition_duration}s")
+
+        # 创建临时目录
+        temp_dir = tempfile.mkdtemp(prefix="video_transition_")
+        temp_files = []
+
+        try:
+            # 导出每个片段到临时文件
+            self.logger.info(f"导出 {len(clips)} 个片段到临时文件...")
+            for i, clip in enumerate(clips):
+                temp_path = os.path.join(temp_dir, f"segment_{i:03d}.mp4")
+                clip.write_videofile(
+                    temp_path,
+                    codec='libx264',
+                    audio_codec='aac',
+                    fps=self.target_fps,
+                    threads=4,
+                    preset='ultrafast',
+                    bitrate='4000k',
+                    logger=None,
+                    verbose=False
+                )
+                temp_files.append(temp_path)
+                self.logger.debug(f"导出片段 {i+1}/{len(clips)}: {temp_path}")
+
+            # 构建ClipSegment列表
+            clip_segments = []
+            for i, (temp_path, seg_info) in enumerate(zip(temp_files, segments)):
+                clip_seg = ClipSegment(
+                    path=temp_path,
+                    start=seg_info['start'],
+                    end=seg_info['end'],
+                    segment_type=seg_info['type']
+                )
+                clip_segments.append(clip_seg)
+
+            # 生成转场配置列表
+            transitions = []
+            for i in range(len(clip_segments) - 1):
+                seg_a = clip_segments[i]
+                seg_b = clip_segments[i + 1]
+
+                type_a = seg_a.segment_type
+                type_b = seg_b.segment_type
+
+                # 判断边界类型并决定是否应用转场
+                is_dm_boundary = type_a != type_b
+                is_mm_boundary = type_a == 'material' and type_b == 'material'
+
+                should_apply = False
+                if is_dm_boundary and self.dm_transition:
+                    should_apply = True
+                elif is_mm_boundary and self.mm_transition:
+                    should_apply = True
+
+                if should_apply:
+                    try:
+                        trans_type = TransitionType(self.transition_type)
+                    except ValueError:
+                        trans_type = TransitionType.FADE
+
+                    trans_config = TransitionConfig(
+                        transition_type=trans_type,
+                        duration=self.transition_duration
+                    )
+                else:
+                    # 不应用转场，使用0时长fade（硬切）
+                    trans_config = TransitionConfig(
+                        transition_type=TransitionType.FADE,
+                        duration=0.0
+                    )
+
+                transitions.append(trans_config)
+
+            # 使用TransitionEngine合并
+            self.logger.info("使用转场引擎合并片段...")
+            engine = TransitionEngine()
+            merged_path = os.path.join(temp_dir, "merged_with_transitions.mp4")
+
+            success = engine.merge_clips_with_transitions(
+                clips=clip_segments,
+                transitions=transitions,
+                output_path=merged_path
+            )
+
+            if not success or not os.path.exists(merged_path):
+                self.logger.warning("转场合并失败，回退到硬切模式")
+                return concatenate_videoclips(clips, method="compose")
+
+            # 加载合并结果
+            self.logger.info("加载转场合并结果...")
+            merged_clip = VideoFileClip(merged_path)
+
+            # 保留临时目录引用以便后续清理
+            merged_clip._temp_transition_dir = temp_dir
+
+            return merged_clip
+
+        except Exception as e:
+            self.logger.error(f"转场处理失败: {e}", exc_info=True)
+            self.logger.warning("回退到硬切模式")
+            # 清理临时文件
+            try:
+                shutil.rmtree(temp_dir)
+            except Exception:
+                pass
+            return concatenate_videoclips(clips, method="compose")
+
 # 简化调用接口
 def merge_digital_with_material(
     digital_video: str,
@@ -501,14 +695,19 @@ def merge_digital_with_material(
 ):
     """
     数字人与素材视频融合处理
-    
+
     :param digital_video: 数字人视频路径
     :param material_video: 素材视频路径
     :param output_video: 输出视频路径
     :param subtitles: 字幕文件路径 (可选)
     :param highlight_color: 高亮颜色 (字符串或列表)
     :param material_percent: 素材视频占比 (0.0-1.0)
-    :param kwargs: 其他传递给VideoMerger的参数
+    :param kwargs: 其他传递给VideoMerger的参数，包括:
+        - transition_enabled: 是否启用转场效果 (默认False)
+        - transition_type: 转场类型 (fade/dissolve/wipe等，默认fade)
+        - transition_duration: 转场时长秒数 (默认0.5)
+        - dm_transition: 数字人↔素材边界是否转场 (默认True)
+        - mm_transition: 素材↔素材边界是否转场 (默认True)
     """
     # 处理高亮颜色参数
     if highlight_color:

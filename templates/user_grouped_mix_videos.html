@@ -28,18 +28,20 @@
                         <th>ID</th>
                         <th>名称</th>
                         <th>分组任务</th>
-                        <th>素材分组</th>
+                        <th>素材文件夹</th>
                         <th>素材顺序</th>
                         <th>素材比例</th>
                         <th>网感模板</th>
+                        <th>BGM</th>
                         <th>状态</th>
+                        <th>输出路径</th>
                         <th>创建时间</th>
                         <th>操作</th>
                     </tr>
                 </thead>
                 <tbody id="groupedMixVideosTable">
                     <tr>
-                        <td colspan="11" class="text-center">加载中...</td>
+                        <td colspan="13" class="text-center">加载中...</td>
                     </tr>
                 </tbody>
             </table>
@@ -92,10 +94,10 @@
                         </div>
                         <div class="col-md-6">
                             <div class="mb-3">
-                                <label for="materialGroupSelect" class="form-label">素材分组</label>
-                                <select class="form-select" id="materialGroupSelect" name="material_group_uuid" required>
-                                    <option value="">请选择素材分组</option>
-                                </select>
+                                <label for="materialFolderPath" class="form-label">素材文件夹路径</label>
+                                <input type="text" class="form-control" id="materialFolderPath" name="material_folder_path"
+                                       placeholder="例如: E:\shipin\sucai\北京 或 E:/shipin/sucai/北京" required>
+                                <div class="form-text">支持Windows路径格式（如 E:\shipin\sucai 或 E:/shipin/sucai），系统会自动转换并扫描视频文件</div>
                             </div>
                         </div>
                     </div>
@@ -114,9 +116,12 @@
                         <div class="col-md-6">
                             <div class="mb-3">
                                 <label for="materialRatio" class="form-label">素材占用比例</label>
-                                <input type="text" class="form-control" id="materialRatio" name="material_ratio" 
+                                <input type="text" class="form-control" id="materialRatio" name="material_ratio"
                                        placeholder="0-1之间的一位小数，如0.7" required pattern="^0\.\d$">
                                 <div class="form-text">输入0-1之间的一位小数，如0.7表示素材占70%</div>
+                                <div class="form-text text-success">
+                                    <i class="bi bi-check-circle"></i> 视频开头第一片段始终为数字人（系统固定规则）
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -138,6 +143,341 @@
                         </select>
                         <div class="form-text">
                             选择开拍模板将在视频合成后自动应用模板效果
+                        </div>
+                    </div>
+
+                    <!-- 封面设置 -->
+                    <div class="card mb-3">
+                        <div class="card-header py-2">
+                            <div class="form-check form-switch mb-0">
+                                <input class="form-check-input" type="checkbox" id="coverEnabled" name="cover_enabled" onchange="toggleCoverOptions()">
+                                <label class="form-check-label" for="coverEnabled">
+                                    <i class="bi bi-image"></i> 启用视频封面
+                                </label>
+                            </div>
+                        </div>
+                        <div class="card-body py-2" id="coverOptions" style="display: none;">
+                            <div class="mb-2">
+                                <label for="coverTitle" class="form-label small">封面标题</label>
+                                <input type="text" class="form-control form-control-sm" id="coverTitle" name="cover_title"
+                                       placeholder="留空则使用混剪名称">
+                            </div>
+                            <div class="row">
+                                <div class="col-md-6 mb-2">
+                                    <label for="coverPosition" class="form-label small">文字位置</label>
+                                    <select class="form-select form-select-sm" id="coverPosition" name="cover_position">
+                                        <option value="top">顶部</option>
+                                        <option value="center" selected>居中</option>
+                                        <option value="bottom">底部</option>
+                                    </select>
+                                </div>
+                                <div class="col-md-6 mb-2">
+                                    <label for="coverDuration" class="form-label small">封面时长(秒)</label>
+                                    <select class="form-select form-select-sm" id="coverDuration" name="cover_duration">
+                                        <option value="1.0">1.0</option>
+                                        <option value="1.5">1.5</option>
+                                        <option value="2.0" selected>2.0</option>
+                                        <option value="2.5">2.5</option>
+                                        <option value="3.0">3.0</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div class="form-text">启用后，合成的视频将在开头添加封面页</div>
+                        </div>
+                    </div>
+
+                    <!-- BGM背景音乐设置 -->
+                    <div class="card mb-3">
+                        <div class="card-header py-2">
+                            <div class="form-check form-switch mb-0">
+                                <input class="form-check-input" type="checkbox" id="bgmEnabled" name="bgm_enabled" onchange="toggleBgmOptions()">
+                                <label class="form-check-label" for="bgmEnabled">
+                                    <i class="bi bi-music-note-beamed"></i> 启用背景音乐
+                                </label>
+                            </div>
+                        </div>
+                        <div class="card-body py-2" id="bgmOptions" style="display: none;">
+                            <div class="mb-2">
+                                <label for="bgmSelect" class="form-label small">选择BGM</label>
+                                <select class="form-select form-select-sm" id="bgmSelect" name="bgm_path" onchange="onBgmSelectChange()">
+                                    <option value="">随机选择</option>
+                                    <option value="__custom__">手动输入路径...</option>
+                                </select>
+                            </div>
+                            <div class="mb-2" id="bgmCustomPathGroup" style="display: none;">
+                                <label for="bgmCustomPath" class="form-label small">自定义BGM路径</label>
+                                <input type="text" class="form-control form-control-sm" id="bgmCustomPath"
+                                       placeholder="例如: E:/shipin/beijingyinyue/music.mp3">
+                            </div>
+                            <div class="row">
+                                <div class="col-md-6 mb-2">
+                                    <label for="bgmVolume" class="form-label small">BGM音量</label>
+                                    <div class="input-group input-group-sm">
+                                        <input type="range" class="form-range" id="bgmVolumeRange" min="0" max="100" value="20"
+                                               oninput="document.getElementById('bgmVolume').value = this.value; document.getElementById('bgmVolumeDisplay').textContent = this.value + '%'">
+                                        <input type="hidden" id="bgmVolume" name="bgm_volume" value="0.20">
+                                        <span class="input-group-text" id="bgmVolumeDisplay">20%</span>
+                                    </div>
+                                </div>
+                                <div class="col-md-6 mb-2">
+                                    <div class="form-check form-switch mt-4">
+                                        <input class="form-check-input" type="checkbox" id="bgmSmartDuck" name="bgm_smart_duck">
+                                        <label class="form-check-label small" for="bgmSmartDuck">智能闪避(人声时降低BGM)</label>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="row">
+                                <div class="col-md-6 mb-2">
+                                    <label for="bgmFadeIn" class="form-label small">淡入时长(秒)</label>
+                                    <select class="form-select form-select-sm" id="bgmFadeIn" name="bgm_fade_in">
+                                        <option value="0">0</option>
+                                        <option value="0.5">0.5</option>
+                                        <option value="1.0">1.0</option>
+                                        <option value="1.5" selected>1.5</option>
+                                        <option value="2.0">2.0</option>
+                                        <option value="2.5">2.5</option>
+                                    </select>
+                                </div>
+                                <div class="col-md-6 mb-2">
+                                    <label for="bgmFadeOut" class="form-label small">淡出时长(秒)</label>
+                                    <select class="form-select form-select-sm" id="bgmFadeOut" name="bgm_fade_out">
+                                        <option value="0">0</option>
+                                        <option value="1.0">1.0</option>
+                                        <option value="1.5">1.5</option>
+                                        <option value="2.0">2.0</option>
+                                        <option value="2.5" selected>2.5</option>
+                                        <option value="3.0">3.0</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div class="form-text">启用后，合成的视频将添加背景音乐。支持随机选择或指定文件。</div>
+                        </div>
+                    </div>
+
+                    <!-- 转场效果设置 -->
+                    <div class="card mb-3">
+                        <div class="card-header py-2">
+                            <div class="form-check form-switch mb-0">
+                                <input class="form-check-input" type="checkbox" id="transitionEnabled" name="transition_enabled" onchange="toggleTransitionOptions()">
+                                <label class="form-check-label" for="transitionEnabled">
+                                    <i class="bi bi-arrow-left-right"></i> 启用转场效果
+                                </label>
+                            </div>
+                        </div>
+                        <div class="card-body py-2" id="transitionOptions" style="display: none;">
+                            <div class="mb-2">
+                                <label for="transitionType" class="form-label small">转场类型</label>
+                                <select class="form-select form-select-sm" id="transitionType" name="transition_type">
+                                    <optgroup label="基础转场">
+                                        <option value="fade" selected>淡入淡出</option>
+                                        <option value="dissolve">溶解</option>
+                                        <option value="wipeleft">左擦除</option>
+                                        <option value="wiperight">右擦除</option>
+                                        <option value="wipeup">上擦除</option>
+                                        <option value="wipedown">下擦除</option>
+                                    </optgroup>
+                                    <optgroup label="滑动转场">
+                                        <option value="slideleft">左滑动</option>
+                                        <option value="slideright">右滑动</option>
+                                        <option value="slideup">上滑动</option>
+                                        <option value="slidedown">下滑动</option>
+                                    </optgroup>
+                                    <optgroup label="特殊转场">
+                                        <option value="circlecrop">圆形裁切</option>
+                                        <option value="rectcrop">矩形裁切</option>
+                                        <option value="pixelize">像素化</option>
+                                        <option value="radial">径向</option>
+                                        <option value="zoomin">放大</option>
+                                    </optgroup>
+                                    <optgroup label="素材转场 (需要素材文件)">
+                                        <option value="glitch">故障效果</option>
+                                        <option value="ink_splash">墨水飞溅</option>
+                                        <option value="glass_shatter">玻璃破碎</option>
+                                        <option value="fire_wipe">火焰擦除</option>
+                                    </optgroup>
+                                </select>
+                            </div>
+                            <div class="row">
+                                <div class="col-md-6 mb-2">
+                                    <label for="transitionDuration" class="form-label small">转场时长(秒)</label>
+                                    <select class="form-select form-select-sm" id="transitionDuration" name="transition_duration">
+                                        <option value="0.3">0.3</option>
+                                        <option value="0.5" selected>0.5</option>
+                                        <option value="0.8">0.8</option>
+                                        <option value="1.0">1.0</option>
+                                        <option value="1.5">1.5</option>
+                                    </select>
+                                </div>
+                                <div class="col-md-6 mb-2">
+                                    <label class="form-label small">转场位置</label>
+                                    <div class="form-check form-check-inline">
+                                        <input class="form-check-input" type="checkbox" id="dmTransition" checked>
+                                        <label class="form-check-label small" for="dmTransition">数字人↔素材</label>
+                                    </div>
+                                    <div class="form-check form-check-inline">
+                                        <input class="form-check-input" type="checkbox" id="mmTransition" checked>
+                                        <label class="form-check-label small" for="mmTransition">素材↔素材</label>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 特效设置 -->
+                    <div class="card mb-3">
+                        <div class="card-header py-2">
+                            <div class="form-check form-switch mb-0">
+                                <input class="form-check-input" type="checkbox" id="effectsEnabled" name="effects_enabled" onchange="toggleEffectsOptions()">
+                                <label class="form-check-label" for="effectsEnabled">
+                                    <i class="bi bi-stars"></i> 启用随机特效
+                                </label>
+                            </div>
+                        </div>
+                        <div class="card-body py-2" id="effectsOptions" style="display: none;">
+                            <div class="row">
+                                <div class="col-md-6 mb-2">
+                                    <label for="effectsDensity" class="form-label small">特效密度</label>
+                                    <select class="form-select form-select-sm" id="effectsDensity" name="effects_density">
+                                        <option value="low">低 (每分钟1-2个)</option>
+                                        <option value="medium" selected>中 (每分钟3-5个)</option>
+                                        <option value="high">高 (每分钟6-10个)</option>
+                                    </select>
+                                </div>
+                                <div class="col-md-6 mb-2">
+                                    <label for="effectsRandomSeed" class="form-label small">随机种子 (可选)</label>
+                                    <input type="text" class="form-control form-control-sm" id="effectsRandomSeed" name="effects_random_seed"
+                                           placeholder="留空则随机">
+                                    <div class="form-text">相同种子会生成相同的特效序列</div>
+                                </div>
+                            </div>
+                            <div class="row">
+                                <div class="col-md-6 mb-2">
+                                    <label for="renderQuality" class="form-label small">渲染质量</label>
+                                    <select class="form-select form-select-sm" id="renderQuality" name="render_quality">
+                                        <option value="fast">快速</option>
+                                        <option value="balanced">均衡</option>
+                                        <option value="high" selected>高质量</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div class="form-text">
+                                <i class="bi bi-info-circle"></i> 特效包括：震动、闪光、缩放、色差等
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 镜头裂纹特效 -->
+                    <div class="card mb-3">
+                        <div class="card-header py-2">
+                            <div class="form-check form-switch mb-0">
+                                <input class="form-check-input" type="checkbox" id="cameraHitEnabled" name="camera_hit_enabled" onchange="toggleCameraHitOptions()">
+                                <label class="form-check-label" for="cameraHitEnabled">
+                                    <i class="bi bi-lightning-charge"></i> 启用镜头裂纹特效
+                                </label>
+                            </div>
+                        </div>
+                        <div class="card-body py-2" id="cameraHitOptions" style="display: none;">
+                            <div class="row">
+                                <div class="col-md-12 mb-2">
+                                    <label for="cameraHitIntensity" class="form-label small">裂纹强度</label>
+                                    <select class="form-select form-select-sm" id="cameraHitIntensity" name="camera_hit_intensity">
+                                        <option value="low">轻微 - 玻璃裂纹+轻微冲击</option>
+                                        <option value="medium">中等 - 混合冲击效果</option>
+                                        <option value="high" selected>强烈 - 全屏炸裂+剧烈震动</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div class="form-text">
+                                <i class="bi bi-info-circle"></i> 模拟镜头受到冲击后玻璃变形的视觉效果，随机触发
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 智能触发模式设置 -->
+                    <div class="card mb-3">
+                        <div class="card-header py-2">
+                            <label class="form-label mb-0">
+                                <i class="bi bi-lightning"></i> 特效触发模式
+                            </label>
+                        </div>
+                        <div class="card-body py-2">
+                            <select class="form-select form-select-sm" id="triggerMode" name="trigger_mode">
+                                <option value="random" selected>随机触发 (传统模式)</option>
+                                <option value="smart">智能结构模式 (抖音爆款黄金结构)</option>
+                            </select>
+                            <div class="form-text">
+                                <i class="bi bi-info-circle"></i> 智能模式：0-3秒强钩子特效，3-7秒节奏特效，7-15秒氛围滤镜，最后3秒CTA闪光
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 氛围滤镜设置 -->
+                    <div class="card mb-3">
+                        <div class="card-header py-2">
+                            <label class="form-label mb-0">
+                                <i class="bi bi-palette"></i> 氛围滤镜
+                            </label>
+                        </div>
+                        <div class="card-body py-2">
+                            <select class="form-select form-select-sm" id="atmosphereFilter" name="atmosphere_filter">
+                                <option value="">不使用氛围滤镜</option>
+                                <optgroup label="电影色调">
+                                    <option value="teal_orange">Teal-Orange (电影冷暖对比)</option>
+                                    <option value="cyberpunk">Cyberpunk (赛博朋克)</option>
+                                </optgroup>
+                                <optgroup label="色温调节">
+                                    <option value="warm_tone">暖色调 (温暖阳光感)</option>
+                                    <option value="cool_tone">冷色调 (冷酷清冽感)</option>
+                                </optgroup>
+                                <optgroup label="特殊效果">
+                                    <option value="soft_glow">柔光Glow (柔和发光)</option>
+                                    <option value="hdr_sharpen">HDR锐化 (高动态范围)</option>
+                                </optgroup>
+                            </select>
+                            <div class="form-text">
+                                <i class="bi bi-info-circle"></i> 为整个视频添加统一的色调风格，提升画面质感
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 字幕特效设置 -->
+                    <div class="card mb-3">
+                        <div class="card-header py-2">
+                            <div class="form-check form-switch mb-0">
+                                <input class="form-check-input" type="checkbox" id="subtitleEffectEnabled" name="subtitle_effect_enabled" onchange="toggleSubtitleEffectOptions()">
+                                <label class="form-check-label" for="subtitleEffectEnabled">
+                                    <i class="bi bi-badge-cc"></i> 启用字幕特效
+                                </label>
+                            </div>
+                        </div>
+                        <div class="card-body py-2" id="subtitleEffectOptions" style="display: none;">
+                            <div class="mb-2">
+                                <label for="subtitleEffectType" class="form-label small">字幕特效类型</label>
+                                <select class="form-select form-select-sm" id="subtitleEffectType" name="subtitle_effect_type">
+                                    <optgroup label="基础效果">
+                                        <option value="outline" selected>描边字 (多层描边)</option>
+                                        <option value="static">静态字幕 (无动画)</option>
+                                    </optgroup>
+                                    <optgroup label="动画效果">
+                                        <option value="pop_in">弹出字 (从小到大弹出)</option>
+                                        <option value="shake">震动字 (随机抖动)</option>
+                                        <option value="energy">能量字 (发光描边)</option>
+                                        <option value="fade">渐显渐隐 (淡入淡出)</option>
+                                        <option value="stretch">拉伸字 (挤压拉伸)</option>
+                                        <option value="typewriter">打字机 (逐字出现)</option>
+                                        <option value="slide_in">滑入效果 (从侧边滑入)</option>
+                                    </optgroup>
+                                    <optgroup label="高级特效">
+                                        <option value="karaoke">卡拉OK (逐字高亮)</option>
+                                        <option value="wave">波浪文字 (上下波动)</option>
+                                        <option value="rainbow">彩虹渐变 (颜色循环)</option>
+                                        <option value="energy_pulse">能量波动 (呼吸发光)</option>
+                                    </optgroup>
+                                </select>
+                            </div>
+                            <div class="form-text">
+                                <i class="bi bi-info-circle"></i> 抖音爆款视频常用字幕动效，让文字更有冲击力
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -176,10 +516,10 @@
                         </div>
                         <div class="col-md-6">
                             <div class="mb-3">
-                                <label for="editMaterialGroupSelect" class="form-label">素材分组</label>
-                                <select class="form-select" id="editMaterialGroupSelect" name="material_group_uuid" required>
-                                    <option value="">请选择素材分组</option>
-                                </select>
+                                <label for="editMaterialFolderPath" class="form-label">素材文件夹路径</label>
+                                <input type="text" class="form-control" id="editMaterialFolderPath" name="material_folder_path"
+                                       placeholder="例如: E:\shipin\sucai\北京 或 E:/shipin/sucai/北京" required>
+                                <div class="form-text">支持Windows路径格式（如 E:\shipin\sucai 或 E:/shipin/sucai），系统会自动转换</div>
                             </div>
                         </div>
                     </div>
@@ -224,6 +564,339 @@
                             选择开拍模板将在视频合成后自动应用模板效果
                         </div>
                     </div>
+
+                    <!-- 封面设置 -->
+                    <div class="card mb-3">
+                        <div class="card-header py-2">
+                            <div class="form-check form-switch mb-0">
+                                <input class="form-check-input" type="checkbox" id="editCoverEnabled" name="cover_enabled" onchange="toggleEditCoverOptions()">
+                                <label class="form-check-label" for="editCoverEnabled">
+                                    <i class="bi bi-image"></i> 启用视频封面
+                                </label>
+                            </div>
+                        </div>
+                        <div class="card-body py-2" id="editCoverOptions" style="display: none;">
+                            <div class="mb-2">
+                                <label for="editCoverTitle" class="form-label small">封面标题</label>
+                                <input type="text" class="form-control form-control-sm" id="editCoverTitle" name="cover_title"
+                                       placeholder="留空则使用混剪名称">
+                            </div>
+                            <div class="row">
+                                <div class="col-md-6 mb-2">
+                                    <label for="editCoverPosition" class="form-label small">文字位置</label>
+                                    <select class="form-select form-select-sm" id="editCoverPosition" name="cover_position">
+                                        <option value="top">顶部</option>
+                                        <option value="center" selected>居中</option>
+                                        <option value="bottom">底部</option>
+                                    </select>
+                                </div>
+                                <div class="col-md-6 mb-2">
+                                    <label for="editCoverDuration" class="form-label small">封面时长(秒)</label>
+                                    <select class="form-select form-select-sm" id="editCoverDuration" name="cover_duration">
+                                        <option value="1.0">1.0</option>
+                                        <option value="1.5">1.5</option>
+                                        <option value="2.0" selected>2.0</option>
+                                        <option value="2.5">2.5</option>
+                                        <option value="3.0">3.0</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div class="form-text">启用后，合成的视频将在开头添加封面页</div>
+                        </div>
+                    </div>
+
+                    <!-- BGM背景音乐设置 -->
+                    <div class="card mb-3">
+                        <div class="card-header py-2">
+                            <div class="form-check form-switch mb-0">
+                                <input class="form-check-input" type="checkbox" id="editBgmEnabled" name="bgm_enabled" onchange="toggleEditBgmOptions()">
+                                <label class="form-check-label" for="editBgmEnabled">
+                                    <i class="bi bi-music-note-beamed"></i> 启用背景音乐
+                                </label>
+                            </div>
+                        </div>
+                        <div class="card-body py-2" id="editBgmOptions" style="display: none;">
+                            <div class="mb-2">
+                                <label for="editBgmSelect" class="form-label small">选择BGM</label>
+                                <select class="form-select form-select-sm" id="editBgmSelect" name="bgm_path" onchange="onEditBgmSelectChange()">
+                                    <option value="">随机选择</option>
+                                    <option value="__custom__">手动输入路径...</option>
+                                </select>
+                            </div>
+                            <div class="mb-2" id="editBgmCustomPathGroup" style="display: none;">
+                                <label for="editBgmCustomPath" class="form-label small">自定义BGM路径</label>
+                                <input type="text" class="form-control form-control-sm" id="editBgmCustomPath"
+                                       placeholder="例如: E:/shipin/beijingyinyue/music.mp3">
+                            </div>
+                            <div class="row">
+                                <div class="col-md-6 mb-2">
+                                    <label for="editBgmVolume" class="form-label small">BGM音量</label>
+                                    <div class="input-group input-group-sm">
+                                        <input type="range" class="form-range" id="editBgmVolumeRange" min="0" max="100" value="20"
+                                               oninput="document.getElementById('editBgmVolume').value = this.value; document.getElementById('editBgmVolumeDisplay').textContent = this.value + '%'">
+                                        <input type="hidden" id="editBgmVolume" name="bgm_volume" value="0.20">
+                                        <span class="input-group-text" id="editBgmVolumeDisplay">20%</span>
+                                    </div>
+                                </div>
+                                <div class="col-md-6 mb-2">
+                                    <div class="form-check form-switch mt-4">
+                                        <input class="form-check-input" type="checkbox" id="editBgmSmartDuck" name="bgm_smart_duck">
+                                        <label class="form-check-label small" for="editBgmSmartDuck">智能闪避(人声时降低BGM)</label>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="row">
+                                <div class="col-md-6 mb-2">
+                                    <label for="editBgmFadeIn" class="form-label small">淡入时长(秒)</label>
+                                    <select class="form-select form-select-sm" id="editBgmFadeIn" name="bgm_fade_in">
+                                        <option value="0">0</option>
+                                        <option value="0.5">0.5</option>
+                                        <option value="1.0">1.0</option>
+                                        <option value="1.5" selected>1.5</option>
+                                        <option value="2.0">2.0</option>
+                                        <option value="2.5">2.5</option>
+                                    </select>
+                                </div>
+                                <div class="col-md-6 mb-2">
+                                    <label for="editBgmFadeOut" class="form-label small">淡出时长(秒)</label>
+                                    <select class="form-select form-select-sm" id="editBgmFadeOut" name="bgm_fade_out">
+                                        <option value="0">0</option>
+                                        <option value="1.0">1.0</option>
+                                        <option value="1.5">1.5</option>
+                                        <option value="2.0">2.0</option>
+                                        <option value="2.5" selected>2.5</option>
+                                        <option value="3.0">3.0</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div class="form-text">启用后，合成的视频将添加背景音乐。支持随机选择或指定文件。</div>
+                        </div>
+                    </div>
+
+                    <!-- 转场效果设置 -->
+                    <div class="card mb-3">
+                        <div class="card-header py-2">
+                            <div class="form-check form-switch mb-0">
+                                <input class="form-check-input" type="checkbox" id="editTransitionEnabled" name="transition_enabled" onchange="toggleEditTransitionOptions()">
+                                <label class="form-check-label" for="editTransitionEnabled">
+                                    <i class="bi bi-arrow-left-right"></i> 启用转场效果
+                                </label>
+                            </div>
+                        </div>
+                        <div class="card-body py-2" id="editTransitionOptions" style="display: none;">
+                            <div class="mb-2">
+                                <label for="editTransitionType" class="form-label small">转场类型</label>
+                                <select class="form-select form-select-sm" id="editTransitionType" name="transition_type">
+                                    <optgroup label="基础转场">
+                                        <option value="fade" selected>淡入淡出</option>
+                                        <option value="dissolve">溶解</option>
+                                        <option value="wipeleft">左擦除</option>
+                                        <option value="wiperight">右擦除</option>
+                                        <option value="wipeup">上擦除</option>
+                                        <option value="wipedown">下擦除</option>
+                                    </optgroup>
+                                    <optgroup label="滑动转场">
+                                        <option value="slideleft">左滑动</option>
+                                        <option value="slideright">右滑动</option>
+                                        <option value="slideup">上滑动</option>
+                                        <option value="slidedown">下滑动</option>
+                                    </optgroup>
+                                    <optgroup label="特殊转场">
+                                        <option value="circlecrop">圆形裁切</option>
+                                        <option value="rectcrop">矩形裁切</option>
+                                        <option value="pixelize">像素化</option>
+                                        <option value="radial">径向</option>
+                                        <option value="zoomin">放大</option>
+                                    </optgroup>
+                                    <optgroup label="素材转场 (需要素材文件)">
+                                        <option value="glitch">故障效果</option>
+                                        <option value="ink_splash">墨水飞溅</option>
+                                        <option value="glass_shatter">玻璃破碎</option>
+                                        <option value="fire_wipe">火焰擦除</option>
+                                    </optgroup>
+                                </select>
+                            </div>
+                            <div class="mb-2">
+                                <label for="editTransitionDuration" class="form-label small">转场时长(秒)</label>
+                                <select class="form-select form-select-sm" id="editTransitionDuration" name="transition_duration">
+                                    <option value="0.3">0.3</option>
+                                    <option value="0.5" selected>0.5</option>
+                                    <option value="0.8">0.8</option>
+                                    <option value="1.0">1.0</option>
+                                    <option value="1.5">1.5</option>
+                                </select>
+                            </div>
+                            <div class="row">
+                                <div class="col-md-6 mb-2">
+                                    <div class="form-check form-switch">
+                                        <input class="form-check-input" type="checkbox" id="editDmTransition" name="digital_material_transition" checked>
+                                        <label class="form-check-label small" for="editDmTransition">数字人→素材转场</label>
+                                    </div>
+                                </div>
+                                <div class="col-md-6 mb-2">
+                                    <div class="form-check form-switch">
+                                        <input class="form-check-input" type="checkbox" id="editMmTransition" name="material_material_transition" checked>
+                                        <label class="form-check-label small" for="editMmTransition">素材→素材转场</label>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="form-text">启用后，视频片段之间将添加平滑的转场过渡效果</div>
+                        </div>
+                    </div>
+
+                    <!-- 特效设置 -->
+                    <div class="card mb-3">
+                        <div class="card-header py-2">
+                            <div class="form-check form-switch mb-0">
+                                <input class="form-check-input" type="checkbox" id="editEffectsEnabled" name="effects_enabled" onchange="toggleEditEffectsOptions()">
+                                <label class="form-check-label" for="editEffectsEnabled">
+                                    <i class="bi bi-stars"></i> 启用随机特效
+                                </label>
+                            </div>
+                        </div>
+                        <div class="card-body py-2" id="editEffectsOptions" style="display: none;">
+                            <div class="row">
+                                <div class="col-md-6 mb-2">
+                                    <label for="editEffectsDensity" class="form-label small">特效密度</label>
+                                    <select class="form-select form-select-sm" id="editEffectsDensity" name="effects_density">
+                                        <option value="low">低 (每分钟1-2个)</option>
+                                        <option value="medium" selected>中 (每分钟3-5个)</option>
+                                        <option value="high">高 (每分钟6-10个)</option>
+                                    </select>
+                                </div>
+                                <div class="col-md-6 mb-2">
+                                    <label for="editRenderQuality" class="form-label small">渲染质量</label>
+                                    <select class="form-select form-select-sm" id="editRenderQuality" name="render_quality">
+                                        <option value="fast">快速</option>
+                                        <option value="balanced">平衡</option>
+                                        <option value="high" selected>高质量</option>
+                                        <option value="ultra">超高质量</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div class="mb-2">
+                                <label for="editEffectsRandomSeed" class="form-label small">随机种子 (可选)</label>
+                                <input type="text" class="form-control form-control-sm" id="editEffectsRandomSeed" name="effects_random_seed"
+                                       placeholder="留空则每次随机，填写数字可复现效果">
+                            </div>
+                            <div class="form-text">启用后，视频将随机添加震动、闪光等特效</div>
+                        </div>
+                    </div>
+
+                    <!-- 镜头裂纹特效（编辑） -->
+                    <div class="card mb-3">
+                        <div class="card-header py-2">
+                            <div class="form-check form-switch mb-0">
+                                <input class="form-check-input" type="checkbox" id="editCameraHitEnabled" name="camera_hit_enabled" onchange="toggleEditCameraHitOptions()">
+                                <label class="form-check-label" for="editCameraHitEnabled">
+                                    <i class="bi bi-lightning-charge"></i> 启用镜头裂纹特效
+                                </label>
+                            </div>
+                        </div>
+                        <div class="card-body py-2" id="editCameraHitOptions" style="display: none;">
+                            <div class="row">
+                                <div class="col-md-12 mb-2">
+                                    <label for="editCameraHitIntensity" class="form-label small">裂纹强度</label>
+                                    <select class="form-select form-select-sm" id="editCameraHitIntensity" name="camera_hit_intensity">
+                                        <option value="low">轻微 - 玻璃裂纹+轻微冲击</option>
+                                        <option value="medium">中等 - 混合冲击效果</option>
+                                        <option value="high" selected>强烈 - 全屏炸裂+剧烈震动</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div class="form-text">
+                                <i class="bi bi-info-circle"></i> 模拟镜头受到冲击后玻璃变形的视觉效果
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 智能触发模式设置（编辑） -->
+                    <div class="card mb-3">
+                        <div class="card-header py-2">
+                            <label class="form-label mb-0">
+                                <i class="bi bi-lightning"></i> 特效触发模式
+                            </label>
+                        </div>
+                        <div class="card-body py-2">
+                            <select class="form-select form-select-sm" id="editTriggerMode" name="trigger_mode">
+                                <option value="random" selected>随机触发 (传统模式)</option>
+                                <option value="smart">智能结构模式 (抖音爆款黄金结构)</option>
+                            </select>
+                            <div class="form-text">
+                                <i class="bi bi-info-circle"></i> 智能模式：0-3秒强钩子特效，3-7秒节奏特效，7-15秒氛围滤镜，最后3秒CTA闪光
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 氛围滤镜设置（编辑） -->
+                    <div class="card mb-3">
+                        <div class="card-header py-2">
+                            <label class="form-label mb-0">
+                                <i class="bi bi-palette"></i> 氛围滤镜
+                            </label>
+                        </div>
+                        <div class="card-body py-2">
+                            <select class="form-select form-select-sm" id="editAtmosphereFilter" name="atmosphere_filter">
+                                <option value="">不使用氛围滤镜</option>
+                                <optgroup label="电影色调">
+                                    <option value="teal_orange">Teal-Orange (电影冷暖对比)</option>
+                                    <option value="cyberpunk">Cyberpunk (赛博朋克)</option>
+                                </optgroup>
+                                <optgroup label="色温调节">
+                                    <option value="warm_tone">暖色调 (温暖阳光感)</option>
+                                    <option value="cool_tone">冷色调 (冷酷清冽感)</option>
+                                </optgroup>
+                                <optgroup label="特殊效果">
+                                    <option value="soft_glow">柔光Glow (柔和发光)</option>
+                                    <option value="hdr_sharpen">HDR锐化 (高动态范围)</option>
+                                </optgroup>
+                            </select>
+                            <div class="form-text">
+                                <i class="bi bi-info-circle"></i> 为整个视频添加统一的色调风格，提升画面质感
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 字幕特效设置（编辑） -->
+                    <div class="card mb-3">
+                        <div class="card-header py-2">
+                            <div class="form-check form-switch mb-0">
+                                <input class="form-check-input" type="checkbox" id="editSubtitleEffectEnabled" name="subtitle_effect_enabled" onchange="toggleEditSubtitleEffectOptions()">
+                                <label class="form-check-label" for="editSubtitleEffectEnabled">
+                                    <i class="bi bi-badge-cc"></i> 启用字幕特效
+                                </label>
+                            </div>
+                        </div>
+                        <div class="card-body py-2" id="editSubtitleEffectOptions" style="display: none;">
+                            <div class="mb-2">
+                                <label for="editSubtitleEffectType" class="form-label small">字幕特效类型</label>
+                                <select class="form-select form-select-sm" id="editSubtitleEffectType" name="subtitle_effect_type">
+                                    <optgroup label="基础效果">
+                                        <option value="outline" selected>描边字 (多层描边)</option>
+                                        <option value="static">静态字幕 (无动画)</option>
+                                    </optgroup>
+                                    <optgroup label="动画效果">
+                                        <option value="pop_in">弹出字 (从小到大弹出)</option>
+                                        <option value="shake">震动字 (随机抖动)</option>
+                                        <option value="energy">能量字 (发光描边)</option>
+                                        <option value="fade">渐显渐隐 (淡入淡出)</option>
+                                        <option value="stretch">拉伸字 (挤压拉伸)</option>
+                                        <option value="typewriter">打字机 (逐字出现)</option>
+                                        <option value="slide_in">滑入效果 (从侧边滑入)</option>
+                                    </optgroup>
+                                    <optgroup label="高级特效">
+                                        <option value="karaoke">卡拉OK (逐字高亮)</option>
+                                        <option value="wave">波浪文字 (上下波动)</option>
+                                        <option value="rainbow">彩虹渐变 (颜色循环)</option>
+                                        <option value="energy_pulse">能量波动 (呼吸发光)</option>
+                                    </optgroup>
+                                </select>
+                            </div>
+                            <div class="form-text">
+                                <i class="bi bi-info-circle"></i> 抖音爆款视频常用字幕动效，让文字更有冲击力
+                            </div>
+                        </div>
+                    </div>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
@@ -257,16 +930,16 @@
 <script>
 let groupedMixVideos = [];
 let groupedTasks = [];
-let materialGroups = [];
 let wangganTemplates = [];
+let bgmFiles = [];
 let currentPage = 0;
 let pageSize = 20;
 let totalVideos = 0;
 
 document.addEventListener('DOMContentLoaded', function() {
     loadGroupedTasks();
-    loadMaterialGroups();
     loadWangganTemplates();
+    loadBgmLibrary();
     loadGroupedMixVideos();
     
     // Create form
@@ -299,27 +972,41 @@ document.addEventListener('DOMContentLoaded', function() {
 async function loadGroupedTasks() {
     try {
         const response = await axios.get('/api/grouped_tasks?limit=1000');
-        groupedTasks = response.data.data.filter(task => task.status === 'completed');
-        
+        groupedTasks = response.data.data;  // 显示所有任务，不再过滤
+
         const select = document.getElementById('groupedTaskSelect');
-        select.innerHTML = '<option value="">请选择分组任务</option>' + 
-            groupedTasks.map(t => `<option value="${t.grouped_task_uuid}">${t.name}</option>`).join('');
+
+        // 状态图标映射
+        const statusIcons = {
+            'completed': '✅',
+            'new': '📝',
+            'processing': '⏳',
+            'pending': '🕐',
+            'failed': '❌'
+        };
+
+        // 状态文字映射
+        const statusText = {
+            'completed': '已完成',
+            'new': '新建',
+            'processing': '处理中',
+            'pending': '等待中',
+            'failed': '失败'
+        };
+
+        if (groupedTasks.length === 0) {
+            select.innerHTML = '<option value="">暂无分组任务（请先在"分组任务"页面创建任务）</option>';
+        } else {
+            select.innerHTML = '<option value="">请选择分组任务</option>' +
+                groupedTasks.map(t => {
+                    const icon = statusIcons[t.status] || '❓';
+                    const text = statusText[t.status] || t.status;
+                    return `<option value="${t.grouped_task_uuid}">${icon} ${t.name} (${text})</option>`;
+                }).join('');
+        }
     } catch (error) {
         console.error('Failed to load grouped tasks:', error);
         console.error('Error details:', error.response?.data);
-    }
-}
-
-async function loadMaterialGroups() {
-    try {
-        const response = await axios.get('/api/groups?category=material&limit=1000');
-        materialGroups = response.data.data;
-        
-        const select = document.getElementById('materialGroupSelect');
-        select.innerHTML = '<option value="">请选择素材分组</option>' + 
-            materialGroups.map(g => `<option value="${g.group_uuid}">${g.name}</option>`).join('');
-    } catch (error) {
-        console.error('Failed to load material groups:', error);
     }
 }
 
@@ -329,12 +1016,12 @@ async function loadWangganTemplates() {
         const response = await axios.get('/api/kaipai/recipes?limit=100');
         if (response.data.code === 200) {
             wangganTemplates = response.data.data;
-            
+
             const select = document.getElementById('kaipaiTemplate');
             if (wangganTemplates.length === 0) {
                 select.innerHTML = '<option value="">暂无可用模板（请先在开拍配置中同步）</option>';
             } else {
-                select.innerHTML = '<option value="">不使用网感模板</option>' + 
+                select.innerHTML = '<option value="">不使用网感模板</option>' +
                     wangganTemplates.map(t => `<option value="${t.recipe_id}">${t.recipe_name}</option>`).join('');
             }
         }
@@ -343,6 +1030,101 @@ async function loadWangganTemplates() {
         const select = document.getElementById('kaipaiTemplate');
         select.innerHTML = '<option value="">加载失败</option>';
     }
+}
+
+async function loadBgmLibrary() {
+    try {
+        const response = await axios.get('/api/bgm/library');
+        if (response.data.code === 200) {
+            bgmFiles = response.data.data.files;
+            // 填充创建表单的BGM下拉框
+            populateBgmSelect('bgmSelect', bgmFiles);
+            // 填充编辑表单的BGM下拉框
+            populateBgmSelect('editBgmSelect', bgmFiles);
+        }
+    } catch (error) {
+        console.error('Failed to load BGM library:', error);
+    }
+}
+
+function populateBgmSelect(selectId, files) {
+    const select = document.getElementById(selectId);
+    if (!select) return;
+
+    // 保留前两个选项（随机选择和手动输入）
+    const defaultOptions = `
+        <option value="">随机选择</option>
+        <option value="__custom__">手动输入路径...</option>
+    `;
+
+    // 按分类分组
+    const categories = {};
+    files.forEach(f => {
+        if (!categories[f.category]) {
+            categories[f.category] = [];
+        }
+        categories[f.category].push(f);
+    });
+
+    // 构建选项HTML
+    let optionsHtml = defaultOptions;
+    Object.keys(categories).sort().forEach(cat => {
+        optionsHtml += `<optgroup label="${cat}">`;
+        categories[cat].forEach(f => {
+            optionsHtml += `<option value="${f.path}">${f.name}</option>`;
+        });
+        optionsHtml += '</optgroup>';
+    });
+
+    select.innerHTML = optionsHtml;
+}
+
+// BGM选项显示/隐藏
+function toggleBgmOptions() {
+    const enabled = document.getElementById('bgmEnabled').checked;
+    document.getElementById('bgmOptions').style.display = enabled ? 'block' : 'none';
+}
+
+function toggleEditBgmOptions() {
+    const enabled = document.getElementById('editBgmEnabled').checked;
+    document.getElementById('editBgmOptions').style.display = enabled ? 'block' : 'none';
+}
+
+// BGM选择变化处理
+function onBgmSelectChange() {
+    const select = document.getElementById('bgmSelect');
+    const customGroup = document.getElementById('bgmCustomPathGroup');
+    customGroup.style.display = select.value === '__custom__' ? 'block' : 'none';
+}
+
+function onEditBgmSelectChange() {
+    const select = document.getElementById('editBgmSelect');
+    const customGroup = document.getElementById('editBgmCustomPathGroup');
+    customGroup.style.display = select.value === '__custom__' ? 'block' : 'none';
+}
+
+// 获取实际的BGM路径
+function getActualBgmPath(selectId, customInputId) {
+    const select = document.getElementById(selectId);
+    const customInput = document.getElementById(customInputId);
+
+    if (select.value === '__custom__') {
+        return customInput.value.trim() || null;
+    } else if (select.value === '') {
+        return null; // 随机选择
+    }
+    return select.value;
+}
+
+function getBgmStatus(video) {
+    if (!video.bgm_enabled) {
+        return '<span class="text-muted">-</span>';
+    }
+    const bgmName = video.bgm_path ? video.bgm_path.split('/').pop() : '未选择';
+    const volume = video.bgm_volume ? Math.round(video.bgm_volume * 100) + '%' : '20%';
+    return `<span class="text-success" title="音量: ${volume}">
+        <i class="bi bi-music-note-beamed"></i> ${bgmName.substring(0, 10)}${bgmName.length > 10 ? '...' : ''}
+    </span>`;
 }
 
 async function loadGroupedMixVideos(page = 0) {
@@ -367,12 +1149,12 @@ async function loadGroupedMixVideos(page = 0) {
 
 function renderGroupedMixVideosTable() {
     const tbody = document.getElementById('groupedMixVideosTable');
-    
+
     if (groupedMixVideos.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="11" class="text-center">暂无数据</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="13" class="text-center">暂无数据</td></tr>';
         return;
     }
-    
+
     tbody.innerHTML = groupedMixVideos.map(video => `
         <tr>
             <td>
@@ -381,17 +1163,20 @@ function renderGroupedMixVideosTable() {
             <td>${video.id}</td>
             <td>${video.name}</td>
             <td>${video.grouped_task_name}</td>
-            <td>${video.material_group_name}</td>
+            <td title="${video.material_folder_path || ''}">${formatFolderPath(video.material_folder_path)}</td>
             <td>
                 <span class="badge bg-info">${getMaterialOrderText(video.material_order)}</span>
             </td>
             <td>${video.material_ratio}</td>
-            <td>${getKaipaiTemplateName(video.kaipai_recipe_id)}</td>
+            <td>${getKaipaiStatus(video)}</td>
+            <td>${getBgmStatus(video)}</td>
             <td>
-                <span class="badge bg-${getStatusClass(video.status)}">
-                    ${getStatusText(video.status)}
+                <span class="badge bg-${getStatusClass(video.status, video.error_reason)}"
+                      title="${video.error_reason || ''}">
+                    ${getStatusText(video.status, video.error_reason)}
                 </span>
             </td>
+            <td title="${video.output_file_path || ''}">${formatOutputPath(video.output_file_path)}</td>
             <td>${formatDateTime(video.created_time)}</td>
             <td>
                 ${video.status === 'new' || video.status === 'failed' ? `
@@ -400,7 +1185,7 @@ function renderGroupedMixVideosTable() {
                     </button>
                 ` : ''}
                 ${video.status === 'completed' ? `
-                    <a href="http://localhost:8881/grouped_mix/${video.grouped_mix_uuid}" target="_blank" class="btn btn-sm btn-outline-primary" download>
+                    <a href="/grouped_mix/${video.grouped_mix_uuid}" target="_blank" class="btn btn-sm btn-outline-primary" download>
                         <i class="bi bi-download"></i> 下载
                     </a>
                 ` : ''}
@@ -420,10 +1205,20 @@ function renderGroupedMixVideosTable() {
             </td>
         </tr>
     `).join('');
-    
+
     document.getElementById('totalCount').textContent = totalVideos;
 }
 
+/* ============================================
+ * 辅助函数 - 枚举值转换为显示文本
+ * Utility Functions - Convert enum values to display text
+ * ============================================ */
+
+/**
+ * 获取素材排序方式的中文名称
+ * @param {string} order - 排序方式枚举值 (sequential|reverse|random|custom)
+ * @returns {string} 排序方式的中文显示名称
+ */
 function getMaterialOrderText(order) {
     const orderMap = {
         'sequential': '顺序',
@@ -434,13 +1229,28 @@ function getMaterialOrderText(order) {
     return orderMap[order] || order;
 }
 
+/**
+ * 根据网感模板ID获取模板名称
+ * @param {string|null} kaipaiRecipeId - 网感模板ID
+ * @returns {string} 模板名称或占位符'-'
+ */
 function getKaipaiTemplateName(kaipaiRecipeId) {
     if (!kaipaiRecipeId) return '-';
     const template = wangganTemplates.find(t => t.recipe_id === kaipaiRecipeId);
     return template ? template.recipe_name : kaipaiRecipeId;
 }
 
-function getStatusClass(status) {
+/**
+ * 获取任务状态对应的Bootstrap徽章样式类
+ * @param {string} status - 任务状态 (new|processing|completed|failed)
+ * @param {string|null} errorReason - 错误原因（用于判断部分失败场景）
+ * @returns {string} Bootstrap徽章样式类名 (secondary|warning|success|danger)
+ */
+function getStatusClass(status, errorReason) {
+    // 如果是completed但有kaipai失败，显示警告色
+    if (status === 'completed' && errorReason && errorReason.includes('网感模板渲染失败')) {
+        return 'warning';
+    }
     const statusMap = {
         'new': 'secondary',
         'processing': 'warning',
@@ -450,7 +1260,17 @@ function getStatusClass(status) {
     return statusMap[status] || 'secondary';
 }
 
-function getStatusText(status) {
+/**
+ * 获取任务状态的中文显示文本
+ * @param {string} status - 任务状态 (new|processing|completed|failed)
+ * @param {string|null} errorReason - 错误原因（用于判断部分失败场景）
+ * @returns {string} 状态的中文显示文本
+ */
+function getStatusText(status, errorReason) {
+    // 如果是completed但有kaipai失败，显示特殊状态
+    if (status === 'completed' && errorReason && errorReason.includes('网感模板渲染失败')) {
+        return '完成(网感失败)';
+    }
     const statusMap = {
         'new': '新建',
         'processing': '处理中',
@@ -460,6 +1280,171 @@ function getStatusText(status) {
     return statusMap[status] || status;
 }
 
+/**
+ * 生成网感模板渲染状态的HTML片段
+ * 根据视频的处理状态和错误信息，返回带图标的状态标签
+ * @param {Object} video - 视频对象
+ * @param {string|null} video.kaipai_recipe_id - 网感模板ID
+ * @param {string} video.status - 任务状态
+ * @param {string|null} video.error_reason - 错误原因
+ * @returns {string} HTML字符串，包含状态图标和模板名称
+ */
+function getKaipaiStatus(video) {
+    // 判断网感模板渲染状态
+    if (!video.kaipai_recipe_id) {
+        return '<span class="text-muted">-</span>';
+    }
+
+    const templateName = getKaipaiTemplateName(video.kaipai_recipe_id);
+
+    if (video.status === 'completed') {
+        if (video.error_reason && video.error_reason.includes('网感模板渲染失败')) {
+            // 提取失败原因
+            const match = video.error_reason.match(/网感模板渲染失败: ([^\]]+)/);
+            const failReason = match ? match[1] : '未知原因';
+            return `<span class="text-danger" title="${failReason}">
+                <i class="bi bi-x-circle"></i> ${templateName}
+                <small>(失败)</small>
+            </span>`;
+        } else {
+            return `<span class="text-success">
+                <i class="bi bi-check-circle"></i> ${templateName}
+            </span>`;
+        }
+    } else if (video.status === 'processing') {
+        return `<span class="text-warning">
+            <i class="bi bi-hourglass-split"></i> ${templateName}
+        </span>`;
+    } else {
+        return `<span class="text-muted">${templateName}</span>`;
+    }
+}
+
+/* ============================================
+ * 视频特效相关函数
+ * Video Effects Related Functions
+ * ============================================ */
+
+/**
+ * 获取转场效果类型的中文名称
+ * 支持19种转场效果类型
+ * @param {string} type - 转场类型枚举值
+ * @returns {string} 转场类型的中文显示名称，默认返回'淡入淡出'
+ */
+function getTransitionTypeName(type) {
+    const typeMap = {
+        'fade': '淡入淡出',       // 基础渐变
+        'dissolve': '溶解',       // 基础渐变
+        'wipeleft': '左擦除',     // 方向性擦除
+        'wiperight': '右擦除',    // 方向性擦除
+        'wipeup': '上擦除',       // 方向性擦除
+        'wipedown': '下擦除',     // 方向性擦除
+        'slideleft': '左滑动',    // 滑动效果
+        'slideright': '右滑动',   // 滑动效果
+        'slideup': '上滑动',      // 滑动效果
+        'slidedown': '下滑动',    // 滑动效果
+        'circlecrop': '圆形裁切', // 形状效果
+        'rectcrop': '矩形裁切',   // 形状效果
+        'pixelize': '像素化',     // 特殊效果
+        'radial': '径向',         // 特殊效果
+        'zoomin': '放大',         // 特殊效果
+        'glitch': '故障效果',     // 高级特效（需要素材）
+        'ink_splash': '墨水飞溅', // 高级特效（需要素材）
+        'glass_shatter': '玻璃破碎', // 高级特效（需要素材）
+        'fire_wipe': '火焰擦除'   // 高级特效（需要素材）
+    };
+    return typeMap[type] || type || '淡入淡出';
+}
+
+/**
+ * 获取字幕特效类型的中文名称
+ * 支持13种字幕特效，分为基础、动画、高级三类
+ *
+ * 特效分类：
+ * - 基础特效: static(静态), outline(描边)
+ * - 动画特效: pop_in(弹出), shake(震动), energy(能量), fade(渐隐),
+ *            stretch(拉伸), typewriter(打字机), slide_in(滑入)
+ * - 高级特效: karaoke(卡拉OK), wave(波浪), rainbow(彩虹), energy_pulse(能量波动)
+ *
+ * @param {string} type - 字幕特效类型枚举值
+ * @returns {string} 字幕特效的中文显示名称，默认返回'描边字'
+ * @see video_effects_system/subtitle/subtitle_effects.py
+ */
+function getSubtitleEffectTypeName(type) {
+    const types = {
+        // 基础特效
+        'static': '静态字幕',      // 无动画，纯文字显示
+        'outline': '描边字',       // 多层描边效果（默认）
+        // 动画特效
+        'pop_in': '弹出字',        // 从小到大弹出动画
+        'shake': '震动字',         // 随机抖动，强调重点
+        'energy': '能量字',        // 发光描边，视觉冲击
+        'fade': '渐显渐隐',        // 淡入淡出过渡
+        'stretch': '拉伸字',       // 挤压拉伸形变
+        'typewriter': '打字机',    // 逐字显现+光标
+        'slide_in': '滑入效果',    // 从侧边滑入画面
+        // 高级特效（需要word_timestamps支持）
+        'karaoke': '卡拉OK',       // 逐字高亮，跟唱效果
+        'wave': '波浪文字',        // 正弦波上下波动
+        'rainbow': '彩虹渐变',     // HSV颜色循环
+        'energy_pulse': '能量波动' // 呼吸发光效果
+    };
+    return types[type] || type || '描边字';
+}
+
+/**
+ * 获取特效密度的中文名称和说明
+ * @param {string} density - 密度级别 (low|medium|high)
+ * @returns {string} 密度级别的中文显示名称（含频率说明）
+ */
+function getEffectsDensityName(density) {
+    const densityMap = {
+        'low': '低 (每分钟1-2个)',
+        'medium': '中 (每分钟3-5个)',
+        'high': '高 (每分钟6-10个)'
+    };
+    return densityMap[density] || density || '中';
+}
+
+/**
+ * 获取渲染质量的中文名称
+ * @param {string} quality - 质量级别 (fast|balanced|high|ultra)
+ * @returns {string} 质量级别的中文显示名称
+ */
+function getRenderQualityName(quality) {
+    const qualityMap = {
+        'fast': '快速',
+        'balanced': '平衡',
+        'high': '高质量',
+        'ultra': '超高质量'
+    };
+    return qualityMap[quality] || quality || '高质量';
+}
+
+/**
+ * 获取镜头裂纹特效强度的中文名称
+ * @param {string} intensity - 强度级别 (low|medium|high)
+ * @returns {string} 强度级别的中文显示名称（含效果说明）
+ */
+function getCameraHitIntensityName(intensity) {
+    const intensityMap = {
+        'low': '轻微 (玻璃裂纹)',
+        'medium': '中等 (混合冲击)',
+        'high': '强烈 (全屏炸裂)'
+    };
+    return intensityMap[intensity] || intensity || '强烈';
+}
+
+/* ============================================
+ * UI交互函数 - 分页和显示控制
+ * UI Interaction Functions - Pagination & Display Control
+ * ============================================ */
+
+/**
+ * 渲染分页导航组件
+ * 根据当前页码和总视频数生成分页HTML
+ * 支持首尾页快速跳转和省略号显示
+ */
 function renderPagination() {
     const totalPages = Math.ceil(totalVideos / pageSize);
     const pagination = document.getElementById('pagination');
@@ -496,12 +1481,98 @@ function renderPagination() {
     pagination.innerHTML = html;
 }
 
+/* ============================================
+ * 表单选项切换函数
+ * Form Option Toggle Functions
+ * 控制表单中各功能模块的显示/隐藏
+ * ============================================ */
+
+/** 切换封面选项面板显示（创建表单） */
+function toggleCoverOptions() {
+    const enabled = document.getElementById('coverEnabled').checked;
+    document.getElementById('coverOptions').style.display = enabled ? 'block' : 'none';
+}
+
+/** 切换封面选项面板显示（编辑表单） */
+function toggleEditCoverOptions() {
+    const enabled = document.getElementById('editCoverEnabled').checked;
+    document.getElementById('editCoverOptions').style.display = enabled ? 'block' : 'none';
+}
+
+/** 切换转场效果选项面板显示（创建表单） */
+function toggleTransitionOptions() {
+    const enabled = document.getElementById('transitionEnabled').checked;
+    document.getElementById('transitionOptions').style.display = enabled ? 'block' : 'none';
+}
+
+/** 切换转场效果选项面板显示（编辑表单） */
+function toggleEditTransitionOptions() {
+    const enabled = document.getElementById('editTransitionEnabled').checked;
+    document.getElementById('editTransitionOptions').style.display = enabled ? 'block' : 'none';
+}
+
+/** 切换随机特效选项面板显示（创建表单） */
+function toggleEffectsOptions() {
+    const enabled = document.getElementById('effectsEnabled').checked;
+    document.getElementById('effectsOptions').style.display = enabled ? 'block' : 'none';
+}
+
+/** 切换随机特效选项面板显示（编辑表单） */
+function toggleEditEffectsOptions() {
+    const enabled = document.getElementById('editEffectsEnabled').checked;
+    document.getElementById('editEffectsOptions').style.display = enabled ? 'block' : 'none';
+}
+
+/** 切换镜头裂纹特效选项面板显示（创建表单） */
+function toggleCameraHitOptions() {
+    const enabled = document.getElementById('cameraHitEnabled').checked;
+    document.getElementById('cameraHitOptions').style.display = enabled ? 'block' : 'none';
+}
+
+/** 切换镜头裂纹特效选项面板显示（编辑表单） */
+function toggleEditCameraHitOptions() {
+    const enabled = document.getElementById('editCameraHitEnabled').checked;
+    document.getElementById('editCameraHitOptions').style.display = enabled ? 'block' : 'none';
+}
+
+/** 切换字幕特效选项面板显示（创建表单） */
+function toggleSubtitleEffectOptions() {
+    const enabled = document.getElementById('subtitleEffectEnabled').checked;
+    document.getElementById('subtitleEffectOptions').style.display = enabled ? 'block' : 'none';
+}
+
+/** 切换字幕特效选项面板显示（编辑表单） */
+function toggleEditSubtitleEffectOptions() {
+    const enabled = document.getElementById('editSubtitleEffectEnabled').checked;
+    document.getElementById('editSubtitleEffectOptions').style.display = enabled ? 'block' : 'none';
+}
+
+/* ============================================
+ * API交互函数
+ * API Interaction Functions
+ * 处理与后端API的数据交互
+ * ============================================ */
+
+/**
+ * 处理创建分组混剪视频表单提交
+ * 收集表单数据，包括：
+ * - 基本信息（名称、分组任务、素材文件夹等）
+ * - BGM设置
+ * - 封面设置
+ * - 转场效果设置
+ * - 随机特效设置
+ * - 镜头裂纹特效设置
+ * - 字幕特效设置
+ *
+ * @param {Event} e - 表单提交事件
+ * @returns {Promise<void>}
+ */
 async function handleCreateGroupedMixVideo(e) {
     e.preventDefault();
-    
+
     const formData = new FormData(e.target);
     const data = Object.fromEntries(formData);
-    
+
     // 设置use_kaipai和kaipai_recipe_id
     if (data.kaipai_recipe_id) {
         data.use_kaipai = 'true';
@@ -509,12 +1580,75 @@ async function handleCreateGroupedMixVideo(e) {
         data.use_kaipai = 'false';
         data.kaipai_recipe_id = null;
     }
-    
+
+    // 设置封面参数
+    data.cover_enabled = document.getElementById('coverEnabled').checked ? 'true' : 'false';
+    if (data.cover_enabled === 'true') {
+        data.cover_title = document.getElementById('coverTitle').value;
+        data.cover_position = document.getElementById('coverPosition').value;
+        data.cover_duration = document.getElementById('coverDuration').value;
+    }
+
+    // 设置BGM参数
+    data.bgm_enabled = document.getElementById('bgmEnabled').checked ? 'true' : 'false';
+    if (data.bgm_enabled === 'true') {
+        data.bgm_path = getActualBgmPath('bgmSelect', 'bgmCustomPath');
+        // 音量值从百分比转换为0-1
+        const volumePercent = document.getElementById('bgmVolumeRange').value;
+        data.bgm_volume = (volumePercent / 100).toFixed(2);
+        data.bgm_fade_in = document.getElementById('bgmFadeIn').value;
+        data.bgm_fade_out = document.getElementById('bgmFadeOut').value;
+        data.bgm_smart_duck = document.getElementById('bgmSmartDuck').checked ? 'true' : 'false';
+    }
+
+    // 设置转场参数
+    data.transition_enabled = document.getElementById('transitionEnabled').checked ? 'true' : 'false';
+    if (data.transition_enabled === 'true') {
+        data.transition_type = document.getElementById('transitionType').value;
+        data.transition_duration = document.getElementById('transitionDuration').value;
+        data.digital_material_transition = document.getElementById('dmTransition').checked ? 'true' : 'false';
+        data.material_material_transition = document.getElementById('mmTransition').checked ? 'true' : 'false';
+    }
+
+    // 设置特效参数
+    data.effects_enabled = document.getElementById('effectsEnabled').checked ? 'true' : 'false';
+    if (data.effects_enabled === 'true') {
+        data.effects_density = document.getElementById('effectsDensity').value;
+        data.effects_random_seed = document.getElementById('effectsRandomSeed').value || null;
+        data.render_quality = document.getElementById('renderQuality').value;
+    }
+
+    // 设置镜头裂纹特效参数
+    data.camera_hit_enabled = document.getElementById('cameraHitEnabled').checked ? 'true' : 'false';
+    if (data.camera_hit_enabled === 'true') {
+        data.camera_hit_intensity = document.getElementById('cameraHitIntensity').value;
+    }
+
+    // 【新增】智能触发模式参数
+    data.trigger_mode = document.getElementById('triggerMode').value || 'random';
+
+    // 【新增】氛围滤镜参数
+    data.atmosphere_filter = document.getElementById('atmosphereFilter').value || null;
+
+    // 【新增】字幕特效参数
+    data.subtitle_effect_enabled = document.getElementById('subtitleEffectEnabled').checked ? 'true' : 'false';
+    if (data.subtitle_effect_enabled === 'true') {
+        data.subtitle_effect_type = document.getElementById('subtitleEffectType').value;
+    } else {
+        data.subtitle_effect_type = 'outline';
+    }
+
     try {
         const response = await axios.post('/api/grouped_mix_videos', data);
         showAlert('分组混剪创建成功，开始处理...', 'success');
         bootstrap.Modal.getInstance(document.getElementById('createGroupedMixVideoModal')).hide();
         e.target.reset();
+        document.getElementById('coverOptions').style.display = 'none';
+        document.getElementById('bgmOptions').style.display = 'none';
+        document.getElementById('transitionOptions').style.display = 'none';
+        document.getElementById('effectsOptions').style.display = 'none';
+        document.getElementById('cameraHitOptions').style.display = 'none';
+        document.getElementById('subtitleEffectOptions').style.display = 'none';
         loadGroupedMixVideos();
     } catch (error) {
         console.error('Failed to create grouped mix video:', error);
@@ -531,16 +1665,21 @@ async function editGroupedMixVideo(groupedMixUuid) {
     document.getElementById('editMixName').value = video.name;
     document.getElementById('editMaterialRatio').value = video.material_ratio;
     
-    // 填充分组任务下拉框
+    // 填充分组任务下拉框（带状态图标）
     const groupedTaskSelect = document.getElementById('editGroupedTaskSelect');
-    groupedTaskSelect.innerHTML = '<option value="">请选择分组任务</option>' + 
-        groupedTasks.map(t => `<option value="${t.grouped_task_uuid}" ${t.grouped_task_uuid === video.grouped_task_uuid ? 'selected' : ''}>${t.name}</option>`).join('');
-    
-    // 填充素材分组下拉框
-    const materialGroupSelect = document.getElementById('editMaterialGroupSelect');
-    materialGroupSelect.innerHTML = '<option value="">请选择素材分组</option>' + 
-        materialGroups.map(g => `<option value="${g.group_uuid}" ${g.group_uuid === video.material_group_uuid ? 'selected' : ''}>${g.name}</option>`).join('');
-    
+    const statusIcons = {'completed': '✅', 'new': '📝', 'processing': '⏳', 'pending': '🕐', 'failed': '❌'};
+    const statusText = {'completed': '已完成', 'new': '新建', 'processing': '处理中', 'pending': '等待中', 'failed': '失败'};
+    groupedTaskSelect.innerHTML = '<option value="">请选择分组任务</option>' +
+        groupedTasks.map(t => {
+            const icon = statusIcons[t.status] || '❓';
+            const text = statusText[t.status] || t.status;
+            const selected = t.grouped_task_uuid === video.grouped_task_uuid ? 'selected' : '';
+            return `<option value="${t.grouped_task_uuid}" ${selected}>${icon} ${t.name} (${text})</option>`;
+        }).join('');
+
+    // 填充素材文件夹路径
+    document.getElementById('editMaterialFolderPath').value = video.material_folder_path || '';
+
     // 填充素材顺序
     document.getElementById('editMaterialOrder').value = video.material_order;
     if (video.material_order === 'custom') {
@@ -555,10 +1694,93 @@ async function editGroupedMixVideo(groupedMixUuid) {
     if (wangganTemplates.length === 0) {
         kaipaiTemplateSelect.innerHTML = '<option value="">暂无可用模板（请先在开拍配置中同步）</option>';
     } else {
-        kaipaiTemplateSelect.innerHTML = '<option value="">不使用网感模板</option>' + 
+        kaipaiTemplateSelect.innerHTML = '<option value="">不使用网感模板</option>' +
             wangganTemplates.map(t => `<option value="${t.recipe_id}" ${t.recipe_id === video.kaipai_recipe_id ? 'selected' : ''}>${t.recipe_name}</option>`).join('');
     }
-    
+
+    // 填充封面设置
+    const coverEnabled = video.cover_enabled === 'true' || video.cover_enabled === true;
+    document.getElementById('editCoverEnabled').checked = coverEnabled;
+    document.getElementById('editCoverOptions').style.display = coverEnabled ? 'block' : 'none';
+    document.getElementById('editCoverTitle').value = video.cover_title || '';
+    document.getElementById('editCoverPosition').value = video.cover_position || 'center';
+    document.getElementById('editCoverDuration').value = video.cover_duration || '2.0';
+
+    // 填充BGM设置
+    const bgmEnabled = video.bgm_enabled === 'true' || video.bgm_enabled === true;
+    document.getElementById('editBgmEnabled').checked = bgmEnabled;
+    document.getElementById('editBgmOptions').style.display = bgmEnabled ? 'block' : 'none';
+
+    // 设置BGM选择
+    const editBgmSelect = document.getElementById('editBgmSelect');
+    const editBgmCustomPathGroup = document.getElementById('editBgmCustomPathGroup');
+    const editBgmCustomPath = document.getElementById('editBgmCustomPath');
+
+    if (video.bgm_path) {
+        // 检查是否在下拉列表中
+        const optionExists = Array.from(editBgmSelect.options).some(opt => opt.value === video.bgm_path);
+        if (optionExists) {
+            editBgmSelect.value = video.bgm_path;
+            editBgmCustomPathGroup.style.display = 'none';
+        } else {
+            // 不在列表中，使用自定义输入
+            editBgmSelect.value = '__custom__';
+            editBgmCustomPathGroup.style.display = 'block';
+            editBgmCustomPath.value = video.bgm_path;
+        }
+    } else {
+        editBgmSelect.value = '';
+        editBgmCustomPathGroup.style.display = 'none';
+    }
+
+    // 设置音量 (video.bgm_volume是0-1的值，需要转换为0-100)
+    const volumePercent = video.bgm_volume ? Math.round(parseFloat(video.bgm_volume) * 100) : 20;
+    document.getElementById('editBgmVolumeRange').value = volumePercent;
+    document.getElementById('editBgmVolume').value = video.bgm_volume || '0.20';
+    document.getElementById('editBgmVolumeDisplay').textContent = volumePercent + '%';
+
+    // 设置淡入淡出
+    document.getElementById('editBgmFadeIn').value = video.bgm_fade_in || '1.5';
+    document.getElementById('editBgmFadeOut').value = video.bgm_fade_out || '2.5';
+
+    // 设置智能闪避
+    document.getElementById('editBgmSmartDuck').checked = video.bgm_smart_duck === 'true' || video.bgm_smart_duck === true;
+
+    // 填充转场设置
+    const transitionEnabled = video.transition_enabled === 'true' || video.transition_enabled === true;
+    document.getElementById('editTransitionEnabled').checked = transitionEnabled;
+    document.getElementById('editTransitionOptions').style.display = transitionEnabled ? 'block' : 'none';
+    document.getElementById('editTransitionType').value = video.transition_type || 'fade';
+    document.getElementById('editTransitionDuration').value = video.transition_duration || '0.5';
+    document.getElementById('editDmTransition').checked = video.digital_material_transition !== 'false' && video.digital_material_transition !== false;
+    document.getElementById('editMmTransition').checked = video.material_material_transition !== 'false' && video.material_material_transition !== false;
+
+    // 填充特效设置
+    const effectsEnabled = video.effects_enabled === 'true' || video.effects_enabled === true;
+    document.getElementById('editEffectsEnabled').checked = effectsEnabled;
+    document.getElementById('editEffectsOptions').style.display = effectsEnabled ? 'block' : 'none';
+    document.getElementById('editEffectsDensity').value = video.effects_density || 'medium';
+    document.getElementById('editRenderQuality').value = video.render_quality || 'high';
+    document.getElementById('editEffectsRandomSeed').value = video.effects_random_seed || '';
+
+    // 填充镜头裂纹特效设置
+    const cameraHitEnabled = video.camera_hit_enabled === 'true' || video.camera_hit_enabled === true;
+    document.getElementById('editCameraHitEnabled').checked = cameraHitEnabled;
+    document.getElementById('editCameraHitOptions').style.display = cameraHitEnabled ? 'block' : 'none';
+    document.getElementById('editCameraHitIntensity').value = video.camera_hit_intensity || 'high';
+
+    // 【新增】填充智能触发模式设置
+    document.getElementById('editTriggerMode').value = video.trigger_mode || 'random';
+
+    // 【新增】填充氛围滤镜设置
+    document.getElementById('editAtmosphereFilter').value = video.atmosphere_filter || '';
+
+    // 【新增】填充字幕特效设置
+    const subtitleEffectEnabled = video.subtitle_effect_enabled === 'true' || video.subtitle_effect_enabled === true;
+    document.getElementById('editSubtitleEffectEnabled').checked = subtitleEffectEnabled;
+    document.getElementById('editSubtitleEffectOptions').style.display = subtitleEffectEnabled ? 'block' : 'none';
+    document.getElementById('editSubtitleEffectType').value = video.subtitle_effect_type || 'outline';
+
     // 显示模态框
     new bootstrap.Modal(document.getElementById('editGroupedMixVideoModal')).show();
 }
@@ -578,7 +1800,64 @@ async function handleEditGroupedMixVideo(e) {
         data.use_kaipai = 'false';
         data.kaipai_recipe_id = null;
     }
-    
+
+    // 设置封面参数
+    data.cover_enabled = document.getElementById('editCoverEnabled').checked ? 'true' : 'false';
+    if (data.cover_enabled === 'true') {
+        data.cover_title = document.getElementById('editCoverTitle').value;
+        data.cover_position = document.getElementById('editCoverPosition').value;
+        data.cover_duration = document.getElementById('editCoverDuration').value;
+    }
+
+    // 设置BGM参数
+    data.bgm_enabled = document.getElementById('editBgmEnabled').checked ? 'true' : 'false';
+    if (data.bgm_enabled === 'true') {
+        data.bgm_path = getActualBgmPath('editBgmSelect', 'editBgmCustomPath');
+        // 音量值从百分比转换为0-1
+        const volumePercent = document.getElementById('editBgmVolumeRange').value;
+        data.bgm_volume = (volumePercent / 100).toFixed(2);
+        data.bgm_fade_in = document.getElementById('editBgmFadeIn').value;
+        data.bgm_fade_out = document.getElementById('editBgmFadeOut').value;
+        data.bgm_smart_duck = document.getElementById('editBgmSmartDuck').checked ? 'true' : 'false';
+    }
+
+    // 设置转场参数
+    data.transition_enabled = document.getElementById('editTransitionEnabled').checked ? 'true' : 'false';
+    if (data.transition_enabled === 'true') {
+        data.transition_type = document.getElementById('editTransitionType').value;
+        data.transition_duration = document.getElementById('editTransitionDuration').value;
+        data.digital_material_transition = document.getElementById('editDmTransition').checked ? 'true' : 'false';
+        data.material_material_transition = document.getElementById('editMmTransition').checked ? 'true' : 'false';
+    }
+
+    // 设置特效参数
+    data.effects_enabled = document.getElementById('editEffectsEnabled').checked ? 'true' : 'false';
+    if (data.effects_enabled === 'true') {
+        data.effects_density = document.getElementById('editEffectsDensity').value;
+        data.effects_random_seed = document.getElementById('editEffectsRandomSeed').value || null;
+        data.render_quality = document.getElementById('editRenderQuality').value;
+    }
+
+    // 设置镜头裂纹特效参数
+    data.camera_hit_enabled = document.getElementById('editCameraHitEnabled').checked ? 'true' : 'false';
+    if (data.camera_hit_enabled === 'true') {
+        data.camera_hit_intensity = document.getElementById('editCameraHitIntensity').value;
+    }
+
+    // 【新增】智能触发模式参数
+    data.trigger_mode = document.getElementById('editTriggerMode').value || 'random';
+
+    // 【新增】氛围滤镜参数
+    data.atmosphere_filter = document.getElementById('editAtmosphereFilter').value || null;
+
+    // 【新增】字幕特效参数
+    data.subtitle_effect_enabled = document.getElementById('editSubtitleEffectEnabled').checked ? 'true' : 'false';
+    if (data.subtitle_effect_enabled === 'true') {
+        data.subtitle_effect_type = document.getElementById('editSubtitleEffectType').value;
+    } else {
+        data.subtitle_effect_type = 'outline';
+    }
+
     try {
         const response = await axios.put(`/api/grouped_mix_videos/${groupedMixUuid}`, data);
         showAlert('分组混剪更新成功', 'success');
@@ -593,7 +1872,65 @@ async function handleEditGroupedMixVideo(e) {
 async function showDetail(groupedMixUuid) {
     const video = groupedMixVideos.find(v => v.grouped_mix_uuid === groupedMixUuid);
     if (!video) return;
-    
+
+    // 构建BGM信息
+    let bgmInfo = '未启用';
+    if (video.bgm_enabled) {
+        const bgmFileName = video.bgm_path ? video.bgm_path.split('/').pop() : '未选择';
+        const bgmVolume = video.bgm_volume ? Math.round(video.bgm_volume * 100) + '%' : '20%';
+        bgmInfo = `
+            <p><strong>BGM文件：</strong>${bgmFileName}</p>
+            <p><strong>音量：</strong>${bgmVolume}</p>
+            <p><strong>淡入/淡出：</strong>${video.bgm_fade_in || 1.5}秒 / ${video.bgm_fade_out || 2.5}秒</p>
+            <p><strong>智能闪避：</strong>${video.bgm_smart_duck !== false ? '是' : '否'}</p>
+        `;
+    }
+
+    // 构建转场信息
+    let transitionInfo = '';
+    const transitionEnabled = video.transition_enabled === 'true' || video.transition_enabled === true;
+    if (transitionEnabled) {
+        transitionInfo = `
+            <p><strong>转场类型：</strong>${getTransitionTypeName(video.transition_type)}</p>
+            <p><strong>转场时长：</strong>${video.transition_duration || 0.5}秒</p>
+            <p><strong>触发位置：</strong>
+                ${(video.digital_material_transition !== 'false' && video.digital_material_transition !== false) ? '数字人→素材' : ''}
+                ${(video.material_material_transition !== 'false' && video.material_material_transition !== false) ? ' 素材→素材' : ''}
+            </p>
+        `;
+    }
+
+    // 构建特效信息
+    let effectsInfo = '';
+    const effectsEnabled = video.effects_enabled === 'true' || video.effects_enabled === true;
+    const cameraHitEnabled = video.camera_hit_enabled === 'true' || video.camera_hit_enabled === true;
+
+    if (effectsEnabled) {
+        effectsInfo += `
+            <p><strong>特效密度：</strong>${getEffectsDensityName(video.effects_density)}</p>
+            <p><strong>渲染质量：</strong>${getRenderQualityName(video.render_quality)}</p>
+            ${video.effects_random_seed ? `<p><strong>随机种子：</strong>${video.effects_random_seed}</p>` : ''}
+        `;
+    }
+    if (cameraHitEnabled) {
+        effectsInfo += `
+            <p><strong><i class="bi bi-lightning-charge"></i> 镜头裂纹：</strong>已启用</p>
+            <p><strong>裂纹强度：</strong>${getCameraHitIntensityName(video.camera_hit_intensity)}</p>
+        `;
+    }
+    if (!effectsEnabled && !cameraHitEnabled) {
+        effectsInfo = '';
+    }
+
+    // 构建字幕特效信息
+    let subtitleInfo = '';
+    const subtitleEnabled = video.subtitle_effect_enabled === 'true' || video.subtitle_effect_enabled === true;
+    if (subtitleEnabled) {
+        subtitleInfo = `
+            <p><strong>特效类型：</strong>${getSubtitleEffectTypeName(video.subtitle_effect_type)}</p>
+        `;
+    }
+
     const detailContent = document.getElementById('detailContent');
     detailContent.innerHTML = `
         <div class="row">
@@ -601,7 +1938,7 @@ async function showDetail(groupedMixUuid) {
                 <h6>基本信息</h6>
                 <p><strong>名称：</strong>${video.name}</p>
                 <p><strong>分组任务：</strong>${video.grouped_task_name}</p>
-                <p><strong>素材分组：</strong>${video.material_group_name}</p>
+                <p><strong>素材文件夹：</strong>${video.material_folder_path || '-'}</p>
                 <p><strong>素材顺序：</strong>${getMaterialOrderText(video.material_order)}</p>
                 <p><strong>素材比例：</strong>${video.material_ratio}</p>
                 <p><strong>网感模板：</strong>${getKaipaiTemplateName(video.kaipai_recipe_id) === '-' ? '未使用' : getKaipaiTemplateName(video.kaipai_recipe_id)}</p>
@@ -609,18 +1946,38 @@ async function showDetail(groupedMixUuid) {
             <div class="col-md-6">
                 <h6>状态信息</h6>
                 <p><strong>状态：</strong>
-                    <span class="badge bg-${getStatusClass(video.status)}">
-                        ${getStatusText(video.status)}
+                    <span class="badge bg-${getStatusClass(video.status, video.error_reason)}">
+                        ${getStatusText(video.status, video.error_reason)}
                     </span>
                 </p>
+                <p><strong>网感渲染：</strong>${getKaipaiStatus(video)}</p>
                 <p><strong>创建时间：</strong>${formatDateTime(video.created_time)}</p>
                 <p><strong>更新时间：</strong>${formatDateTime(video.updated_time)}</p>
                 ${video.error_reason ? `<p><strong>错误信息：</strong><span class="text-danger">${video.error_reason}</span></p>` : ''}
                 ${video.output_file_path ? `<p><strong>输出文件：</strong><a href="${video.output_file_path}" target="_blank">下载</a></p>` : ''}
             </div>
         </div>
+        <hr>
+        <div class="row">
+            <div class="col-md-3">
+                <h6><i class="bi bi-music-note-beamed"></i> BGM设置</h6>
+                ${video.bgm_enabled ? bgmInfo : '<p class="text-muted">未启用背景音乐</p>'}
+            </div>
+            <div class="col-md-3">
+                <h6><i class="bi bi-arrow-left-right"></i> 转场设置</h6>
+                ${transitionEnabled ? transitionInfo : '<p class="text-muted">未启用转场效果</p>'}
+            </div>
+            <div class="col-md-3">
+                <h6><i class="bi bi-stars"></i> 特效设置</h6>
+                ${(effectsEnabled || cameraHitEnabled) ? effectsInfo : '<p class="text-muted">未启用特效</p>'}
+            </div>
+            <div class="col-md-3">
+                <h6><i class="bi bi-chat-square-text"></i> 字幕特效</h6>
+                ${subtitleEnabled ? subtitleInfo : '<p class="text-muted">未启用字幕特效</p>'}
+            </div>
+        </div>
     `;
-    
+
     new bootstrap.Modal(document.getElementById('detailModal')).show();
 }
 
@@ -689,6 +2046,23 @@ function refreshGroupedMixVideos() {
 function formatDateTime(dateString) {
     const date = new Date(dateString);
     return date.toLocaleString('zh-CN');
+}
+
+function formatOutputPath(path) {
+    if (!path) return '-';
+    // 显示路径的最后两级目录
+    const parts = path.replace(/\\/g, '/').split('/');
+    if (parts.length >= 2) {
+        return parts.slice(-2).join('/');
+    }
+    return path;
+}
+
+function formatFolderPath(path) {
+    if (!path) return '-';
+    // 只显示最后一级目录名称
+    const parts = path.replace(/\\/g, '/').split('/');
+    return parts[parts.length - 1] || path;
 }
 
 async function startSynthesize(groupedMixUuid) {

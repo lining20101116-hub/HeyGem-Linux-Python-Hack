@@ -25,7 +25,7 @@ from oss_utils import oss_manager
 from video_synthesis import VideoSynthesizer
 # Read configuration
 config = configparser.ConfigParser()
-config.read('config/config.ini')
+config.read('config/config.ini', encoding='utf-8')
 # API key from config
 API_KEY = config.get('API', 'suan_key_token')
 # Server settings

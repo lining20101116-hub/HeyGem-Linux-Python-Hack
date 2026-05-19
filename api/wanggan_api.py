@@ -276,7 +276,7 @@ async def sync_wanggan_materials_api(
         if not request.material_uuids:
             raise HTTPException(status_code=400, detail="素材列表不能为空")
 
-        # TODO: 这里应该实现实际的网���同步逻辑
+        # TODO: 这里应该实现实际的网感同步逻辑
         # 现在只是返回成功响应
         logger.info(f"用户 {current_user.username} 请求同步网感素材，模板ID: {request.template_id}, 素材数量: {len(request.material_uuids)}")
 
@@ -298,3 +298,174 @@ async def sync_wanggan_materials_api(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"同步失败: {str(e)}"
         )
+
+
+# ============ 网感效果处理健康监控API ============
+
+class StrategyRequest(BaseModel):
+    """路由策略设置请求"""
+    strategy: str = Field(..., description="路由策略: kaipai_first, local_first, smart, kaipai_only, local_only")
+
+
+@router.get("/wanggan/health")
+async def get_wanggan_health_status(
+    current_user: User = Depends(require_admin)
+):
+    """
+    获取网感处理健康状态（管理员）
+
+    返回开拍API和本地渲染的健康指标
+    """
+    try:
+        from wanggan_processor import get_wanggan_health
+        health = get_wanggan_health()
+        return {
+            "code": 0,
+            "message": "success",
+            "data": health
+        }
+    except Exception as e:
+        logger.error(f"获取健康状态失败: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/wanggan/strategies")
+async def get_available_strategies_api(
+    current_user: User = Depends(require_admin)
+):
+    """获取可用的路由策略列表（管理员）"""
+    strategies = [
+        {
+            "id": "kaipai_first",
+            "name": "开拍优先",
+            "description": "优先使用开拍API，失败时自动降级到本地渲染",
+            "recommended": True
+        },
+        {
+            "id": "local_first",
+            "name": "本地优先",
+            "description": "优先使用本地渲染，适合开拍API不稳定时使用"
+        },
+        {
+            "id": "smart",
+            "name": "智能选择",
+            "description": "根据健康评分自动选择最佳处理方式"
+        },
+        {
+            "id": "kaipai_only",
+            "name": "仅开拍",
+            "description": "只使用开拍API，不使用本地渲染降级"
+        },
+        {
+            "id": "local_only",
+            "name": "仅本地",
+            "description": "只使用本地渲染，不调用开拍API"
+        }
+    ]
+
+    return {
+        "code": 0,
+        "message": "success",
+        "data": strategies
+    }
+
+
+@router.post("/wanggan/strategy")
+async def set_wanggan_strategy_api(
+    request: StrategyRequest,
+    current_user: User = Depends(require_admin)
+):
+    """设置路由策略（管理员）"""
+    try:
+        from wanggan_smart_router import RoutingStrategy
+        from wanggan_processor import set_wanggan_strategy
+
+        valid_strategies = [s.value for s in RoutingStrategy]
+        if request.strategy not in valid_strategies:
+            raise HTTPException(
+                status_code=400,
+                detail=f"无效的策略: {request.strategy}，可选值: {valid_strategies}"
+            )
+
+        set_wanggan_strategy(request.strategy)
+
+        return {
+            "code": 0,
+            "message": f"策略已设置为: {request.strategy}",
+            "data": {"strategy": request.strategy}
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"设置策略失败: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/wanggan/effects")
+async def get_local_effects_api(
+    current_user: User = Depends(require_login)
+):
+    """获取可用的本地效果列表"""
+    try:
+        from wanggan_processor import get_available_local_effects
+        effects = get_available_local_effects()
+
+        # 按类别分组
+        by_category = {}
+        for effect_id, info in effects.items():
+            category = info['category']
+            if category not in by_category:
+                by_category[category] = []
+            by_category[category].append({
+                "id": effect_id,
+                **info
+            })
+
+        return {
+            "code": 0,
+            "message": "success",
+            "data": {
+                "effects": effects,
+                "by_category": by_category,
+                "categories": list(by_category.keys())
+            }
+        }
+    except Exception as e:
+        logger.error(f"获取本地效果列表失败: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/wanggan/statistics")
+async def get_wanggan_statistics_api(
+    current_user: User = Depends(require_admin)
+):
+    """获取处理统计信息（管理员）"""
+    try:
+        from wanggan_processor import get_wanggan_health
+        health = get_wanggan_health()
+
+        # 计算汇总统计
+        kaipai = health.get('kaipai', {})
+        local = health.get('local', {})
+
+        stats = {
+            "total_requests": kaipai.get('total_requests', 0) + local.get('total_requests', 0),
+            "kaipai_requests": kaipai.get('total_requests', 0),
+            "local_requests": local.get('total_requests', 0),
+            "degradation_count": health.get('degradation_count', 0),
+            "kaipai_success_rate": kaipai.get('success_rate', 0),
+            "local_success_rate": local.get('success_rate', 0),
+            "kaipai_health_score": kaipai.get('health_score', 0),
+            "local_health_score": local.get('health_score', 0),
+            "current_strategy": health.get('current_strategy', 'unknown'),
+            "recommended_strategy": health.get('recommended_strategy', 'unknown')
+        }
+
+        return {
+            "code": 0,
+            "message": "success",
+            "data": stats
+        }
+    except Exception as e:
+        logger.error(f"获取统计信息失败: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
