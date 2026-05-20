@@ -506,7 +506,9 @@ def process_grouped_mix_video(grouped_mix_uuid: str):
 
         # 读取视频质量配置
         vq_config = get_video_quality_config()
-        logger.info(f"视频质量配置: fps_mode={vq_config['fps_mode']}, "
+        target_resolution = vq_config.get('target_resolution')
+        res_label = f"{target_resolution[0]}x{target_resolution[1]}" if target_resolution else "auto(跟随数字人)"
+        logger.info(f"视频质量配置: fps_mode={vq_config['fps_mode']}, resolution={res_label}, "
                      f"intermediate={vq_config['intermediate_bitrate']}/{vq_config['intermediate_preset']}, "
                      f"output={vq_config['output_bitrate']}/{vq_config['output_preset']}")
 
@@ -732,6 +734,7 @@ def process_grouped_mix_video(grouped_mix_uuid: str):
                 material_video=temp_material_bg,
                 output_video=final_output,
                 target_fps=target_fps,
+                target_resolution=target_resolution,
                 subtitles=None,  # 分组混剪暂不添加字幕
                 material_percent=material_ratio,
                 highlight_color=["#F3DF07"],

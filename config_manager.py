@@ -172,6 +172,13 @@ def get_data_dir():
         get_paths_config()
     return _data_dir
 
+RESOLUTION_PRESETS = {
+    '720p': (720, 1280),
+    '1080p': (1080, 1920),
+    '2k': (1440, 2560),
+    '4k': (2160, 3840),
+}
+
 def get_video_quality_config():
     """获取视频编码质量配置"""
     config = load_config()
@@ -179,6 +186,10 @@ def get_video_quality_config():
     defaults = {
         'fps_mode': 'auto',
         'fixed_fps': 25,
+        'resolution_mode': 'auto',
+        'custom_width': 1080,
+        'custom_height': 1920,
+        'target_resolution': None,
         'intermediate_bitrate': '8000k',
         'intermediate_preset': 'medium',
         'output_bitrate': '8000k',
@@ -187,14 +198,28 @@ def get_video_quality_config():
 
     try:
         if config.has_section('VIDEO_QUALITY'):
-            return {
+            result = {
                 'fps_mode': config.get('VIDEO_QUALITY', 'fps_mode', fallback=defaults['fps_mode']),
                 'fixed_fps': config.getint('VIDEO_QUALITY', 'fixed_fps', fallback=defaults['fixed_fps']),
+                'resolution_mode': config.get('VIDEO_QUALITY', 'resolution_mode', fallback=defaults['resolution_mode']),
+                'custom_width': config.getint('VIDEO_QUALITY', 'custom_width', fallback=defaults['custom_width']),
+                'custom_height': config.getint('VIDEO_QUALITY', 'custom_height', fallback=defaults['custom_height']),
                 'intermediate_bitrate': config.get('VIDEO_QUALITY', 'intermediate_bitrate', fallback=defaults['intermediate_bitrate']),
                 'intermediate_preset': config.get('VIDEO_QUALITY', 'intermediate_preset', fallback=defaults['intermediate_preset']),
                 'output_bitrate': config.get('VIDEO_QUALITY', 'output_bitrate', fallback=defaults['output_bitrate']),
                 'output_preset': config.get('VIDEO_QUALITY', 'output_preset', fallback=defaults['output_preset']),
             }
+            mode = result['resolution_mode'].lower().strip()
+            if mode == 'auto':
+                result['target_resolution'] = None
+            elif mode in RESOLUTION_PRESETS:
+                result['target_resolution'] = RESOLUTION_PRESETS[mode]
+            elif mode == 'custom':
+                result['target_resolution'] = (result['custom_width'], result['custom_height'])
+            else:
+                logger.warning(f"未知 resolution_mode: {mode}，回退到 auto")
+                result['target_resolution'] = None
+            return result
     except Exception as e:
         logger.error(f"读取视频质量配置失败: {e}，使用默认配置")
 
