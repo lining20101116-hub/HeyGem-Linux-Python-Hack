@@ -207,6 +207,99 @@ docs/VIDEO_OUTPUT_SETTINGS.md
                 </div>
             </div>
 
+            <!-- 混剪视频质量配置 -->
+            <div class="card mb-4">
+                <div class="card-header">
+                    <i class="bi bi-film"></i> 混剪视频质量配置
+                    <small class="text-muted ms-2">(分组混剪输出分辨率/帧率/编码质量)</small>
+                </div>
+                <div class="card-body">
+                    <div class="row">
+                        <div class="col-md-3 mb-3">
+                            <label for="resolutionMode" class="form-label">输出分辨率</label>
+                            <select class="form-select" id="resolutionMode" name="resolution_mode" onchange="onResolutionModeChange()">
+                                <option value="auto">Auto (跟随数字人)</option>
+                                <option value="720p">720p (720x1280)</option>
+                                <option value="1080p">1080p (1080x1920)</option>
+                                <option value="2k">2K (1440x2560)</option>
+                                <option value="4k">4K (2160x3840)</option>
+                                <option value="custom">自定义</option>
+                            </select>
+                            <div class="form-text">auto=跟随数字人原始分辨率</div>
+                        </div>
+                        <div class="col-md-2 mb-3" id="customWidthGroup" style="display:none">
+                            <label for="customWidth" class="form-label">自定义宽度</label>
+                            <input type="number" class="form-control" id="customWidth" name="custom_width" value="1080" min="360" max="3840">
+                        </div>
+                        <div class="col-md-2 mb-3" id="customHeightGroup" style="display:none">
+                            <label for="customHeight" class="form-label">自定义高度</label>
+                            <input type="number" class="form-control" id="customHeight" name="custom_height" value="1920" min="640" max="3840">
+                        </div>
+                        <div class="col-md-3 mb-3">
+                            <label for="fpsMode" class="form-label">帧率模式</label>
+                            <select class="form-select" id="fpsMode" name="fps_mode" onchange="onFpsModeChange()">
+                                <option value="auto">Auto (跟随数字人)</option>
+                                <option value="fixed">固定帧率</option>
+                            </select>
+                            <div class="form-text">auto=自动检测数字人帧率</div>
+                        </div>
+                        <div class="col-md-2 mb-3" id="fixedFpsGroup" style="display:none">
+                            <label for="fixedFps" class="form-label">固定帧率</label>
+                            <select class="form-select" id="fixedFps" name="fixed_fps">
+                                <option value="24">24 FPS</option>
+                                <option value="25" selected>25 FPS</option>
+                                <option value="30">30 FPS</option>
+                                <option value="50">50 FPS</option>
+                                <option value="60">60 FPS</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="row">
+                        <div class="col-md-3 mb-3">
+                            <label for="intermediateBitrate" class="form-label">中间文件码率</label>
+                            <select class="form-select" id="intermediateBitrate" name="intermediate_bitrate">
+                                <option value="4000k">4000k (省空间)</option>
+                                <option value="6000k">6000k</option>
+                                <option value="8000k" selected>8000k (推荐)</option>
+                                <option value="10000k">10000k</option>
+                                <option value="15000k">15000k (高质量)</option>
+                            </select>
+                            <div class="form-text">素材背景等中间文件码率</div>
+                        </div>
+                        <div class="col-md-3 mb-3">
+                            <label for="intermediatePreset" class="form-label">中间文件预设</label>
+                            <select class="form-select" id="intermediatePreset" name="intermediate_preset">
+                                <option value="ultrafast">ultrafast (最快)</option>
+                                <option value="fast">fast</option>
+                                <option value="medium" selected>medium (推荐)</option>
+                                <option value="slow">slow (高质量)</option>
+                            </select>
+                        </div>
+                        <div class="col-md-3 mb-3">
+                            <label for="outputBitrate" class="form-label">最终输出码率</label>
+                            <select class="form-select" id="outputBitrate" name="output_bitrate">
+                                <option value="4000k">4000k (省空间)</option>
+                                <option value="6000k">6000k</option>
+                                <option value="8000k" selected>8000k (推荐)</option>
+                                <option value="10000k">10000k</option>
+                                <option value="15000k">15000k (高质量)</option>
+                                <option value="20000k">20000k (4K推荐)</option>
+                            </select>
+                            <div class="form-text">最终混剪视频码率</div>
+                        </div>
+                        <div class="col-md-3 mb-3">
+                            <label for="outputPreset" class="form-label">输出编码预设</label>
+                            <select class="form-select" id="outputPreset" name="output_preset">
+                                <option value="ultrafast">ultrafast (最快)</option>
+                                <option value="fast">fast</option>
+                                <option value="medium" selected>medium (推荐)</option>
+                                <option value="slow">slow (高质量)</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
             <!-- 视频合成配置 -->
             <div class="card mb-4">
                 <div class="card-header">
@@ -307,6 +400,20 @@ async function loadConfig() {
             document.getElementById('batchSize').value = synthesis.batch_size || 8;
             document.getElementById('workerTimeout').value = synthesis.worker_timeout || 600;
 
+            // 填充混剪视频质量配置
+            const quality = config.video_quality || {};
+            if (quality.resolution_mode) document.getElementById('resolutionMode').value = quality.resolution_mode;
+            if (quality.custom_width) document.getElementById('customWidth').value = quality.custom_width;
+            if (quality.custom_height) document.getElementById('customHeight').value = quality.custom_height;
+            if (quality.fps_mode) document.getElementById('fpsMode').value = quality.fps_mode;
+            if (quality.fixed_fps) document.getElementById('fixedFps').value = quality.fixed_fps;
+            if (quality.intermediate_bitrate) document.getElementById('intermediateBitrate').value = quality.intermediate_bitrate;
+            if (quality.intermediate_preset) document.getElementById('intermediatePreset').value = quality.intermediate_preset;
+            if (quality.output_bitrate) document.getElementById('outputBitrate').value = quality.output_bitrate;
+            if (quality.output_preset) document.getElementById('outputPreset').value = quality.output_preset;
+            onResolutionModeChange();
+            onFpsModeChange();
+
             // 更新GPU状态
             updateGpuStatus(config.gpu_status);
         }
@@ -381,6 +488,18 @@ async function saveConfig() {
         worker_timeout: parseInt(document.getElementById('workerTimeout').value)
     };
 
+    const qualityConfig = {
+        fps_mode: document.getElementById('fpsMode').value,
+        fixed_fps: parseInt(document.getElementById('fixedFps').value),
+        resolution_mode: document.getElementById('resolutionMode').value,
+        custom_width: parseInt(document.getElementById('customWidth').value),
+        custom_height: parseInt(document.getElementById('customHeight').value),
+        intermediate_bitrate: document.getElementById('intermediateBitrate').value,
+        intermediate_preset: document.getElementById('intermediatePreset').value,
+        output_bitrate: document.getElementById('outputBitrate').value,
+        output_preset: document.getElementById('outputPreset').value
+    };
+
     try {
         // 保存视频输出配置
         const response1 = await axios.post('/api/video_output_config', videoConfig);
@@ -388,7 +507,10 @@ async function saveConfig() {
         // 保存合成配置
         const response2 = await axios.post('/api/video_synthesis_config', synthesisConfig);
 
-        if (response1.data.code === 200 && response2.data.code === 200) {
+        // 保存混剪视频质量配置
+        const response3 = await axios.post('/api/video_quality_config', qualityConfig);
+
+        if (response1.data.code === 200 && response2.data.code === 200 && response3.data.code === 200) {
             showAlert('配置保存成功！新配置将在下次渲染任务时生效', 'success');
         } else {
             throw new Error('保存失败');
@@ -399,6 +521,19 @@ async function saveConfig() {
     }
 }
 
+// 分辨率模式切换
+function onResolutionModeChange() {
+    const mode = document.getElementById('resolutionMode').value;
+    document.getElementById('customWidthGroup').style.display = mode === 'custom' ? '' : 'none';
+    document.getElementById('customHeightGroup').style.display = mode === 'custom' ? '' : 'none';
+}
+
+// 帧率模式切换
+function onFpsModeChange() {
+    const mode = document.getElementById('fpsMode').value;
+    document.getElementById('fixedFpsGroup').style.display = mode === 'fixed' ? '' : 'none';
+}
+
 // 应用预设
 function applyPreset(preset) {
     const presets = {
@@ -407,35 +542,50 @@ function applyPreset(preset) {
             encoder: 'h264_nvenc', profile: 'high',
             video_bitrate: '15M', max_bitrate: '18M',
             audio_sample_rate: 48000, audio_bitrate: '192k',
-            keyframe_interval: 2, use_gpu_encoding: true
+            keyframe_interval: 2, use_gpu_encoding: true,
+            resolution_mode: '1080p', fps_mode: 'auto',
+            intermediate_bitrate: '8000k', intermediate_preset: 'medium',
+            output_bitrate: '10000k', output_preset: 'medium'
         },
         kuaishou: {
             width: 1080, height: 1920, fps: 30,
             encoder: 'h264_nvenc', profile: 'high',
             video_bitrate: '12M', max_bitrate: '15M',
             audio_sample_rate: 48000, audio_bitrate: '192k',
-            keyframe_interval: 2, use_gpu_encoding: true
+            keyframe_interval: 2, use_gpu_encoding: true,
+            resolution_mode: '1080p', fps_mode: 'auto',
+            intermediate_bitrate: '8000k', intermediate_preset: 'medium',
+            output_bitrate: '8000k', output_preset: 'medium'
         },
         bilibili: {
             width: 1920, height: 1080, fps: 60,
             encoder: 'h264_nvenc', profile: 'high',
             video_bitrate: '15M', max_bitrate: '20M',
             audio_sample_rate: 48000, audio_bitrate: '192k',
-            keyframe_interval: 2, use_gpu_encoding: true
+            keyframe_interval: 2, use_gpu_encoding: true,
+            resolution_mode: '1080p', fps_mode: 'auto',
+            intermediate_bitrate: '10000k', intermediate_preset: 'medium',
+            output_bitrate: '10000k', output_preset: 'medium'
         },
         standard: {
             width: 1080, height: 1920, fps: 30,
             encoder: 'h264_nvenc', profile: 'main',
             video_bitrate: '10M', max_bitrate: '12M',
             audio_sample_rate: 44100, audio_bitrate: '128k',
-            keyframe_interval: 2, use_gpu_encoding: true
+            keyframe_interval: 2, use_gpu_encoding: true,
+            resolution_mode: 'auto', fps_mode: 'auto',
+            intermediate_bitrate: '8000k', intermediate_preset: 'medium',
+            output_bitrate: '8000k', output_preset: 'medium'
         },
         low: {
             width: 720, height: 1280, fps: 25,
             encoder: 'h264_nvenc', profile: 'baseline',
             video_bitrate: '5M', max_bitrate: '8M',
             audio_sample_rate: 44100, audio_bitrate: '128k',
-            keyframe_interval: 2, use_gpu_encoding: true
+            keyframe_interval: 2, use_gpu_encoding: true,
+            resolution_mode: '720p', fps_mode: 'fixed', fixed_fps: 25,
+            intermediate_bitrate: '4000k', intermediate_preset: 'fast',
+            output_bitrate: '4000k', output_preset: 'fast'
         }
     };
 
@@ -452,6 +602,17 @@ function applyPreset(preset) {
         document.getElementById('audioSampleRate').value = config.audio_sample_rate;
         document.getElementById('audioBitrate').value = config.audio_bitrate;
         document.getElementById('useGpuEncoding').checked = config.use_gpu_encoding;
+
+        // 混剪质量预设
+        document.getElementById('resolutionMode').value = config.resolution_mode || 'auto';
+        document.getElementById('fpsMode').value = config.fps_mode || 'auto';
+        if (config.fixed_fps) document.getElementById('fixedFps').value = config.fixed_fps;
+        document.getElementById('intermediateBitrate').value = config.intermediate_bitrate || '8000k';
+        document.getElementById('intermediatePreset').value = config.intermediate_preset || 'medium';
+        document.getElementById('outputBitrate').value = config.output_bitrate || '8000k';
+        document.getElementById('outputPreset').value = config.output_preset || 'medium';
+        onResolutionModeChange();
+        onFpsModeChange();
 
         const presetNames = {
             douyin: '抖音最佳', kuaishou: '快手推荐',

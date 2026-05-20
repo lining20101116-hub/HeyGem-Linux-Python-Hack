@@ -46,7 +46,8 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from sqlalchemy import text
 from pydantic import BaseModel, Field
-from typing import Optional
+from typing import Optional, List
+import platform
 
 from database import (
     get_db_session, User, SystemSetting,
@@ -55,7 +56,7 @@ from database import (
     get_encoding_stats_summary, get_recent_fallbacks, delete_old_encoding_stats,
     GpuModelStats, GpuModelLifecycleLog
 )
-from auth import require_admin
+from auth import require_admin, require_login
 from config_manager import get_result_dir, get_temp_dir, get_data_dir, get_paths_config
 
 try:
@@ -392,6 +393,19 @@ class VideoOutputConfigRequest(BaseModel):
     use_gpu_encoding: bool = Field(default=True, description="是否使用GPU编码")
 
 
+class VideoQualityConfigRequest(BaseModel):
+    """混剪视频质量配置请求模型"""
+    fps_mode: str = Field(default="auto", description="帧率模式: auto/fixed")
+    fixed_fps: int = Field(default=25, description="固定帧率值")
+    resolution_mode: str = Field(default="auto", description="分辨率模式: auto/720p/1080p/2k/4k/custom")
+    custom_width: int = Field(default=1080, description="自定义宽度")
+    custom_height: int = Field(default=1920, description="自定义高度")
+    intermediate_bitrate: str = Field(default="8000k", description="中间文件码率")
+    intermediate_preset: str = Field(default="medium", description="中间文件编码预设")
+    output_bitrate: str = Field(default="8000k", description="输出码率")
+    output_preset: str = Field(default="medium", description="输出编码预设")
+
+
 class VideoSynthesisConfigRequest(BaseModel):
     """视频合成配置请求模型"""
     num_workers: int = Field(default=4, description="工作线程数量")
@@ -516,6 +530,30 @@ def check_nvenc_available() -> dict:
     return result
 
 
+def get_video_quality_config_dict() -> dict:
+    """获取混剪视频质量配置（从config_manager读取）"""
+    try:
+        from config_manager import get_video_quality_config as _get_vq, RESOLUTION_PRESETS
+        vq = _get_vq()
+        tr = vq.get('target_resolution')
+        return {
+            "fps_mode": vq.get('fps_mode', 'auto'),
+            "fixed_fps": vq.get('fixed_fps', 25),
+            "resolution_mode": vq.get('resolution_mode', 'auto'),
+            "custom_width": vq.get('custom_width', 1080),
+            "custom_height": vq.get('custom_height', 1920),
+            "target_resolution": f"{tr[0]}x{tr[1]}" if tr else None,
+            "intermediate_bitrate": vq.get('intermediate_bitrate', '8000k'),
+            "intermediate_preset": vq.get('intermediate_preset', 'medium'),
+            "output_bitrate": vq.get('output_bitrate', '8000k'),
+            "output_preset": vq.get('output_preset', 'medium'),
+            "available_presets": list(RESOLUTION_PRESETS.keys()),
+        }
+    except Exception as e:
+        logger.warning(f"读取视频质量配置失败: {e}")
+        return {}
+
+
 @router.get("/video_output_config", summary="获取视频输出配置")
 async def get_video_output_config_api(
     current_user: User = Depends(require_admin)
@@ -525,12 +563,14 @@ async def get_video_output_config_api(
         config = get_video_output_config()
         synthesis_config = get_video_synthesis_config()
         gpu_status = check_nvenc_available()
+        quality_config = get_video_quality_config_dict()
 
         return {
             "code": 200,
             "data": {
                 "video_output": config,
                 "video_synthesis": synthesis_config,
+                "video_quality": quality_config,
                 "gpu_status": gpu_status
             }
         }
@@ -571,6 +611,46 @@ async def update_video_output_config_api(
         }
     except Exception as e:
         logger.error(f"更新视频输出配置失败: {str(e)}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"保存失败: {str(e)}"
+        )
+
+
+@router.post("/video_quality_config", summary="更新混剪视频质量配置")
+async def update_video_quality_config_api(
+    request: VideoQualityConfigRequest,
+    current_user: User = Depends(require_admin)
+):
+    """更新混剪视频质量配置（管理员）- 控制分辨率/帧率/编码质量"""
+    try:
+        update_config_ini("VIDEO_QUALITY", "fps_mode", request.fps_mode)
+        update_config_ini("VIDEO_QUALITY", "fixed_fps", str(request.fixed_fps))
+        update_config_ini("VIDEO_QUALITY", "resolution_mode", request.resolution_mode)
+        update_config_ini("VIDEO_QUALITY", "custom_width", str(request.custom_width))
+        update_config_ini("VIDEO_QUALITY", "custom_height", str(request.custom_height))
+        update_config_ini("VIDEO_QUALITY", "intermediate_bitrate", request.intermediate_bitrate)
+        update_config_ini("VIDEO_QUALITY", "intermediate_preset", request.intermediate_preset)
+        update_config_ini("VIDEO_QUALITY", "output_bitrate", request.output_bitrate)
+        update_config_ini("VIDEO_QUALITY", "output_preset", request.output_preset)
+
+        # 重置 config_manager 缓存使新配置生效
+        try:
+            import config_manager
+            config_manager._config = None
+        except Exception:
+            pass
+
+        logger.info(f"混剪视频质量配置已更新: resolution_mode={request.resolution_mode}, "
+                     f"fps_mode={request.fps_mode}, output={request.output_bitrate}/{request.output_preset}")
+
+        return {
+            "code": 200,
+            "msg": "混剪视频质量配置保存成功，下次任务生效",
+            "data": request.dict()
+        }
+    except Exception as e:
+        logger.error(f"更新混剪视频质量配置失败: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"保存失败: {str(e)}"
@@ -1686,3 +1766,97 @@ async def restart_all_services(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"重启失败: {str(e)}"
         )
+
+
+# ==================== 文件夹浏览 API ====================
+
+def _normalize_browse_path(path_str: str) -> str:
+    """将Windows路径转换为WSL路径（如果在WSL环境中运行）"""
+    if not path_str:
+        return path_str
+    # Windows盘符路径转WSL路径: E:\xxx -> /mnt/e/xxx
+    import re
+    match = re.match(r'^([A-Za-z]):[\\\/](.*)$', path_str)
+    if match:
+        drive = match.group(1).lower()
+        rest = match.group(2).replace('\\', '/')
+        return f'/mnt/{drive}/{rest}'
+    return path_str.replace('\\', '/')
+
+
+def _wsl_path_to_windows(path_str: str) -> str:
+    """将WSL路径转换回Windows路径显示: /mnt/e/xxx -> E:\\xxx"""
+    import re
+    match = re.match(r'^/mnt/([a-z])/(.*)$', path_str)
+    if match:
+        drive = match.group(1).upper()
+        rest = match.group(2).replace('/', '\\')
+        return f'{drive}:\\{rest}'
+    return path_str
+
+
+@router.get("/browse_folders")
+async def browse_folders(
+    path: str = "",
+    current_user: dict = Depends(require_login)
+):
+    """浏览服务器文件夹结构，返回子目录列表"""
+    try:
+        if not path:
+            # 返回根目录列表（WSL下返回/mnt下的盘符）
+            mnt_path = '/mnt'
+            if os.path.exists(mnt_path):
+                drives = []
+                for name in sorted(os.listdir(mnt_path)):
+                    full = os.path.join(mnt_path, name)
+                    if os.path.isdir(full) and len(name) == 1 and name.isalpha():
+                        drives.append({
+                            "name": f"{name.upper()}:",
+                            "path": full,
+                            "display_path": f"{name.upper()}:\\",
+                            "has_children": True
+                        })
+                return {"code": 0, "data": drives}
+            else:
+                return {"code": 0, "data": [{"name": "/", "path": "/", "display_path": "/", "has_children": True}]}
+
+        # 规范化路径
+        browse_path = _normalize_browse_path(path)
+
+        if not os.path.exists(browse_path):
+            raise HTTPException(status_code=404, detail=f"路径不存在: {path}")
+        if not os.path.isdir(browse_path):
+            raise HTTPException(status_code=400, detail=f"不是文件夹: {path}")
+
+        folders = []
+        try:
+            entries = sorted(os.listdir(browse_path))
+        except PermissionError:
+            return {"code": 0, "data": [], "msg": "无权限访问该目录"}
+
+        for name in entries:
+            if name.startswith('.'):
+                continue
+            full_path = os.path.join(browse_path, name)
+            if os.path.isdir(full_path):
+                try:
+                    has_children = any(
+                        os.path.isdir(os.path.join(full_path, sub))
+                        for sub in os.listdir(full_path)
+                        if not sub.startswith('.')
+                    )
+                except (PermissionError, OSError):
+                    has_children = False
+                folders.append({
+                    "name": name,
+                    "path": full_path,
+                    "display_path": _wsl_path_to_windows(full_path),
+                    "has_children": has_children
+                })
+
+        return {"code": 0, "data": folders}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"浏览文件夹失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"浏览文件夹失败: {str(e)}")
