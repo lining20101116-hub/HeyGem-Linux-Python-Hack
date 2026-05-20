@@ -44,7 +44,9 @@ class VideoMerger:
                  transition_type: str = "fade",
                  transition_duration: float = 0.5,
                  dm_transition: bool = True,
-                 mm_transition: bool = True):
+                 mm_transition: bool = True,
+                 output_bitrate: str = '8000k',
+                 output_preset: str = 'medium'):
         """
         初始化视频融合器
         
@@ -110,6 +112,10 @@ class VideoMerger:
         self.transition_duration = transition_duration
         self.dm_transition = dm_transition
         self.mm_transition = mm_transition
+
+        # 编码质量参数
+        self.output_bitrate = output_bitrate
+        self.output_preset = output_preset
 
         if transition_enabled and not TRANSITION_ENGINE_AVAILABLE:
             self.logger.warning("转场引擎不可用，将使用硬切模式")
@@ -508,9 +514,9 @@ class VideoMerger:
                 audio_codec='aac',
                 fps=self.target_fps,
                 threads=4,
-                preset='ultrafast',
-                bitrate='4000k',
-                logger='bar'
+                preset=self.output_preset,
+                bitrate=self.output_bitrate,
+                logger=None
             )
             self.logger.info(f"视频输出成功: {self.output_path}")
         except Exception as e:
@@ -592,8 +598,8 @@ class VideoMerger:
                     audio_codec='aac',
                     fps=self.target_fps,
                     threads=4,
-                    preset='ultrafast',
-                    bitrate='4000k',
+                    preset=self.output_preset,
+                    bitrate=self.output_bitrate,
                     logger=None,
                     verbose=False
                 )
@@ -726,7 +732,7 @@ def merge_digital_with_material(
         subtitle_path=subtitles,
         material_percent=material_percent,
         highlight_colors=highlight_colors,
-        **kwargs  # ✅ 包括 target_resolution=None 自动适配
+        **kwargs  # 包括 target_resolution, output_bitrate, output_preset 等
     )
     
     # 执行处理

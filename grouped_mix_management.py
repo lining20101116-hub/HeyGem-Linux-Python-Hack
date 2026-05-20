@@ -27,7 +27,7 @@ from database import (
 )
 from auth import require_login, require_admin
 from y_utils.logger import logger
-from config_manager import get_result_dir, get_data_dir
+from config_manager import get_result_dir, get_data_dir, get_video_quality_config
 from process_video import merge_digital_with_material
 from material_sync_service import resolve_material_path, get_material_sync_service
 from bgm_processor import add_bgm_to_video, get_bgm_processor
@@ -503,7 +503,22 @@ def process_grouped_mix_video(grouped_mix_uuid: str):
         os.makedirs(segment_dir, exist_ok=True)
         logger.info(f"使用独立工作目录: {task_work_dir}")
         logger.info(f"segment文件将保存到任务目录: {segment_dir}")
-        target_fps = 50
+
+        # 读取视频质量配置
+        vq_config = get_video_quality_config()
+        logger.info(f"视频质量配置: fps_mode={vq_config['fps_mode']}, "
+                     f"intermediate={vq_config['intermediate_bitrate']}/{vq_config['intermediate_preset']}, "
+                     f"output={vq_config['output_bitrate']}/{vq_config['output_preset']}")
+
+        # fps 自动检测：auto 模式下跟随数字人视频帧率，fixed 模式使用配置值
+        if vq_config['fps_mode'] == 'auto':
+            dh_probe = VideoFileClip(digital_human_video_path)
+            target_fps = int(dh_probe.fps)
+            dh_probe.close()
+            logger.info(f"fps_mode=auto: 检测到数字人帧率 {target_fps}fps，使用该帧率")
+        else:
+            target_fps = vq_config['fixed_fps']
+            logger.info(f"fps_mode=fixed: 使用配置帧率 {target_fps}fps")
 
         for mat_idx, material_video in enumerate(material_videos):
             try:
@@ -543,35 +558,33 @@ def process_grouped_mix_video(grouped_mix_uuid: str):
                                 segment_path,
                                 codec='libx264',
                                 audio_codec='aac',
-                                fps=50,
-                                preset='ultrafast',
-                                bitrate='2000k',
-                                logger=None,  # 减少日志输出
-                                temp_audiofile=os.path.join(task_work_dir, f"temp_audio_{mat_idx}_{seg_idx}.m4a")  # 指定临时音频文件路径
+                                fps=target_fps,
+                                preset=vq_config['intermediate_preset'],
+                                bitrate=vq_config['intermediate_bitrate'],
+                                logger=None,
+                                temp_audiofile=os.path.join(task_work_dir, f"temp_audio_{mat_idx}_{seg_idx}.m4a")
                             )
                         else:
-                            # 片段本身没有音频，直接无音频输出
                             logger.info(f"片段 {mat_idx}_{seg_idx} 无音频轨道，使用无音频输出")
                             segment_clip.write_videofile(
                                 segment_path,
                                 codec='libx264',
                                 audio=False,
-                                fps=50,
-                                preset='ultrafast',
-                                bitrate='2000k',
+                                fps=target_fps,
+                                preset=vq_config['intermediate_preset'],
+                                bitrate=vq_config['intermediate_bitrate'],
                                 logger=None
                             )
                     except (AttributeError, OSError, TypeError) as audio_error:
-                        # 如果音频处理失败，尝试不带音频输出
                         logger.warning(f"音频处理失败(片段 {mat_idx}_{seg_idx})，尝试无音频输出: {audio_error}")
                         try:
                             segment_clip.write_videofile(
                                 segment_path,
                                 codec='libx264',
                                 audio=False,
-                                fps=50,
-                                preset='ultrafast',
-                                bitrate='2000k',
+                                fps=target_fps,
+                                preset=vq_config['intermediate_preset'],
+                                bitrate=vq_config['intermediate_bitrate'],
                                 logger=None
                             )
                             logger.info(f"✓ 片段 {mat_idx}_{seg_idx} 已使用无音频输出成功生成")
@@ -690,10 +703,10 @@ def process_grouped_mix_video(grouped_mix_uuid: str):
         full_material_clip.write_videofile(
             temp_material_bg,
             codec='libx264',
-            audio=False,  # 素材背景不需要音频
-            fps=50,
-            preset='ultrafast',
-            bitrate='2000k',
+            audio=False,
+            fps=target_fps,
+            preset=vq_config['intermediate_preset'],
+            bitrate=vq_config['intermediate_bitrate'],
             logger=None
         )
         
@@ -729,7 +742,9 @@ def process_grouped_mix_video(grouped_mix_uuid: str):
                 transition_type=transition_type,
                 transition_duration=transition_duration,
                 dm_transition=dm_transition,
-                mm_transition=mm_transition
+                mm_transition=mm_transition,
+                output_bitrate=vq_config['output_bitrate'],
+                output_preset=vq_config['output_preset']
             )
             
             dh_clip.close()
@@ -860,68 +875,6 @@ def process_grouped_mix_video(grouped_mix_uuid: str):
                         import traceback
                         traceback.print_exc()
                         logger.warning("⚠️ 封面处理失败，继续使用原视频")
-
-                # ✅ BGM背景音乐处理 - 在开拍处理之前添加BGM
-                if grouped_mix.bgm_enabled == 'true':
-                    logger.info("=" * 60)
-                    logger.info("开始添加背景音乐...")
-                    logger.info(f"BGM文件: {grouped_mix.bgm_path or '随机选择'}")
-                    logger.info(f"BGM音量: {grouped_mix.bgm_volume}")
-                    logger.info(f"淡入时长: {grouped_mix.bgm_fade_in}秒")
-                    logger.info(f"淡出时长: {grouped_mix.bgm_fade_out}秒")
-                    logger.info(f"智能闪避: {grouped_mix.bgm_smart_duck}")
-                    logger.info("=" * 60)
-
-                    try:
-                        # 创建临时输出文件路径
-                        bgm_temp_output = final_result_path.replace('.mp4', '_with_bgm.mp4')
-
-                        # 获取BGM处理器
-                        bgm_processor = get_bgm_processor()
-
-                        # 解析参数
-                        bgm_volume = float(grouped_mix.bgm_volume) if grouped_mix.bgm_volume else 0.20
-                        fade_in = float(grouped_mix.bgm_fade_in) if grouped_mix.bgm_fade_in else 1.5
-                        fade_out = float(grouped_mix.bgm_fade_out) if grouped_mix.bgm_fade_out else 2.5
-                        smart_duck = grouped_mix.bgm_smart_duck == 'true'
-
-                        # 转换BGM路径（Windows -> WSL）
-                        bgm_file_path = convert_windows_path_to_wsl(grouped_mix.bgm_path) if grouped_mix.bgm_path else None
-
-                        # 添加BGM
-                        if smart_duck and bgm_file_path:
-                            success, msg = bgm_processor.add_background_music_smart_duck(
-                                video_path=final_result_path,
-                                output_path=bgm_temp_output,
-                                bgm_path=bgm_file_path,
-                                bgm_volume=bgm_volume
-                            )
-                        else:
-                            success, msg = bgm_processor.add_background_music(
-                                video_path=final_result_path,
-                                output_path=bgm_temp_output,
-                                bgm_path=bgm_file_path,
-                                bgm_volume=bgm_volume,
-                                fade_in=fade_in,
-                                fade_out=fade_out
-                            )
-
-                        if success and os.path.exists(bgm_temp_output):
-                            # 替换原文件
-                            os.remove(final_result_path)
-                            shutil.move(bgm_temp_output, final_result_path)
-                            logger.info(f"✓ 背景音乐添加成功: {final_result_path}")
-                        else:
-                            logger.warning(f"⚠️ 背景音乐添加失败: {msg}，继续使用原视频")
-                            # 清理临时文件
-                            if os.path.exists(bgm_temp_output):
-                                os.remove(bgm_temp_output)
-
-                    except Exception as bgm_e:
-                        logger.error(f"BGM处理异常: {bgm_e}")
-                        import traceback
-                        traceback.print_exc()
-                        logger.warning("⚠️ BGM处理失败，继续使用原视频")
 
                 # ✅ 特效处理 - 随机特效叠加 + 字幕特效
                 effects_enabled = getattr(grouped_mix, 'effects_enabled', 'false') == 'true'
@@ -1089,7 +1042,69 @@ def process_grouped_mix_video(grouped_mix_uuid: str):
                     if not wanggan_success:
                         logger.error(f"✗ 网感效果处理失败，使用原始混剪视频")
                         logger.error(f"✗ 失败原因: {wanggan_error_msg}")
-                
+
+                # ✅ BGM背景音乐处理 - 在开拍渲染之后添加BGM，确保BGM不会被开拍覆盖
+                if grouped_mix.bgm_enabled == 'true':
+                    logger.info("=" * 60)
+                    logger.info("开始添加背景音乐...")
+                    logger.info(f"BGM文件: {grouped_mix.bgm_path or '随机选择'}")
+                    logger.info(f"BGM音量: {grouped_mix.bgm_volume}")
+                    logger.info(f"淡入时长: {grouped_mix.bgm_fade_in}秒")
+                    logger.info(f"淡出时长: {grouped_mix.bgm_fade_out}秒")
+                    logger.info(f"智能闪避: {grouped_mix.bgm_smart_duck}")
+                    logger.info("=" * 60)
+
+                    try:
+                        # 创建临时输出文件路径
+                        bgm_temp_output = final_result_path.replace('.mp4', '_with_bgm.mp4')
+
+                        # 获取BGM处理器
+                        bgm_processor = get_bgm_processor()
+
+                        # 解析参数
+                        bgm_volume = float(grouped_mix.bgm_volume) if grouped_mix.bgm_volume else 0.20
+                        fade_in = float(grouped_mix.bgm_fade_in) if grouped_mix.bgm_fade_in else 1.5
+                        fade_out = float(grouped_mix.bgm_fade_out) if grouped_mix.bgm_fade_out else 2.5
+                        smart_duck = grouped_mix.bgm_smart_duck == 'true'
+
+                        # 转换BGM路径（Windows -> WSL）
+                        bgm_file_path = convert_windows_path_to_wsl(grouped_mix.bgm_path) if grouped_mix.bgm_path else None
+
+                        # 添加BGM
+                        if smart_duck and bgm_file_path:
+                            success, msg = bgm_processor.add_background_music_smart_duck(
+                                video_path=final_result_path,
+                                output_path=bgm_temp_output,
+                                bgm_path=bgm_file_path,
+                                bgm_volume=bgm_volume
+                            )
+                        else:
+                            success, msg = bgm_processor.add_background_music(
+                                video_path=final_result_path,
+                                output_path=bgm_temp_output,
+                                bgm_path=bgm_file_path,
+                                bgm_volume=bgm_volume,
+                                fade_in=fade_in,
+                                fade_out=fade_out
+                            )
+
+                        if success and os.path.exists(bgm_temp_output):
+                            # 替换原文件
+                            os.remove(final_result_path)
+                            shutil.move(bgm_temp_output, final_result_path)
+                            logger.info(f"✓ 背景音乐添加成功: {final_result_path}")
+                        else:
+                            logger.warning(f"⚠️ 背景音乐添加失败: {msg}，继续使用原视频")
+                            # 清理临时文件
+                            if os.path.exists(bgm_temp_output):
+                                os.remove(bgm_temp_output)
+
+                    except Exception as bgm_e:
+                        logger.error(f"BGM处理异常: {bgm_e}")
+                        import traceback
+                        traceback.print_exc()
+                        logger.warning("⚠️ BGM处理失败，继续使用原视频")
+
                 # 更新状态为完成
                 # 如果设置了use_kaipai但网感处理失败，在error_reason中记录
                 if grouped_mix.use_kaipai == 'true' and grouped_mix.kaipai_recipe_id and not wanggan_success:

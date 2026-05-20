@@ -172,6 +172,35 @@ def get_data_dir():
         get_paths_config()
     return _data_dir
 
+def get_video_quality_config():
+    """获取视频编码质量配置"""
+    config = load_config()
+
+    defaults = {
+        'fps_mode': 'auto',
+        'fixed_fps': 25,
+        'intermediate_bitrate': '8000k',
+        'intermediate_preset': 'medium',
+        'output_bitrate': '8000k',
+        'output_preset': 'medium',
+    }
+
+    try:
+        if config.has_section('VIDEO_QUALITY'):
+            return {
+                'fps_mode': config.get('VIDEO_QUALITY', 'fps_mode', fallback=defaults['fps_mode']),
+                'fixed_fps': config.getint('VIDEO_QUALITY', 'fixed_fps', fallback=defaults['fixed_fps']),
+                'intermediate_bitrate': config.get('VIDEO_QUALITY', 'intermediate_bitrate', fallback=defaults['intermediate_bitrate']),
+                'intermediate_preset': config.get('VIDEO_QUALITY', 'intermediate_preset', fallback=defaults['intermediate_preset']),
+                'output_bitrate': config.get('VIDEO_QUALITY', 'output_bitrate', fallback=defaults['output_bitrate']),
+                'output_preset': config.get('VIDEO_QUALITY', 'output_preset', fallback=defaults['output_preset']),
+            }
+    except Exception as e:
+        logger.error(f"读取视频质量配置失败: {e}，使用默认配置")
+
+    return defaults
+
+
 # 初始化配置
 def init_config():
     """初始化配置"""
