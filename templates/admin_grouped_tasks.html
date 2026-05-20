@@ -46,7 +46,7 @@
                         </th>
                         <th>ID</th>
                         <th>任务名称</th>
-                        <th>分组</th>
+                        <th>数字人来源</th>
                         <th>声音模型</th>
                         <th>数字人数量</th>
                         <th>出镜顺序</th>
@@ -92,10 +92,27 @@
                         <input type="text" class="form-control" id="taskName" name="name" required>
                     </div>
                     <div class="mb-3">
-                        <label for="taskGroup" class="form-label">选择分组</label>
-                        <select class="form-select" id="taskGroup" name="group_uuid" required onchange="loadGroupDigitalHumans()">
-                            <option value="">请选择分组</option>
-                        </select>
+                        <label class="form-label">数字人来源</label>
+                        <div class="btn-group w-100 mb-2" role="group">
+                            <input type="radio" class="btn-check" name="dhSourceCreate" id="dhSourceGroupCreate" value="group" checked onchange="toggleDhSource('create')">
+                            <label class="btn btn-outline-primary" for="dhSourceGroupCreate"><i class="bi bi-people"></i> 选择分组</label>
+                            <input type="radio" class="btn-check" name="dhSourceCreate" id="dhSourceFolderCreate" value="folder" onchange="toggleDhSource('create')">
+                            <label class="btn btn-outline-primary" for="dhSourceFolderCreate"><i class="bi bi-folder"></i> 本地文件夹</label>
+                        </div>
+                        <div id="dhGroupSelectCreate">
+                            <select class="form-select" id="taskGroup" name="group_uuid" onchange="loadGroupDigitalHumans()">
+                                <option value="">请选择分组</option>
+                            </select>
+                        </div>
+                        <div id="dhFolderInputCreate" style="display: none;">
+                            <div class="input-group">
+                                <input type="text" class="form-control" id="dhFolderPathCreate" name="digital_human_folder_path" placeholder="例如: D:\数字人视频 或 /mnt/d/videos">
+                                <button class="btn btn-outline-secondary" type="button" onclick="openFolderBrowser(function(p){document.getElementById('dhFolderPathCreate').value=p})">
+                                    <i class="bi bi-folder2-open"></i> 浏览
+                                </button>
+                            </div>
+                            <div class="form-text">文件夹应包含数字人模型子目录（每个子目录含 source.mp4），或直接包含 .mp4 文件</div>
+                        </div>
                     </div>
                     <div class="mb-3">
                         <label for="voiceModel" class="form-label">声音模型（可选）</label>
@@ -256,10 +273,27 @@
                         <input type="text" class="form-control" id="editTaskName" name="name" required>
                     </div>
                     <div class="mb-3">
-                        <label for="editTaskGroup" class="form-label">选择分组</label>
-                        <select class="form-select" id="editTaskGroup" name="group_uuid" required>
-                            <option value="">请选择分组</option>
-                        </select>
+                        <label class="form-label">数字人来源</label>
+                        <div class="btn-group w-100 mb-2" role="group">
+                            <input type="radio" class="btn-check" name="dhSourceEdit" id="dhSourceGroupEdit" value="group" checked onchange="toggleDhSource('edit')">
+                            <label class="btn btn-outline-primary" for="dhSourceGroupEdit"><i class="bi bi-people"></i> 选择分组</label>
+                            <input type="radio" class="btn-check" name="dhSourceEdit" id="dhSourceFolderEdit" value="folder" onchange="toggleDhSource('edit')">
+                            <label class="btn btn-outline-primary" for="dhSourceFolderEdit"><i class="bi bi-folder"></i> 本地文件夹</label>
+                        </div>
+                        <div id="dhGroupSelectEdit">
+                            <select class="form-select" id="editTaskGroup" name="group_uuid">
+                                <option value="">请选择分组</option>
+                            </select>
+                        </div>
+                        <div id="dhFolderInputEdit" style="display: none;">
+                            <div class="input-group">
+                                <input type="text" class="form-control" id="dhFolderPathEdit" name="digital_human_folder_path" placeholder="例如: D:\数字人视频 或 /mnt/d/videos">
+                                <button class="btn btn-outline-secondary" type="button" onclick="openFolderBrowser(function(p){document.getElementById('dhFolderPathEdit').value=p})">
+                                    <i class="bi bi-folder2-open"></i> 浏览
+                                </button>
+                            </div>
+                            <div class="form-text">文件夹应包含数字人模型子目录（每个子目录含 source.mp4），或直接包含 .mp4 文件</div>
+                        </div>
                     </div>
                     <div class="mb-3">
                         <label for="editVoiceModel" class="form-label">声音模型（可选）</label>
@@ -416,7 +450,7 @@
                 <div class="row mb-3">
                     <div class="col-md-6">
                         <p><strong>任务名称：</strong><span id="detailTaskName"></span></p>
-                        <p><strong>分组：</strong><span id="detailGroupName"></span></p>
+                        <p><strong>数字人来源：</strong><span id="detailGroupName"></span></p>
                         <p><strong>声音模型：</strong><span id="detailModelName"></span></p>
                     </div>
                     <div class="col-md-6">
@@ -502,6 +536,14 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     });
 });
+
+// 数字人来源切换
+function toggleDhSource(mode) {
+    const suffix = mode === 'edit' ? 'Edit' : 'Create';
+    const isFolder = document.getElementById('dhSourceFolder' + suffix).checked;
+    document.getElementById('dhGroupSelect' + suffix).style.display = isFolder ? 'none' : 'block';
+    document.getElementById('dhFolderInput' + suffix).style.display = isFolder ? 'block' : 'none';
+}
 
 async function loadGroups() {
     try {
@@ -694,7 +736,9 @@ function renderGroupedTasksTable() {
                 </td>
                 <td>${task.id}</td>
                 <td>${task.name || task.task_name}</td>
-                <td>${task.group_name || '-'}</td>
+                <td>${task.digital_human_folder_path
+                    ? '<i class="bi bi-folder text-warning"></i> ' + task.digital_human_folder_path.split(/[/\\\\]/).pop()
+                    : (task.group_name ? '<i class="bi bi-people text-primary"></i> ' + task.group_name : '-')}</td>
                 <td>${task.model_name || '-'}</td>
                 <td>${task.digital_human_count || 0}</td>
                 <td>${orderText}</td>
@@ -800,6 +844,23 @@ async function handleCreateGroupedTask(e) {
     const formData = new FormData(e.target);
     const data = Object.fromEntries(formData);
 
+    // 处理数字人来源
+    const isFolder = document.getElementById('dhSourceFolderCreate').checked;
+    if (isFolder) {
+        data.digital_human_folder_path = document.getElementById('dhFolderPathCreate').value.trim();
+        data.group_uuid = '';
+        if (!data.digital_human_folder_path) {
+            showAlert('请输入数字人文件夹路径', 'danger');
+            return;
+        }
+    } else {
+        data.digital_human_folder_path = '';
+        if (!data.group_uuid) {
+            showAlert('请选择数字人分组', 'danger');
+            return;
+        }
+    }
+
     // Validate custom order if needed
     if (data.digital_human_order === 'custom' && !data.custom_order) {
         showAlert('请输入自定义顺序', 'danger');
@@ -843,7 +904,9 @@ function viewTaskDetail(taskUuid) {
     
     // Fill detail modal
     document.getElementById('detailTaskName').textContent = task.name;
-    document.getElementById('detailGroupName').textContent = task.group_name;
+    document.getElementById('detailGroupName').textContent = task.digital_human_folder_path
+        ? '本地文件夹: ' + task.digital_human_folder_path
+        : (task.group_name || '-');
     document.getElementById('detailModelName').textContent = task.model_name || '-';
     document.getElementById('detailHumanCount').textContent = task.digital_human_count;
     document.getElementById('detailHumanOrder').textContent = getOrderText(task.digital_human_order, task.custom_order);
@@ -1065,7 +1128,19 @@ async function editGroupedTask(taskUuid) {
     // 填充编辑表单基本信息
     document.getElementById('editTaskUuid').value = task.grouped_task_uuid;
     document.getElementById('editTaskName').value = task.name || task.task_name || '';
-    document.getElementById('editTaskGroup').value = task.group_uuid || '';
+
+    // 设置数字人来源模式
+    if (task.digital_human_folder_path) {
+        document.getElementById('dhSourceFolderEdit').checked = true;
+        document.getElementById('dhFolderPathEdit').value = task.digital_human_folder_path;
+        document.getElementById('editTaskGroup').value = '';
+    } else {
+        document.getElementById('dhSourceGroupEdit').checked = true;
+        document.getElementById('editTaskGroup').value = task.group_uuid || '';
+        document.getElementById('dhFolderPathEdit').value = '';
+    }
+    toggleDhSource('edit');
+
     document.getElementById('editVoiceModel').value = task.model_uuid || '';
     document.getElementById('editDigitalHumanCount').value = task.digital_human_count || 1;
     document.getElementById('editDigitalHumanOrder').value = task.digital_human_order || 'sequential';
@@ -1181,6 +1256,23 @@ async function handleEditGroupedTask(e) {
     const data = Object.fromEntries(formData);
     const taskUuid = data.grouped_task_uuid;
     delete data.grouped_task_uuid;
+
+    // 处理数字人来源
+    const isFolder = document.getElementById('dhSourceFolderEdit').checked;
+    if (isFolder) {
+        data.digital_human_folder_path = document.getElementById('dhFolderPathEdit').value.trim();
+        data.group_uuid = '';
+        if (!data.digital_human_folder_path) {
+            showAlert('请输入数字人文件夹路径', 'danger');
+            return;
+        }
+    } else {
+        data.digital_human_folder_path = '';
+        if (!data.group_uuid) {
+            showAlert('请选择数字人分组', 'danger');
+            return;
+        }
+    }
 
     // 处理封面启用状态
     data.cover_enabled = document.getElementById('editCoverEnabled').checked ? 'true' : 'false';

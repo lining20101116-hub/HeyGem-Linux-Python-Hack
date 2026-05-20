@@ -31,6 +31,9 @@
                     <div id="materialFoldersList">
                         <div class="input-group mb-2 material-folder-input">
                             <input type="text" class="form-control material-folder-path" placeholder="例如: D:\素材库\美女\北京 或 D:/素材库/美女/北京">
+                            <button type="button" class="btn btn-outline-secondary" onclick="browseMaterialFolder(this)">
+                                <i class="bi bi-folder2-open"></i>
+                            </button>
                             <button type="button" class="btn btn-outline-danger" onclick="removeMaterialFolder(this)">
                                 <i class="bi bi-trash"></i>
                             </button>
@@ -50,7 +53,12 @@
                 </div>
                 <div class="mb-3">
                     <label for="articlesPath" class="form-label">文案文件夹路径 <span class="text-danger">*</span></label>
-                    <input type="text" class="form-control" id="articlesPath" placeholder="例如: D:\文案库\美女文案 或 E:/wenan">
+                    <div class="input-group">
+                        <input type="text" class="form-control" id="articlesPath" placeholder="例如: D:\文案库\美女文案 或 E:/wenan">
+                        <button class="btn btn-outline-secondary" type="button" onclick="openFolderBrowser(function(p){document.getElementById('articlesPath').value=p})">
+                            <i class="bi bi-folder2-open"></i> 浏览
+                        </button>
+                    </div>
                     <div class="form-text">支持Windows路径格式，每个txt文件将创建为一个分组任务</div>
                 </div>
                 <button type="button" class="btn btn-primary" onclick="scanFolders()">
@@ -65,10 +73,27 @@
             </div>
             <div class="card-body">
                 <div class="mb-3">
-                    <label for="groupSelect" class="form-label">目标分组 <span class="text-danger">*</span></label>
-                    <select class="form-select" id="groupSelect">
-                        <option value="">请选择分组</option>
-                    </select>
+                    <label class="form-label">数字人来源 <span class="text-danger">*</span></label>
+                    <div class="btn-group w-100 mb-2" role="group">
+                        <input type="radio" class="btn-check" name="dhSourceBatch" id="dhSourceGroupBatch" value="group" checked onchange="toggleDhSourceBatch()">
+                        <label class="btn btn-outline-primary" for="dhSourceGroupBatch"><i class="bi bi-people"></i> 选择分组</label>
+                        <input type="radio" class="btn-check" name="dhSourceBatch" id="dhSourceFolderBatch" value="folder" onchange="toggleDhSourceBatch()">
+                        <label class="btn btn-outline-primary" for="dhSourceFolderBatch"><i class="bi bi-folder"></i> 本地文件夹</label>
+                    </div>
+                    <div id="dhGroupSelectBatch">
+                        <select class="form-select" id="groupSelect">
+                            <option value="">请选择分组</option>
+                        </select>
+                    </div>
+                    <div id="dhFolderInputBatch" style="display: none;">
+                        <div class="input-group">
+                            <input type="text" class="form-control" id="dhFolderPathBatch" placeholder="例如: D:\数字人视频 或 /mnt/d/videos">
+                            <button class="btn btn-outline-secondary" type="button" onclick="openFolderBrowser(function(p){document.getElementById('dhFolderPathBatch').value=p})">
+                                <i class="bi bi-folder2-open"></i> 浏览
+                            </button>
+                        </div>
+                        <div class="form-text">文件夹应包含数字人模型子目录（每个子目录含 source.mp4），或直接包含 .mp4 文件</div>
+                    </div>
                 </div>
                 <div class="mb-3">
                     <label for="digitalHumanCount" class="form-label">数字人数量</label>
@@ -390,11 +415,19 @@
         div.className = 'input-group mb-2 material-folder-input';
         div.innerHTML = `
             <input type="text" class="form-control material-folder-path" placeholder="例如: D:\\素材库\\美女\\上海">
+            <button type="button" class="btn btn-outline-secondary" onclick="browseMaterialFolder(this)">
+                <i class="bi bi-folder2-open"></i>
+            </button>
             <button type="button" class="btn btn-outline-danger" onclick="removeMaterialFolder(this)">
                 <i class="bi bi-trash"></i>
             </button>
         `;
         list.appendChild(div);
+    }
+
+    function browseMaterialFolder(btn) {
+        const input = btn.closest('.material-folder-input').querySelector('.material-folder-path');
+        openFolderBrowser(function(p) { input.value = p; });
     }
 
     // 移除素材文件夹输入框
@@ -476,6 +509,13 @@
     }
 
     // 加载分组列表
+    // 数字人来源切换
+    function toggleDhSourceBatch() {
+        const isFolder = document.getElementById('dhSourceFolderBatch').checked;
+        document.getElementById('dhGroupSelectBatch').style.display = isFolder ? 'none' : 'block';
+        document.getElementById('dhFolderInputBatch').style.display = isFolder ? 'block' : 'none';
+    }
+
     function loadGroups() {
         axios.get('/api/groups?category=digital_human')
             .then(response => {
@@ -619,7 +659,9 @@
     function startBatchProcessing() {
         const materialFolderPaths = getMaterialFolderPaths();
         const articlesPath = document.getElementById('articlesPath').value.trim();
-        const groupUuid = document.getElementById('groupSelect').value;
+        const isFolder = document.getElementById('dhSourceFolderBatch').checked;
+        const groupUuid = isFolder ? '' : document.getElementById('groupSelect').value;
+        const dhFolderPath = isFolder ? document.getElementById('dhFolderPathBatch').value.trim() : '';
         const digitalHumanCount = parseInt(document.getElementById('digitalHumanCount').value) || 1;
         const digitalHumanOrder = document.getElementById('digitalHumanOrder').value;
         const voiceModel = document.getElementById('voiceModel').value;
@@ -659,8 +701,8 @@
             return;
         }
 
-        if (!groupUuid) {
-            showAlert('请选择目标分组', 'warning');
+        if (!groupUuid && !dhFolderPath) {
+            showAlert(isFolder ? '请输入数字人文件夹路径' : '请选择目标分组', 'warning');
             return;
         }
 
@@ -694,7 +736,8 @@
         axios.post('/api/python_batch/process', {
             material_folder_paths: materialFolderPaths,
             articles_path: articlesPath,
-            group_uuid: groupUuid,
+            group_uuid: groupUuid || null,
+            digital_human_folder_path: dhFolderPath || null,
             digital_human_count: digitalHumanCount,
             digital_human_order: digitalHumanOrder,
             voice_model_uuid: voiceModel || null,

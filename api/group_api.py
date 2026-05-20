@@ -20,6 +20,7 @@ from database import (
     create_grouped_task, get_grouped_task_by_uuid, update_grouped_task, update_grouped_task_status, delete_grouped_task,
     get_grouped_materials_by_user, get_all_grouped_materials, get_grouped_materials_count_by_user, get_all_grouped_materials_count,
     create_grouped_material, get_grouped_material_by_uuid, update_grouped_material, delete_grouped_material,
+    create_material,
     get_grouped_mix_videos_by_user, get_all_grouped_mix_videos, get_grouped_mix_videos_count_by_user, get_all_grouped_mix_videos_count,
     create_grouped_mix_video, get_grouped_mix_video_by_uuid, update_grouped_mix_video_status, delete_grouped_mix_video,
     get_model_by_uuid, get_video_model_by_uuid  # 添加两个模型查询函数
@@ -65,7 +66,8 @@ class GroupedDigitalHumanUpdateRequest(BaseModel):
 
 class GroupedTaskCreateRequest(BaseModel):
     name: str = Field(..., description="任务名称")  # 修改为name，与前端一致
-    group_uuid: str = Field(..., description="分组UUID")
+    group_uuid: Optional[str] = Field(None, description="分组UUID（选择分组模式）")
+    digital_human_folder_path: Optional[str] = Field(None, description="本地数字人文件夹路径（选择本地文件夹模式）")
     model_uuid: Optional[str] = Field(None, description="声音模型UUID")  # 修改为model_uuid，与前端一致
     content: Optional[str] = Field(None, description="任务内容")
     digital_human_count: int = Field(1, description="数字人数量")  # 添加数字人数量字段
@@ -77,7 +79,7 @@ class GroupedTaskCreateRequest(BaseModel):
     cover_position: Optional[str] = Field('center', description="封面文字位置：top、center、bottom")
     cover_duration: Optional[str] = Field('2.0', description="封面时长，单位秒")
     # BGM背景音乐配置
-    bgm_enabled: Optional[str] = Field('false', description="是否启用背景音乐：true、false")
+    bgm_enabled: Optional[str] = Field('true', description="是否启用背景音乐：true、false")
     bgm_path: Optional[str] = Field(None, description="BGM文件路径，支持Windows路径格式（如 E:/music/bgm.mp3），系统会自动转换")
     bgm_volume: Optional[str] = Field('0.20', description="BGM音量，0-1之间")
     bgm_fade_in: Optional[str] = Field('1.5', description="BGM淡入时长，单位秒")
@@ -86,7 +88,8 @@ class GroupedTaskCreateRequest(BaseModel):
 
 class GroupedTaskUpdateRequest(BaseModel):
     name: Optional[str] = Field(None, description="任务名称")
-    group_uuid: Optional[str] = Field(None, description="分组UUID")
+    group_uuid: Optional[str] = Field(None, description="分组UUID（选择分组模式）")
+    digital_human_folder_path: Optional[str] = Field(None, description="本地数字人文件夹路径（选择本地文件夹模式）")
     model_uuid: Optional[str] = Field(None, description="声音模型UUID")
     content: Optional[str] = Field(None, description="任务内容")
     digital_human_count: Optional[int] = Field(None, description="数字人数量")
@@ -117,7 +120,8 @@ class GroupedMaterialUpdateRequest(BaseModel):
 
 class GroupedMixVideoCreateRequest(BaseModel):
     name: str = Field(..., description="分组混剪名称")
-    grouped_task_uuid: str = Field(..., description="分组任务UUID")
+    grouped_task_uuid: Optional[str] = Field(None, description="分组任务UUID（与digital_human_folder_path二选一）")
+    digital_human_folder_path: Optional[str] = Field(None, description="本地数字人文件夹路径（与grouped_task_uuid二选一）")
     material_folder_path: str = Field(..., description="本地素材文件夹路径，支持Windows路径格式（如 E:\\shipin\\sucai 或 E:/shipin/sucai），系统会自动转换")
     material_order: str = Field(..., description="素材合成顺序：random、sequential、reverse、custom")
     custom_material_order: Optional[str] = Field(None, description="自定义素材顺序")
@@ -131,7 +135,7 @@ class GroupedMixVideoCreateRequest(BaseModel):
     cover_position: Optional[str] = Field('center', description="标题位置：top、center、bottom")
     cover_duration: Optional[str] = Field('2.0', description="封面持续时间(秒)")
     # BGM相关字段
-    bgm_enabled: Optional[str] = Field('false', description="是否启用BGM：true、false")
+    bgm_enabled: Optional[str] = Field('true', description="是否启用BGM：true、false")
     bgm_path: Optional[str] = Field(None, description="BGM文件路径，支持Windows路径格式（如 E:/music/bgm.mp3），系统会自动转换")
     bgm_volume: Optional[str] = Field('0.20', description="BGM音量(0-1)")
     bgm_fade_in: Optional[str] = Field('1.5', description="BGM淡入时长(秒)")
@@ -164,6 +168,7 @@ class GroupedMixVideoCreateRequest(BaseModel):
 class GroupedMixVideoUpdateRequest(BaseModel):
     name: Optional[str] = Field(None, description="分组混剪名称")
     grouped_task_uuid: Optional[str] = Field(None, description="分组任务UUID")
+    digital_human_folder_path: Optional[str] = Field(None, description="本地数字人文件夹路径")
     material_folder_path: Optional[str] = Field(None, description="本地素材文件夹路径，支持Windows路径格式（如 E:\\shipin\\sucai 或 E:/shipin/sucai），系统会自动转换")
     material_order: Optional[str] = Field(None, description="素材合成顺序：random、sequential、reverse、custom")
     custom_material_order: Optional[str] = Field(None, description="自定义素材顺序")
@@ -639,6 +644,7 @@ async def get_grouped_tasks_api(
                 "custom_order": gt.custom_order,  # 添加自定义顺序
                 "group_name": gt.group.name if gt.group else None,
                 "group_uuid": gt.group_uuid,  # 添加分组UUID
+                "digital_human_folder_path": gt.digital_human_folder_path,  # 本地数字人文件夹路径
                 "model_name": gt.model.model_name if gt.model else None,
                 "model_uuid": gt.model_uuid,  # 添加模型UUID
                 "download_url": gt.download_url,  # 添加下载链接
@@ -658,7 +664,7 @@ async def get_grouped_tasks_api(
                 "bgm_smart_duck": gt.bgm_smart_duck,
                 "created_time": gt.created_time.isoformat(),
                 "updated_time": gt.updated_time.isoformat(),
-                "owner": gt.group.owner.nickname if current_user.is_admin() and gt.group and gt.group.owner else None
+                "owner": (gt.group.owner.nickname if gt.group and gt.group.owner else (gt.owner.nickname if gt.owner else None)) if current_user.is_admin() else None
             }
             for gt in grouped_tasks
         ],
@@ -682,16 +688,26 @@ async def create_grouped_task_api(
         if request.model_uuid is not None and isinstance(request.model_uuid, str):
             if request.model_uuid.strip() == "":
                 request.model_uuid = None
+        if request.group_uuid is not None and isinstance(request.group_uuid, str):
+            if request.group_uuid.strip() == "":
+                request.group_uuid = None
+        if request.digital_human_folder_path is not None and isinstance(request.digital_human_folder_path, str):
+            if request.digital_human_folder_path.strip() == "":
+                request.digital_human_folder_path = None
 
-        # 检查分组是否存在
-        group = get_group_by_uuid(db, request.group_uuid)
-        if not group:
-            raise HTTPException(status_code=404, detail="分组不存在")
-        
-        # 权限检查
-        if not current_user.is_admin() and group.user_id != current_user.id:
-            raise HTTPException(status_code=403, detail="无权限在此分组创建任务")
-        
+        # 验证数字人来源：必须提供分组或本地文件夹
+        if not request.group_uuid and not request.digital_human_folder_path:
+            raise HTTPException(status_code=400, detail="请选择数字人分组或指定本地数字人文件夹路径")
+
+        # 检查分组是否存在（如果使用分组模式）
+        if request.group_uuid:
+            group = get_group_by_uuid(db, request.group_uuid)
+            if not group:
+                raise HTTPException(status_code=404, detail="分组不存在")
+            # 权限检查
+            if not current_user.is_admin() and group.user_id != current_user.id:
+                raise HTTPException(status_code=403, detail="无权限在此分组创建任务")
+
         # 检查声音模型（如果指定）
         if request.model_uuid:
             model = get_model_by_uuid(db, request.model_uuid)
@@ -728,12 +744,13 @@ async def create_grouped_task_api(
             cover_title=request.cover_title,
             cover_position=request.cover_position or 'center',
             cover_duration=request.cover_duration or '2.0',
-            bgm_enabled=request.bgm_enabled or 'false',
+            bgm_enabled=request.bgm_enabled or 'true',
             bgm_path=request.bgm_path,
             bgm_volume=request.bgm_volume or '0.20',
             bgm_fade_in=request.bgm_fade_in or '1.5',
             bgm_fade_out=request.bgm_fade_out or '2.5',
-            bgm_smart_duck=request.bgm_smart_duck or 'false'
+            bgm_smart_duck=request.bgm_smart_duck or 'false',
+            digital_human_folder_path=request.digital_human_folder_path
         )
         return {
             "code": 200,
@@ -883,9 +900,12 @@ async def update_grouped_task_api(
             raise HTTPException(status_code=404, detail="分组任务不存在")
         
         # 检查权限
-        if not current_user.is_admin() and grouped_task.group.user_id != current_user.id:
-            raise HTTPException(status_code=403, detail="无权限操作此分组任务")
-        
+        if not current_user.is_admin():
+            if grouped_task.group and grouped_task.group.user_id != current_user.id:
+                raise HTTPException(status_code=403, detail="无权限操作此分组任务")
+            elif not grouped_task.group and grouped_task.user_id != current_user.id:
+                raise HTTPException(status_code=403, detail="无权限操作此分组任务")
+
         # 只允许编辑状态为new的任务
         if grouped_task.status != 'new':
             raise HTTPException(status_code=400, detail="只能编辑新建状态的任务")
@@ -927,6 +947,15 @@ async def update_grouped_task_api(
             except ValueError:
                 raise HTTPException(status_code=400, detail="自定义顺序格式错误，请使用逗号分隔的数字")
         
+        # 处理数字人来源切换：设置一个时清空另一个
+        dh_folder = '_NOT_SET_'
+        if request.digital_human_folder_path is not None:
+            dh_folder = request.digital_human_folder_path if request.digital_human_folder_path.strip() else None
+            if dh_folder:
+                request.group_uuid = ''  # 切换到文件夹模式时清空分组
+        elif request.group_uuid is not None and request.group_uuid.strip():
+            dh_folder = None  # 切换到分组模式时清空文件夹路径
+
         # 更新任务
         updated_task = update_grouped_task(
             db, grouped_task_uuid,
@@ -946,7 +975,8 @@ async def update_grouped_task_api(
             bgm_volume=request.bgm_volume,
             bgm_fade_in=request.bgm_fade_in,
             bgm_fade_out=request.bgm_fade_out,
-            bgm_smart_duck=request.bgm_smart_duck
+            bgm_smart_duck=request.bgm_smart_duck,
+            digital_human_folder_path=dh_folder
         )
         
         return {
@@ -1265,6 +1295,107 @@ async def create_grouped_material_api(
             detail=f"创建失败: {str(e)}"
         )
 
+class GroupedMaterialImportFolderRequest(BaseModel):
+    folder_path: str = Field(..., description="本地文件夹路径，包含视频文件")
+    group_uuid: str = Field(..., description="目标分组UUID")
+
+def _normalize_path_for_import(path: str) -> str:
+    """标准化路径格式（支持Windows/WSL双向转换）"""
+    import re as _re
+    if not path:
+        return path
+    is_wsl = os.path.exists('/proc/version')
+    if is_wsl:
+        win_match = _re.match(r'^([A-Za-z]):[/\\](.*)$', path)
+        if win_match:
+            drive = win_match.group(1).lower()
+            rest = win_match.group(2).replace('\\', '/')
+            return f'/mnt/{drive}/{rest}'
+        return path.replace('\\', '/')
+    else:
+        wsl_match = _re.match(r'^/mnt/([a-z])/(.*)$', path)
+        if wsl_match:
+            drive = wsl_match.group(1).upper()
+            rest = wsl_match.group(2).replace('/', '\\')
+            return f'{drive}:\\{rest}'
+        return path
+
+@router.post("/grouped_materials/import_folder")
+async def import_grouped_materials_from_folder(
+    request: GroupedMaterialImportFolderRequest,
+    current_user: User = Depends(require_login),
+    db: Session = Depends(get_db_with_pool)
+):
+    """从本地文件夹批量导入素材并添加到分组"""
+    folder_path = _normalize_path_for_import(request.folder_path.strip())
+    group_uuid = request.group_uuid.strip()
+
+    if not os.path.isdir(folder_path):
+        raise HTTPException(status_code=400, detail=f"文件夹不存在: {folder_path}")
+
+    # 验证分组存在
+    group = get_group_by_uuid(db, group_uuid)
+    if not group:
+        raise HTTPException(status_code=404, detail="分组不存在")
+
+    # 权限检查
+    if not current_user.is_admin() and group.user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="无权限操作此分组")
+
+    video_extensions = ('.mp4', '.avi', '.mov', '.mkv', '.webm')
+    imported = []
+    skipped = []
+
+    for entry in sorted(os.listdir(folder_path)):
+        file_path = os.path.join(folder_path, entry)
+        if not os.path.isfile(file_path):
+            continue
+        if not entry.lower().endswith(video_extensions):
+            continue
+
+        try:
+            file_size = os.path.getsize(file_path)
+            ext = os.path.splitext(entry)[1].lower()
+            file_type = f"video/{ext[1:]}"
+
+            # 创建素材记录
+            material = create_material(
+                db=db,
+                user_id=current_user.id,
+                file_name=entry,
+                file_path=file_path,
+                file_size=file_size,
+                file_type=file_type
+            )
+
+            # 创建分组素材记录
+            material_name = os.path.splitext(entry)[0]
+            grouped_material = create_grouped_material(
+                db=db,
+                user_id=current_user.id,
+                name=material_name,
+                group_uuid=group_uuid,
+                material_uuid=material.material_uuid
+            )
+
+            imported.append({
+                "file_name": entry,
+                "material_uuid": material.material_uuid,
+                "grouped_material_uuid": grouped_material.grouped_material_uuid
+            })
+        except Exception as e:
+            logger.error(f"导入分组素材失败 [{entry}]: {str(e)}")
+            skipped.append({"file_name": entry, "reason": str(e)})
+
+    return {
+        "code": 200,
+        "msg": f"导入完成：成功 {len(imported)} 个，跳过 {len(skipped)} 个",
+        "data": {
+            "imported": imported,
+            "skipped": skipped
+        }
+    }
+
 @router.delete("/grouped_materials/{grouped_material_uuid}")
 async def delete_grouped_material_api(
     grouped_material_uuid: str,
@@ -1357,6 +1488,7 @@ async def get_grouped_mix_videos_api(
                 "grouped_mix_uuid": gmv.grouped_mix_uuid,
                 "grouped_task_uuid": gmv.grouped_task_uuid,
                 "grouped_task_name": gmv.grouped_task.name if gmv.grouped_task else None,
+                "digital_human_folder_path": gmv.digital_human_folder_path,
                 "material_group_uuid": gmv.material_group_uuid,
                 "material_group_name": gmv.material_group.name if gmv.material_group else None,
                 "material_folder_path": gmv.material_folder_path,  # 本地素材文件夹路径
@@ -1423,25 +1555,43 @@ async def create_grouped_mix_video_api(
 ):
     """创建分组混剪"""
     try:
-        # 检查分组任务是否存在
-        from database import get_grouped_task_by_uuid
-        grouped_task = get_grouped_task_by_uuid(db, request.grouped_task_uuid)
-        if not grouped_task:
-            raise HTTPException(status_code=404, detail="分组任务不存在")
+        # 数字人来源：分组任务 或 本地文件夹（二选一）
+        has_task = request.grouped_task_uuid and request.grouped_task_uuid.strip()
+        has_dh_folder = request.digital_human_folder_path and request.digital_human_folder_path.strip()
 
-        # 验证分组任务状态 - 只有已完成的任务才能创建分组混剪
-        status_text_map = {
-            'new': '新建（请先在分组任务页面点击"开始合成"）',
-            'processing': '处理中（请等待任务完成）',
-            'pending': '等待中（请等待任务完成）',
-            'failed': '失败（请先修复分组任务后重新合成）'
-        }
-        if grouped_task.status != 'completed':
-            error_hint = status_text_map.get(grouped_task.status, grouped_task.status)
-            raise HTTPException(
-                status_code=400,
-                detail=f"分组任务尚未完成，当前状态: {error_hint}"
-            )
+        if not has_task and not has_dh_folder:
+            raise HTTPException(status_code=400, detail="请选择分组任务或填写数字人文件夹路径")
+
+        grouped_task = None
+        if has_task:
+            from database import get_grouped_task_by_uuid
+            grouped_task = get_grouped_task_by_uuid(db, request.grouped_task_uuid)
+            if not grouped_task:
+                raise HTTPException(status_code=404, detail="分组任务不存在")
+
+            # 验证分组任务状态 - 只有已完成的任务才能创建分组混剪
+            status_text_map = {
+                'new': '新建（请先在分组任务页面点击"开始合成"）',
+                'processing': '处理中（请等待任务完成）',
+                'pending': '等待中（请等待任务完成）',
+                'failed': '失败（请先修复分组任务后重新合成）'
+            }
+            if grouped_task.status != 'completed':
+                error_hint = status_text_map.get(grouped_task.status, grouped_task.status)
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"分组任务尚未完成，当前状态: {error_hint}"
+                )
+
+            # 权限检查
+            if not current_user.is_admin():
+                if grouped_task.group.user_id != current_user.id:
+                    raise HTTPException(status_code=403, detail="无权限使用此分组任务")
+
+        if has_dh_folder:
+            dh_folder = request.digital_human_folder_path.strip()
+            if not os.path.isdir(dh_folder):
+                logger.warning(f"数字人文件夹路径可能不存在或无法访问: {dh_folder}")
 
         # 检查素材文件夹路径是否存在
         if not request.material_folder_path or not request.material_folder_path.strip():
@@ -1450,13 +1600,15 @@ async def create_grouped_mix_video_api(
         # 验证文件夹路径是否存在（WSL路径格式）
         folder_path = request.material_folder_path.strip()
         if not os.path.isdir(folder_path):
-            # 可能是路径映射问题，给出警告但允许创建
             logger.warning(f"素材文件夹路径可能不存在或无法访问: {folder_path}")
 
-        # 权限检查
-        if not current_user.is_admin():
-            if grouped_task.group.user_id != current_user.id:
-                raise HTTPException(status_code=403, detail="无权限使用此分组任务")
+        # 布尔enum转换：前端可能传 'on'/'off'/'true'/'false'，统一转成 'true'/'false'
+        def to_bool_enum(val, default='false'):
+            if val in ('on', 'true', '1', True):
+                return 'true'
+            if val in ('off', 'false', '0', False, None, ''):
+                return default
+            return default
 
         # 创建分组混剪
         from database import create_grouped_mix_video
@@ -1464,7 +1616,7 @@ async def create_grouped_mix_video_api(
             db,
             current_user.id,
             request.name,
-            request.grouped_task_uuid,
+            request.grouped_task_uuid if has_task else None,
             None,  # material_group_uuid 不再使用
             request.material_order,
             request.custom_material_order,
@@ -1472,38 +1624,39 @@ async def create_grouped_mix_video_api(
             request.wanggan_template,
             request.use_kaipai,
             request.kaipai_recipe_id,
-            material_folder_path=folder_path,  # 新增文件夹路径参数
-            cover_enabled=request.cover_enabled or 'false',
+            material_folder_path=folder_path,
+            digital_human_folder_path=request.digital_human_folder_path.strip() if has_dh_folder else None,
+            cover_enabled=to_bool_enum(request.cover_enabled),
             cover_title=request.cover_title,
             cover_position=request.cover_position or 'center',
             cover_duration=request.cover_duration or '2.0',
             # BGM参数
-            bgm_enabled=request.bgm_enabled or 'false',
+            bgm_enabled=to_bool_enum(request.bgm_enabled),
             bgm_path=request.bgm_path,
             bgm_volume=request.bgm_volume or '0.20',
             bgm_fade_in=request.bgm_fade_in or '1.5',
             bgm_fade_out=request.bgm_fade_out or '2.5',
-            bgm_smart_duck=request.bgm_smart_duck or 'false',
+            bgm_smart_duck=to_bool_enum(request.bgm_smart_duck),
             # 转场参数
-            transition_enabled=request.transition_enabled or 'false',
+            transition_enabled=to_bool_enum(request.transition_enabled),
             transition_type=request.transition_type or 'fade',
             transition_duration=request.transition_duration or '0.5',
-            digital_material_transition=request.digital_material_transition or 'true',
-            material_material_transition=request.material_material_transition or 'true',
+            digital_material_transition=to_bool_enum(request.digital_material_transition, 'true'),
+            material_material_transition=to_bool_enum(request.material_material_transition, 'true'),
             # 特效参数
-            effects_enabled=request.effects_enabled or 'false',
+            effects_enabled=to_bool_enum(request.effects_enabled),
             effects_density=request.effects_density or 'medium',
             effects_random_seed=request.effects_random_seed,
             effects_config_json=request.effects_config_json,
             # 镜头裂纹特效参数
-            camera_hit_enabled=request.camera_hit_enabled or 'false',
+            camera_hit_enabled=to_bool_enum(request.camera_hit_enabled),
             camera_hit_intensity=request.camera_hit_intensity or 'high',
             render_quality=request.render_quality or 'high',
             # 【新增】智能触发和氛围滤镜参数
             trigger_mode=request.trigger_mode or 'random',
             atmosphere_filter=request.atmosphere_filter,
             # 【新增】字幕特效参数
-            subtitle_effect_enabled=request.subtitle_effect_enabled or 'false',
+            subtitle_effect_enabled=to_bool_enum(request.subtitle_effect_enabled),
             subtitle_effect_type=request.subtitle_effect_type or 'outline'
         )
 
@@ -1515,6 +1668,7 @@ async def create_grouped_mix_video_api(
                 "grouped_mix_uuid": mix_video.grouped_mix_uuid,
                 "name": mix_video.name,
                 "grouped_task_uuid": mix_video.grouped_task_uuid,
+                "digital_human_folder_path": mix_video.digital_human_folder_path,
                 "material_folder_path": mix_video.material_folder_path,
                 "status": mix_video.status,
                 "cover_enabled": mix_video.cover_enabled,

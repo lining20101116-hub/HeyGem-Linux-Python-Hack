@@ -27,7 +27,7 @@
                         </th>
                         <th>ID</th>
                         <th>名称</th>
-                        <th>分组任务</th>
+                        <th>数字人来源</th>
                         <th>素材文件夹</th>
                         <th>素材顺序</th>
                         <th>素材比例</th>
@@ -83,21 +83,48 @@
                         <label for="mixName" class="form-label">混剪名称</label>
                         <input type="text" class="form-control" id="mixName" name="name" required>
                     </div>
+                    <!-- 数字人来源 -->
                     <div class="row">
                         <div class="col-md-6">
                             <div class="mb-3">
-                                <label for="groupedTaskSelect" class="form-label">分组任务</label>
-                                <select class="form-select" id="groupedTaskSelect" name="grouped_task_uuid" required>
-                                    <option value="">请选择分组任务</option>
-                                </select>
+                                <label class="form-label">数字人来源</label>
+                                <div class="btn-group w-100 mb-2" role="group">
+                                    <input type="radio" class="btn-check" name="dhSourceType" id="dhSourceGroup" value="group" checked>
+                                    <label class="btn btn-outline-primary btn-sm" for="dhSourceGroup">选择分组任务</label>
+                                    <input type="radio" class="btn-check" name="dhSourceType" id="dhSourceFolder" value="folder">
+                                    <label class="btn btn-outline-primary btn-sm" for="dhSourceFolder">本地文件夹</label>
+                                </div>
+                                <div id="dhGroupSection">
+                                    <select class="form-select" id="groupedTaskSelect" name="grouped_task_uuid">
+                                        <option value="">请选择分组任务</option>
+                                    </select>
+                                </div>
+                                <div id="dhFolderSection" style="display:none;">
+                                    <div class="input-group">
+                                        <input type="text" class="form-control" id="digitalHumanFolderPath" name="digital_human_folder_path"
+                                               placeholder="例如: D:\数字人视频 或 /mnt/d/数字人视频">
+                                        <button class="btn btn-outline-secondary" type="button" onclick="openFolderBrowser(function(p){document.getElementById('digitalHumanFolderPath').value=p})">
+                                            <i class="bi bi-folder2-open"></i> 浏览
+                                        </button>
+                                    </div>
+                                    <div class="form-text">填写包含数字人视频文件的文件夹路径</div>
+                                </div>
                             </div>
                         </div>
                         <div class="col-md-6">
                             <div class="mb-3">
-                                <label for="materialFolderPath" class="form-label">素材文件夹路径</label>
-                                <input type="text" class="form-control" id="materialFolderPath" name="material_folder_path"
-                                       placeholder="例如: E:\shipin\sucai\北京 或 E:/shipin/sucai/北京" required>
-                                <div class="form-text">支持Windows路径格式（如 E:\shipin\sucai 或 E:/shipin/sucai），系统会自动转换并扫描视频文件</div>
+                                <label class="form-label">素材来源</label>
+                                <div class="mb-2">
+                                    <span class="badge bg-secondary">本地文件夹</span>
+                                </div>
+                                <div class="input-group">
+                                    <input type="text" class="form-control" id="materialFolderPath" name="material_folder_path"
+                                           placeholder="例如: E:\shipin\sucai\北京 或 E:/shipin/sucai/北京" required>
+                                    <button class="btn btn-outline-secondary" type="button" onclick="openFolderBrowser(function(p){document.getElementById('materialFolderPath').value=p})">
+                                        <i class="bi bi-folder2-open"></i> 浏览
+                                    </button>
+                                </div>
+                                <div class="form-text">支持Windows路径格式，系统会自动转换并扫描视频文件</div>
                             </div>
                         </div>
                     </div>
@@ -505,21 +532,48 @@
                         <label for="editMixName" class="form-label">混剪名称</label>
                         <input type="text" class="form-control" id="editMixName" name="name" required>
                     </div>
+                    <!-- 数字人来源 -->
                     <div class="row">
                         <div class="col-md-6">
                             <div class="mb-3">
-                                <label for="editGroupedTaskSelect" class="form-label">分组任务</label>
-                                <select class="form-select" id="editGroupedTaskSelect" name="grouped_task_uuid" required>
-                                    <option value="">请选择分组任务</option>
-                                </select>
+                                <label class="form-label">数字人来源</label>
+                                <div class="btn-group w-100 mb-2" role="group">
+                                    <input type="radio" class="btn-check" name="editDhSourceType" id="editDhSourceGroup" value="group" checked>
+                                    <label class="btn btn-outline-primary btn-sm" for="editDhSourceGroup">选择分组任务</label>
+                                    <input type="radio" class="btn-check" name="editDhSourceType" id="editDhSourceFolder" value="folder">
+                                    <label class="btn btn-outline-primary btn-sm" for="editDhSourceFolder">本地文件夹</label>
+                                </div>
+                                <div id="editDhGroupSection">
+                                    <select class="form-select" id="editGroupedTaskSelect" name="grouped_task_uuid">
+                                        <option value="">请选择分组任务</option>
+                                    </select>
+                                </div>
+                                <div id="editDhFolderSection" style="display:none;">
+                                    <div class="input-group">
+                                        <input type="text" class="form-control" id="editDigitalHumanFolderPath" name="digital_human_folder_path"
+                                               placeholder="例如: D:\数字人视频 或 /mnt/d/数字人视频">
+                                        <button class="btn btn-outline-secondary" type="button" onclick="openFolderBrowser(function(p){document.getElementById('editDigitalHumanFolderPath').value=p})">
+                                            <i class="bi bi-folder2-open"></i> 浏览
+                                        </button>
+                                    </div>
+                                    <div class="form-text">填写包含数字人视频文件的文件夹路径</div>
+                                </div>
                             </div>
                         </div>
                         <div class="col-md-6">
                             <div class="mb-3">
-                                <label for="editMaterialFolderPath" class="form-label">素材文件夹路径</label>
-                                <input type="text" class="form-control" id="editMaterialFolderPath" name="material_folder_path"
-                                       placeholder="例如: E:\shipin\sucai\北京 或 E:/shipin/sucai/北京" required>
-                                <div class="form-text">支持Windows路径格式（如 E:\shipin\sucai 或 E:/shipin/sucai），系统会自动转换</div>
+                                <label class="form-label">素材来源</label>
+                                <div class="mb-2">
+                                    <span class="badge bg-secondary">本地文件夹</span>
+                                </div>
+                                <div class="input-group">
+                                    <input type="text" class="form-control" id="editMaterialFolderPath" name="material_folder_path"
+                                           placeholder="例如: E:\shipin\sucai\北京 或 E:/shipin/sucai/北京" required>
+                                    <button class="btn btn-outline-secondary" type="button" onclick="openFolderBrowser(function(p){document.getElementById('editMaterialFolderPath').value=p})">
+                                        <i class="bi bi-folder2-open"></i> 浏览
+                                    </button>
+                                </div>
+                                <div class="form-text">支持Windows路径格式，系统会自动转换</div>
                             </div>
                         </div>
                     </div>
@@ -948,6 +1002,20 @@ document.addEventListener('DOMContentLoaded', function() {
     // Edit form
     document.getElementById('editGroupedMixVideoForm').addEventListener('submit', handleEditGroupedMixVideo);
     
+    // 数字人来源切换
+    document.querySelectorAll('input[name="dhSourceType"]').forEach(radio => {
+        radio.addEventListener('change', function() {
+            const isFolder = this.value === 'folder';
+            document.getElementById('dhGroupSection').style.display = isFolder ? 'none' : 'block';
+            document.getElementById('dhFolderSection').style.display = isFolder ? 'block' : 'none';
+            if (isFolder) {
+                document.getElementById('groupedTaskSelect').value = '';
+            } else {
+                document.getElementById('digitalHumanFolderPath').value = '';
+            }
+        });
+    });
+
     // Material order change handler for create form
     document.getElementById('materialOrder').addEventListener('change', function() {
         const customOrderGroup = document.getElementById('customMaterialOrderGroup');
@@ -1162,7 +1230,7 @@ function renderGroupedMixVideosTable() {
             </td>
             <td>${video.id}</td>
             <td>${video.name}</td>
-            <td>${video.grouped_task_name}</td>
+            <td>${video.grouped_task_name ? '📋 ' + video.grouped_task_name : video.digital_human_folder_path ? '📁 ' + formatFolderPath(video.digital_human_folder_path) : '-'}</td>
             <td title="${video.material_folder_path || ''}">${formatFolderPath(video.material_folder_path)}</td>
             <td>
                 <span class="badge bg-info">${getMaterialOrderText(video.material_order)}</span>
@@ -1573,6 +1641,17 @@ async function handleCreateGroupedMixVideo(e) {
     const formData = new FormData(e.target);
     const data = Object.fromEntries(formData);
 
+    // 处理数字人来源
+    const dhSourceType = document.querySelector('input[name="dhSourceType"]:checked').value;
+    if (dhSourceType === 'group') {
+        if (!data.grouped_task_uuid) { alert('请选择分组任务'); return; }
+        delete data.digital_human_folder_path;
+    } else {
+        if (!data.digital_human_folder_path || !data.digital_human_folder_path.trim()) { alert('请填写数字人文件夹路径'); return; }
+        delete data.grouped_task_uuid;
+    }
+    delete data.dhSourceType;
+
     // 设置use_kaipai和kaipai_recipe_id
     if (data.kaipai_recipe_id) {
         data.use_kaipai = 'true';
@@ -1678,6 +1757,26 @@ async function editGroupedMixVideo(groupedMixUuid) {
         }).join('');
 
     // 填充素材文件夹路径
+    // 填充数字人来源切换状态
+    if (video.digital_human_folder_path) {
+        document.getElementById('editDhSourceFolder').checked = true;
+        document.getElementById('editDhGroupSection').style.display = 'none';
+        document.getElementById('editDhFolderSection').style.display = 'block';
+        document.getElementById('editDigitalHumanFolderPath').value = video.digital_human_folder_path;
+    } else {
+        document.getElementById('editDhSourceGroup').checked = true;
+        document.getElementById('editDhGroupSection').style.display = 'block';
+        document.getElementById('editDhFolderSection').style.display = 'none';
+        document.getElementById('editDigitalHumanFolderPath').value = '';
+    }
+    document.querySelectorAll('input[name="editDhSourceType"]').forEach(radio => {
+        radio.addEventListener('change', function() {
+            const isFolder = this.value === 'folder';
+            document.getElementById('editDhGroupSection').style.display = isFolder ? 'none' : 'block';
+            document.getElementById('editDhFolderSection').style.display = isFolder ? 'block' : 'none';
+        });
+    });
+
     document.getElementById('editMaterialFolderPath').value = video.material_folder_path || '';
 
     // 填充素材顺序
@@ -1791,8 +1890,17 @@ async function handleEditGroupedMixVideo(e) {
     const formData = new FormData(e.target);
     const data = Object.fromEntries(formData);
     const groupedMixUuid = data.grouped_mix_uuid;
-    delete data.grouped_mix_uuid; // 从数据中移除UUID，因为它在URL中
-    
+    delete data.grouped_mix_uuid;
+
+    // 处理数字人来源
+    const editDhSource = document.querySelector('input[name="editDhSourceType"]:checked').value;
+    if (editDhSource === 'group') {
+        data.digital_human_folder_path = null;
+    } else {
+        data.grouped_task_uuid = null;
+    }
+    delete data.editDhSourceType;
+
     // 设置use_kaipai和kaipai_recipe_id
     if (data.kaipai_recipe_id) {
         data.use_kaipai = 'true';
@@ -1937,7 +2045,7 @@ async function showDetail(groupedMixUuid) {
             <div class="col-md-6">
                 <h6>基本信息</h6>
                 <p><strong>名称：</strong>${video.name}</p>
-                <p><strong>分组任务：</strong>${video.grouped_task_name}</p>
+                <p><strong>数字人来源：</strong>${video.grouped_task_name ? '📋 分组任务: ' + video.grouped_task_name : video.digital_human_folder_path ? '📁 文件夹: ' + video.digital_human_folder_path : '-'}</p>
                 <p><strong>素材文件夹：</strong>${video.material_folder_path || '-'}</p>
                 <p><strong>素材顺序：</strong>${getMaterialOrderText(video.material_order)}</p>
                 <p><strong>素材比例：</strong>${video.material_ratio}</p>

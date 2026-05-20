@@ -12,6 +12,9 @@
                     <button type="button" class="btn btn-success me-2" onclick="refreshVideoModels()">
                         <i class="bi bi-arrow-clockwise"></i> 刷新
                     </button>
+                    <button type="button" class="btn btn-warning me-2" data-bs-toggle="modal" data-bs-target="#importFolderModal">
+                        <i class="bi bi-folder2-open"></i> 文件夹导入
+                    </button>
                     <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#createVideoModelModal">
                         <i class="fas fa-plus"></i> 新建形象
                     </button>
@@ -143,6 +146,39 @@
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">关闭</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Import from Folder Modal -->
+<div class="modal fade" id="importFolderModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">从文件夹批量导入视频形象</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-3">
+                    <label for="importFolderPath" class="form-label">文件夹路径</label>
+                    <div class="input-group">
+                        <input type="text" class="form-control" id="importFolderPath" placeholder="例如: E:\数字人\形象库">
+                        <button class="btn btn-outline-secondary" type="button" onclick="openFolderBrowser(function(p){document.getElementById('importFolderPath').value=p})">
+                            <i class="bi bi-folder2-open"></i> 浏览
+                        </button>
+                    </div>
+                    <div class="form-text">文件夹中每个子目录代表一个数字人形象，子目录中应包含 source.mp4 文件</div>
+                </div>
+                <div id="importResult" style="display: none;">
+                    <div class="alert" id="importResultAlert"></div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">关闭</button>
+                <button type="button" class="btn btn-warning" id="importFolderBtn" onclick="importFromFolder()">
+                    <i class="bi bi-folder2-open"></i> 开始导入
+                </button>
             </div>
         </div>
     </div>
@@ -472,6 +508,57 @@ async function refreshVideoModels() {
             refreshButton.disabled = false;
             refreshButton.innerHTML = '<i class="bi bi-arrow-clockwise"></i> 刷新';
         }
+    }
+}
+
+// Import from folder
+async function importFromFolder() {
+    const folderPath = document.getElementById('importFolderPath').value.trim();
+    if (!folderPath) {
+        showAlert('请输入文件夹路径', 'warning');
+        return;
+    }
+
+    const btn = document.getElementById('importFolderBtn');
+    btn.disabled = true;
+    btn.innerHTML = '<i class="bi bi-hourglass-split"></i> 导入中...';
+
+    try {
+        const response = await fetch('/api/video_models/import_folder', {
+            method: 'POST',
+            headers: {
+                'Authorization': `Bearer ${localStorage.getItem('access_token')}`,
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({ folder_path: folderPath })
+        });
+
+        const data = await response.json();
+        const resultDiv = document.getElementById('importResult');
+        const alertDiv = document.getElementById('importResultAlert');
+        resultDiv.style.display = 'block';
+
+        if (response.ok) {
+            let html = `<strong>${data.msg}</strong>`;
+            if (data.data.imported.length > 0) {
+                html += `<br>导入: ${data.data.imported.map(i => i.name).join(', ')}`;
+            }
+            if (data.data.skipped.length > 0) {
+                html += `<br>跳过: ${data.data.skipped.map(s => `${s.name}(${s.reason})`).join(', ')}`;
+            }
+            alertDiv.className = 'alert alert-success';
+            alertDiv.innerHTML = html;
+            loadVideoModels(1);
+        } else {
+            alertDiv.className = 'alert alert-danger';
+            alertDiv.textContent = data.detail || '导入失败';
+        }
+    } catch (error) {
+        console.error('Import error:', error);
+        showAlert('导入请求失败', 'danger');
+    } finally {
+        btn.disabled = false;
+        btn.innerHTML = '<i class="bi bi-folder2-open"></i> 开始导入';
     }
 }
 

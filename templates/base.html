@@ -456,6 +456,137 @@
     <!-- GPU预测性加载器 -->
     <script src="/static/js/predictive_loader.js"></script>
 
+    <!-- 文件夹浏览器模态框 -->
+    <div class="modal fade" id="folderBrowserModal" tabindex="-1" aria-labelledby="folderBrowserModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="folderBrowserModalLabel"><i class="bi bi-folder2-open"></i> 选择文件夹</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="d-flex align-items-center mb-3">
+                        <button class="btn btn-sm btn-outline-secondary me-2" id="folderBrowserBack" title="返回上级">
+                            <i class="bi bi-arrow-left"></i>
+                        </button>
+                        <div class="flex-grow-1 bg-light rounded px-2 py-1 small text-muted" id="folderBrowserCurrentPath" style="word-break:break-all;">
+                            /
+                        </div>
+                    </div>
+                    <div id="folderBrowserList" style="min-height:200px;max-height:400px;overflow-y:auto;">
+                        <div class="text-center text-muted py-4">加载中...</div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                    <button type="button" class="btn btn-primary" id="folderBrowserConfirm">
+                        <i class="bi bi-check-lg"></i> 选择当前文件夹
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+    // 文件夹浏览器全局工具
+    (function() {
+        let _browserModal = null;
+        let _currentPath = '';
+        let _pathHistory = [];
+        let _onSelect = null;
+
+        function getBrowserModal() {
+            if (!_browserModal) {
+                _browserModal = new bootstrap.Modal(document.getElementById('folderBrowserModal'));
+            }
+            return _browserModal;
+        }
+
+        async function loadFolders(path) {
+            const listEl = document.getElementById('folderBrowserList');
+            listEl.innerHTML = '<div class="text-center text-muted py-4"><div class="spinner-border spinner-border-sm"></div> 加载中...</div>';
+
+            try {
+                const url = path ? `/api/browse_folders?path=${encodeURIComponent(path)}` : '/api/browse_folders';
+                const resp = await fetch(url);
+                const result = await resp.json();
+
+                if (!resp.ok) {
+                    listEl.innerHTML = `<div class="text-center text-danger py-4">${result.detail || '加载失败'}</div>`;
+                    return;
+                }
+
+                const folders = result.data || [];
+                if (folders.length === 0) {
+                    listEl.innerHTML = '<div class="text-center text-muted py-4">此目录下没有子文件夹</div>';
+                    return;
+                }
+
+                let html = '<div class="list-group list-group-flush">';
+                for (const f of folders) {
+                    const chevron = f.has_children ? '<i class="bi bi-chevron-right text-muted"></i>' : '';
+                    html += `<a href="#" class="list-group-item list-group-item-action d-flex align-items-center folder-browser-item" data-path="${f.path}" data-display="${f.display_path}" data-has-children="${f.has_children}">
+                        <i class="bi bi-folder-fill text-warning me-2"></i>
+                        <span class="flex-grow-1">${f.name}</span>
+                        ${chevron}
+                    </a>`;
+                }
+                html += '</div>';
+                listEl.innerHTML = html;
+
+                // 绑定点击事件
+                listEl.querySelectorAll('.folder-browser-item').forEach(item => {
+                    item.addEventListener('click', function(e) {
+                        e.preventDefault();
+                        const clickedPath = this.dataset.path;
+                        const displayPath = this.dataset.display;
+                        _pathHistory.push(_currentPath);
+                        _currentPath = clickedPath;
+                        document.getElementById('folderBrowserCurrentPath').textContent = displayPath || clickedPath;
+                        loadFolders(clickedPath);
+                    });
+                });
+            } catch (err) {
+                listEl.innerHTML = `<div class="text-center text-danger py-4">请求失败: ${err.message}</div>`;
+            }
+        }
+
+        // 返回上级
+        document.getElementById('folderBrowserBack').addEventListener('click', function() {
+            if (_pathHistory.length > 0) {
+                _currentPath = _pathHistory.pop();
+                const display = _currentPath ? _currentPath : '/';
+                document.getElementById('folderBrowserCurrentPath').textContent = display;
+                loadFolders(_currentPath);
+            }
+        });
+
+        // 确认选择
+        document.getElementById('folderBrowserConfirm').addEventListener('click', function() {
+            if (_onSelect && _currentPath) {
+                // 获取display_path（Windows格式）
+                const displayText = document.getElementById('folderBrowserCurrentPath').textContent;
+                _onSelect(displayText, _currentPath);
+            }
+            getBrowserModal().hide();
+        });
+
+        /**
+         * 打开文件夹浏览器
+         * @param {function} onSelect - 回调函数 (displayPath, rawPath) => void
+         * @param {string} initialPath - 初始路径（可选）
+         */
+        window.openFolderBrowser = function(onSelect, initialPath) {
+            _onSelect = onSelect;
+            _currentPath = initialPath || '';
+            _pathHistory = [];
+            document.getElementById('folderBrowserCurrentPath').textContent = initialPath || '/';
+            getBrowserModal().show();
+            loadFolders(_currentPath);
+        };
+    })();
+    </script>
+
     {% block extra_js %}{% endblock %}
 </body>
 </html>

@@ -335,7 +335,8 @@ class GroupedTask(Base):
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     name = Column(String(200), nullable=False)  # 任务名称
     grouped_task_uuid = Column(CHAR(36), unique=True, index=True, nullable=False, default=lambda: str(uuid.uuid4()))
-    group_uuid = Column(CHAR(36), ForeignKey("groups.group_uuid"), nullable=False)  # 分组UUID
+    group_uuid = Column(CHAR(36), nullable=True)  # 分组UUID（选择分组模式）
+    digital_human_folder_path = Column(String(500), nullable=True)  # 本地数字人文件夹路径（选择本地文件夹模式）
     model_uuid = Column(CHAR(36), ForeignKey("models.model_uuid"), nullable=True)  # 声音模型UUID
     status = Column(Enum('new', 'pending', 'processing', 'completed', 'failed', name='grouped_task_status_enum'), nullable=False, default='new')
     ext_json = Column(Text, nullable=True)  # 扩展JSON字段，存储多个数字人视频信息
@@ -352,7 +353,7 @@ class GroupedTask(Base):
     cover_duration = Column(String(10), nullable=False, default='2.0')  # 封面时长(秒)
     cover_image_path = Column(String(500), nullable=True)  # 封面图片路径
     # BGM背景音乐配置
-    bgm_enabled = Column(Enum('true', 'false', name='task_bgm_enabled_enum'), nullable=False, default='false')  # 是否启用BGM
+    bgm_enabled = Column(Enum('true', 'false', name='task_bgm_enabled_enum'), nullable=False, default='true')  # 是否启用BGM
     bgm_path = Column(String(500), nullable=True)  # BGM文件路径，None则随机选择
     bgm_volume = Column(String(10), nullable=False, default='0.20')  # BGM音量(0-1)
     bgm_fade_in = Column(String(10), nullable=False, default='1.5')  # 淡入时长(秒)
@@ -363,7 +364,7 @@ class GroupedTask(Base):
 
     # Relationships
     owner = relationship("User", backref="grouped_tasks")
-    group = relationship("Group", backref="grouped_tasks")
+    group = relationship("Group", foreign_keys=[group_uuid], primaryjoin="GroupedTask.group_uuid == Group.group_uuid", backref="grouped_tasks")
     model = relationship("Model", backref="grouped_tasks")
 
 
@@ -393,8 +394,9 @@ class GroupedMixVideo(Base):
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     name = Column(String(200), nullable=False)  # 分组混剪名称
     grouped_mix_uuid = Column(CHAR(36), unique=True, index=True, nullable=False, default=lambda: str(uuid.uuid4()))
-    grouped_task_uuid = Column(CHAR(36), ForeignKey("grouped_tasks.grouped_task_uuid"), nullable=False)  # 分组任务UUID
-    material_group_uuid = Column(CHAR(36), ForeignKey("groups.group_uuid"), nullable=True)  # 素材分组UUID（可选，与material_folder_path二选一）
+    grouped_task_uuid = Column(CHAR(36), nullable=True)  # 分组任务UUID（与digital_human_folder_path二选一）
+    digital_human_folder_path = Column(String(500), nullable=True)  # 本地数字人文件夹路径（与grouped_task_uuid二选一）
+    material_group_uuid = Column(CHAR(36), nullable=True)  # 素材分组UUID（可选，与material_folder_path二选一）
     material_folder_path = Column(String(500), nullable=True)  # 本地素材文件夹路径（可选，与material_group_uuid二选一）
     material_order = Column(String(50), nullable=False, default='sequential')  # 素材合成顺序：random、sequential、reverse、custom
     custom_material_order = Column(String(500), nullable=True)  # 自定义素材顺序
@@ -406,7 +408,7 @@ class GroupedMixVideo(Base):
     output_file_path = Column(String(500), nullable=True)  # 成品文件路径
     error_reason = Column(Text, nullable=True)
     # BGM背景音乐配置
-    bgm_enabled = Column(Enum('true', 'false', name='bgm_enabled_enum'), nullable=False, default='false')  # 是否启用BGM
+    bgm_enabled = Column(Enum('true', 'false', name='bgm_enabled_enum'), nullable=False, default='true')  # 是否启用BGM
     bgm_path = Column(String(500), nullable=True)  # BGM文件路径，None则随机选择
     bgm_volume = Column(String(10), nullable=False, default='0.20')  # BGM音量(0-1)
     bgm_fade_in = Column(String(10), nullable=False, default='1.5')  # 淡入时长(秒)
@@ -447,8 +449,8 @@ class GroupedMixVideo(Base):
 
     # Relationships
     owner = relationship("User", backref="grouped_mix_videos")
-    grouped_task = relationship("GroupedTask", backref="grouped_mix_videos")
-    material_group = relationship("Group", foreign_keys=[material_group_uuid], backref="material_mix_videos")
+    grouped_task = relationship("GroupedTask", foreign_keys=[grouped_task_uuid], primaryjoin="GroupedMixVideo.grouped_task_uuid == GroupedTask.grouped_task_uuid", backref="grouped_mix_videos")
+    material_group = relationship("Group", foreign_keys=[material_group_uuid], primaryjoin="GroupedMixVideo.material_group_uuid == Group.group_uuid", backref="material_mix_videos")
 
 
 class GroupedMixKaipaiTask(Base):
@@ -2169,22 +2171,26 @@ def get_all_grouped_tasks_count(db: Session, group_uuid: str = None) -> int:
     return query.scalar()
 
 
-def create_grouped_task(db: Session, user_id: int, name: str, group_uuid: str, model_uuid: str = None,
+def create_grouped_task(db: Session, user_id: int, name: str, group_uuid: str = None, model_uuid: str = None,
                         content: str = None, digital_human_count: int = 1, digital_human_order: str = 'sequential',
                         custom_order: str = None,
                         cover_enabled: str = 'false', cover_title: str = None,
                         cover_position: str = 'center', cover_duration: str = '2.0',
-                        bgm_enabled: str = 'false', bgm_path: str = None,
+                        bgm_enabled: str = 'true', bgm_path: str = None,
                         bgm_volume: str = '0.20', bgm_fade_in: str = '1.5',
-                        bgm_fade_out: str = '2.5', bgm_smart_duck: str = 'false') -> GroupedTask:
+                        bgm_fade_out: str = '2.5', bgm_smart_duck: str = 'false',
+                        digital_human_folder_path: str = None) -> GroupedTask:
     """创建分组任务"""
     # 规范化空字符串为 None，避免违反外键约束
     if isinstance(model_uuid, str) and model_uuid.strip() == "":
         model_uuid = None
+    if isinstance(group_uuid, str) and group_uuid.strip() == "":
+        group_uuid = None
     task = GroupedTask(
         user_id=user_id,
         name=name,
         group_uuid=group_uuid,
+        digital_human_folder_path=digital_human_folder_path,
         model_uuid=model_uuid,
         content=content,
         digital_human_count=digital_human_count,
@@ -2239,14 +2245,17 @@ def update_grouped_task(db: Session, grouped_task_uuid: str, name: str = None,
                        cover_position: str = None, cover_duration: str = None,
                        bgm_enabled: str = None, bgm_path: str = None,
                        bgm_volume: str = None, bgm_fade_in: str = None,
-                       bgm_fade_out: str = None, bgm_smart_duck: str = None) -> Optional[GroupedTask]:
+                       bgm_fade_out: str = None, bgm_smart_duck: str = None,
+                       digital_human_folder_path: str = '_NOT_SET_') -> Optional[GroupedTask]:
     """更新分组任务"""
     task = db.query(GroupedTask).filter(GroupedTask.grouped_task_uuid == grouped_task_uuid).first()
     if task:
         if name is not None:
             task.name = name
         if group_uuid is not None:
-            task.group_uuid = group_uuid
+            task.group_uuid = group_uuid if group_uuid.strip() else None
+        if digital_human_folder_path != '_NOT_SET_':
+            task.digital_human_folder_path = digital_human_folder_path
         if model_uuid is not None:
             # 允许通过空字符串清空模型
             if isinstance(model_uuid, str) and model_uuid.strip() == "":
@@ -2447,13 +2456,14 @@ def get_all_grouped_mix_videos_count(db: Session) -> int:
     return db.query(GroupedMixVideo).count()
 
 
-def create_grouped_mix_video(db: Session, user_id: int, name: str, grouped_task_uuid: str,
+def create_grouped_mix_video(db: Session, user_id: int, name: str, grouped_task_uuid: str = None,
                            material_group_uuid: str = None, material_order: str = 'sequential',
                            custom_material_order: str = None, material_ratio: str = '0.5',
                            wanggan_template: str = None, use_kaipai: str = 'false',
                            kaipai_recipe_id: str = None,
                            material_folder_path: str = None,
-                           bgm_enabled: str = 'false', bgm_path: str = None,
+                           digital_human_folder_path: str = None,
+                           bgm_enabled: str = 'true', bgm_path: str = None,
                            bgm_volume: str = '0.20', bgm_fade_in: str = '1.5',
                            bgm_fade_out: str = '2.5', bgm_smart_duck: str = 'false',
                            cover_enabled: str = 'false', cover_title: str = None,
@@ -2509,6 +2519,7 @@ def create_grouped_mix_video(db: Session, user_id: int, name: str, grouped_task_
         user_id=user_id,
         name=name,
         grouped_task_uuid=grouped_task_uuid,
+        digital_human_folder_path=digital_human_folder_path,
         material_group_uuid=material_group_uuid,
         material_folder_path=material_folder_path,
         material_order=material_order,

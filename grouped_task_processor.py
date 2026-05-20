@@ -315,6 +315,85 @@ class GroupedTaskProcessor:
         finally:
             db.close()
 
+    def get_digital_humans_from_folder(self, folder_path: str, digital_human_count: int,
+                                       digital_human_order: str, custom_order: Optional[str] = None) -> List[Dict[str, Any]]:
+        """
+        从本地文件夹扫描数字人视频模型
+
+        文件夹结构应为：
+        folder_path/
+        ├── {model_uuid_1}/source.mp4
+        ├── {model_uuid_2}/source.mp4
+        └── ...
+
+        也支持直接放置 .mp4 文件（非子目录模式）
+        """
+        import uuid as uuid_lib
+
+        if not os.path.isdir(folder_path):
+            raise ValueError(f"数字人文件夹不存在: {folder_path}")
+
+        humans = []
+
+        # 扫描子目录（标准 videos/ 目录结构）
+        for item in sorted(os.listdir(folder_path)):
+            item_path = os.path.join(folder_path, item)
+            if os.path.isdir(item_path):
+                source_mp4 = os.path.join(item_path, "source.mp4")
+                if os.path.exists(source_mp4):
+                    humans.append({
+                        'grouped_human_uuid': str(uuid_lib.uuid4()),
+                        'video_model_uuid': item,  # 子目录名即为 model_uuid
+                        'video_model_name': item,
+                        'order_index': len(humans),
+                        '_folder_mode': True,
+                        '_video_path': os.path.abspath(source_mp4)
+                    })
+            elif item.lower().endswith('.mp4') and not item.startswith('.'):
+                # 直接放置的 mp4 文件
+                humans.append({
+                    'grouped_human_uuid': str(uuid_lib.uuid4()),
+                    'video_model_uuid': os.path.splitext(item)[0],
+                    'video_model_name': os.path.splitext(item)[0],
+                    'order_index': len(humans),
+                    '_folder_mode': True,
+                    '_video_path': os.path.abspath(item_path)
+                })
+
+        if not humans:
+            raise ValueError(f"数字人文件夹中没有找到视频模型: {folder_path}")
+
+        if len(humans) < digital_human_count:
+            raise ValueError(f"文件夹中只有{len(humans)}个数字人，无法提供{digital_human_count}个数字人")
+
+        # 排序逻辑与 get_digital_humans_in_order 一致
+        if digital_human_order == 'sequential':
+            selected = humans[:digital_human_count]
+        elif digital_human_order == 'reverse':
+            selected = humans[:digital_human_count]
+            selected.reverse()
+        elif digital_human_order == 'random':
+            import random
+            selected = random.sample(humans, digital_human_count)
+        elif digital_human_order == 'custom' and custom_order:
+            try:
+                indices = [int(i.strip()) - 1 for i in custom_order.split(',')]
+                selected = []
+                for idx in indices[:digital_human_count]:
+                    if 0 <= idx < len(humans):
+                        selected.append(humans[idx])
+                if len(selected) < digital_human_count:
+                    remaining = [h for h in humans if h not in selected]
+                    selected.extend(remaining[:digital_human_count - len(selected)])
+            except (ValueError, IndexError):
+                logger.warning("自定义顺序解析失败，使用顺序模式")
+                selected = humans[:digital_human_count]
+        else:
+            selected = humans[:digital_human_count]
+
+        logger.info(f"从本地文件夹获取 {len(selected)} 个数字人: {folder_path}")
+        return selected
+
     @retry_async(max_retries=AUDIO_GENERATION_MAX_RETRIES, delay=SEGMENT_RETRY_DELAY)
     async def generate_audio_for_segment(self, segment: str, model_uuid: str, task_id: str, segment_index: int, digital_human_info: Dict[str, Any]) -> Tuple[str, str]:
         """
@@ -339,11 +418,18 @@ class GroupedTaskProcessor:
             # 调用音频生成：
             if not model_uuid:
                 # 没有声音模型时，从对应数字人的视频目录读取参考音频 audio.mp3
-                video_model_uuid = digital_human_info.get('video_model_uuid')
-                if not video_model_uuid:
-                    raise Exception("未找到对应数字人的视频模型UUID，无法定位参考音频")
-                model_dir = os.path.join("videos", video_model_uuid)
-                ref_audio_path = os.path.join(model_dir, "audio.mp3")
+                if digital_human_info.get('_folder_mode') and digital_human_info.get('_video_path'):
+                    # 本地文件夹模式：参考音频在同级目录
+                    video_path = digital_human_info['_video_path']
+                    model_dir = os.path.dirname(video_path)
+                    ref_audio_path = os.path.join(model_dir, "audio.mp3")
+                    video_model_uuid = digital_human_info.get('video_model_uuid', 'local')
+                else:
+                    video_model_uuid = digital_human_info.get('video_model_uuid')
+                    if not video_model_uuid:
+                        raise Exception("未找到对应数字人的视频模型UUID，无法定位参考音频")
+                    model_dir = os.path.join("videos", video_model_uuid)
+                    ref_audio_path = os.path.join(model_dir, "audio.mp3")
                 # 若参考音频不存在，则从对应视频中提取并补齐至约10秒
                 ensured_ref_audio = ensure_ref_audio_from_video(video_model_uuid, ref_audio_path, desired_seconds=10)
                 logger.info(f"未指定声音模型，使用数字人参考音频: {ensured_ref_audio}")
@@ -376,13 +462,18 @@ class GroupedTaskProcessor:
         """
         try:
             # 获取数字人的视频模型路径
-            video_model_uuid = digital_human_info.get('video_model_uuid')
-            if not video_model_uuid:
-                raise ValueError(f"数字人 {digital_human_info.get('grouped_human_uuid')} 没有关联的视频模型")
-                
-            video_model_path = os.path.join("videos", video_model_uuid, "source.mp4")
-            if not os.path.exists(video_model_path):
-                raise FileNotFoundError(f"数字人视频模型文件不存在: {video_model_path}")
+            if digital_human_info.get('_folder_mode') and digital_human_info.get('_video_path'):
+                # 本地文件夹模式：直接使用文件路径
+                video_model_path = digital_human_info['_video_path']
+                if not os.path.exists(video_model_path):
+                    raise FileNotFoundError(f"数字人视频文件不存在: {video_model_path}")
+            else:
+                video_model_uuid = digital_human_info.get('video_model_uuid')
+                if not video_model_uuid:
+                    raise ValueError(f"数字人 {digital_human_info.get('grouped_human_uuid')} 没有关联的视频模型")
+                video_model_path = os.path.join("videos", video_model_uuid, "source.mp4")
+                if not os.path.exists(video_model_path):
+                    raise FileNotFoundError(f"数字人视频模型文件不存在: {video_model_path}")
 
             video_model_path = os.path.abspath(video_model_path)
             
@@ -710,12 +801,20 @@ class GroupedTaskProcessor:
             logger.info(f"步骤2: 获取数字人顺序")
             self.task_manager.update_task_step(grouped_task_uuid, 'digital_humans_ordering', 20)
 
-            digital_humans = self.get_digital_humans_in_order(
-                grouped_task.group_uuid,
-                grouped_task.digital_human_count,
-                grouped_task.digital_human_order,
-                grouped_task.custom_order
-            )
+            if grouped_task.digital_human_folder_path:
+                digital_humans = self.get_digital_humans_from_folder(
+                    grouped_task.digital_human_folder_path,
+                    grouped_task.digital_human_count,
+                    grouped_task.digital_human_order,
+                    grouped_task.custom_order
+                )
+            else:
+                digital_humans = self.get_digital_humans_in_order(
+                    grouped_task.group_uuid,
+                    grouped_task.digital_human_count,
+                    grouped_task.digital_human_order,
+                    grouped_task.custom_order
+                )
             logger.info(f"数字人顺序确定，共 {len(digital_humans)} 个数字人")
 
             # 步骤3: 批量生成音频（支持断点续启）

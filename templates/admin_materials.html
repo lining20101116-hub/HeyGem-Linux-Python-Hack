@@ -13,6 +13,9 @@
                         <button type="button" class="btn btn-primary btn-sm" id="uploadBtn">
                             <i class="fas fa-upload"></i> 上传素材
                         </button>
+                        <button type="button" class="btn btn-warning btn-sm" id="importFolderBtn">
+                            <i class="fas fa-folder-open"></i> 文件夹导入
+                        </button>
                         <button type="button" class="btn btn-danger btn-sm" id="batchDeleteBtn" disabled>
                             <i class="fas fa-trash"></i> 批量删除
                         </button>
@@ -142,6 +145,39 @@
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">关闭</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 文件夹导入模态框 -->
+<div class="modal fade" id="importFolderModal" tabindex="-1" role="dialog" aria-labelledby="importFolderModalLabel" aria-hidden="true">
+    <div class="modal-dialog" role="document">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="importFolderModalLabel">从文件夹导入素材</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-3">
+                    <label for="importFolderPath" class="form-label">文件夹路径</label>
+                    <div class="input-group">
+                        <input type="text" class="form-control" id="importFolderPath" placeholder="例如: E:\视频素材\我的素材">
+                        <button class="btn btn-outline-secondary" type="button" onclick="openFolderBrowser(function(p){document.getElementById('importFolderPath').value=p})">
+                            <i class="bi bi-folder2-open"></i> 浏览
+                        </button>
+                    </div>
+                    <small class="form-text text-muted">将扫描文件夹中的所有视频文件（MP4, AVI, MOV, MKV, WEBM）</small>
+                </div>
+                <div id="importResult" style="display: none;">
+                    <div class="alert" id="importResultAlert"></div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">关闭</button>
+                <button type="button" class="btn btn-warning" id="startImportBtn">
+                    <i class="fas fa-folder-open"></i> 开始导入
+                </button>
             </div>
         </div>
     </div>
@@ -548,14 +584,72 @@
             });
         }
 
+        // 文件夹导入
+        function importFromFolder() {
+            const folderPath = $('#importFolderPath').val().trim();
+            if (!folderPath) {
+                toastr.warning('请输入文件夹路径');
+                return;
+            }
+
+            const btn = $('#startImportBtn');
+            btn.prop('disabled', true).html('<i class="fas fa-spinner fa-spin"></i> 导入中...');
+
+            $.ajax({
+                url: '/api/materials/import_folder',
+                type: 'POST',
+                contentType: 'application/json',
+                data: JSON.stringify({ folder_path: folderPath }),
+                success: function(response) {
+                    const resultDiv = $('#importResult');
+                    const alertDiv = $('#importResultAlert');
+                    resultDiv.show();
+
+                    if (response.code === 200) {
+                        let html = '<strong>' + response.msg + '</strong>';
+                        if (response.data.imported.length > 0) {
+                            html += '<br>导入: ' + response.data.imported.map(function(i) { return i.file_name; }).join(', ');
+                        }
+                        if (response.data.skipped.length > 0) {
+                            html += '<br>跳过: ' + response.data.skipped.map(function(s) { return s.file_name + '(' + s.reason + ')'; }).join(', ');
+                        }
+                        alertDiv.attr('class', 'alert alert-success').html(html);
+                        loadMaterials();
+                    } else {
+                        alertDiv.attr('class', 'alert alert-danger').text(response.msg || '导入失败');
+                    }
+                },
+                error: function(xhr) {
+                    const resultDiv = $('#importResult');
+                    const alertDiv = $('#importResultAlert');
+                    resultDiv.show();
+                    let msg = '导入失败';
+                    try { msg = JSON.parse(xhr.responseText).detail || msg; } catch(e) {}
+                    alertDiv.attr('class', 'alert alert-danger').text(msg);
+                },
+                complete: function() {
+                    btn.prop('disabled', false).html('<i class="fas fa-folder-open"></i> 开始导入');
+                }
+            });
+        }
+
         // 创建模态框实例
         const uploadModal = new bootstrap.Modal(document.getElementById('uploadModal'));
         const deleteModal = new bootstrap.Modal(document.getElementById('deleteModal'));
         const previewModal = new bootstrap.Modal(document.getElementById('previewModal'));
-        
+        const importFolderModal = new bootstrap.Modal(document.getElementById('importFolderModal'));
+
         // 事件绑定
         $('#uploadBtn').click(function() {
             uploadModal.show();
+        });
+
+        $('#importFolderBtn').click(function() {
+            importFolderModal.show();
+        });
+
+        $('#startImportBtn').click(function() {
+            importFromFolder();
         });
 
         $('#submitUpload').click(function() {

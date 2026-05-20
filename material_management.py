@@ -337,6 +337,83 @@ def register_material_routes(app: FastAPI):
             }
         }
     
+    class MaterialImportFolderRequest(BaseModel):
+        folder_path: str
+
+    def normalize_path_for_import(path: str) -> str:
+        """标准化路径格式（支持Windows/WSL双向转换）"""
+        import re as _re
+        if not path:
+            return path
+        is_wsl = os.path.exists('/proc/version')
+        if is_wsl:
+            win_match = _re.match(r'^([A-Za-z]):[/\\](.*)$', path)
+            if win_match:
+                drive = win_match.group(1).lower()
+                rest = win_match.group(2).replace('\\', '/')
+                return f'/mnt/{drive}/{rest}'
+            return path.replace('\\', '/')
+        else:
+            wsl_match = _re.match(r'^/mnt/([a-z])/(.*)$', path)
+            if wsl_match:
+                drive = wsl_match.group(1).upper()
+                rest = wsl_match.group(2).replace('/', '\\')
+                return f'{drive}:\\{rest}'
+            return path
+
+    @app.post("/api/materials/import_folder")
+    async def import_materials_from_folder(
+        request: MaterialImportFolderRequest,
+        current_user: User = Depends(require_login),
+        db: Session = Depends(get_db)
+    ):
+        """从本地文件夹批量导入素材"""
+        folder_path = normalize_path_for_import(request.folder_path.strip())
+
+        if not os.path.isdir(folder_path):
+            raise HTTPException(status_code=400, detail=f"文件夹不存在: {folder_path}")
+
+        video_extensions = ('.mp4', '.avi', '.mov', '.mkv', '.webm')
+        imported = []
+        skipped = []
+
+        for entry in sorted(os.listdir(folder_path)):
+            file_path = os.path.join(folder_path, entry)
+            if not os.path.isfile(file_path):
+                continue
+            if not entry.lower().endswith(video_extensions):
+                continue
+
+            try:
+                file_size = os.path.getsize(file_path)
+                ext = os.path.splitext(entry)[1].lower()
+                file_type = f"video/{ext[1:]}"
+
+                material = create_material(
+                    db=db,
+                    user_id=current_user.id,
+                    file_name=entry,
+                    file_path=file_path,
+                    file_size=file_size,
+                    file_type=file_type
+                )
+                imported.append({
+                    "file_name": entry,
+                    "material_uuid": material.material_uuid
+                })
+            except Exception as e:
+                logger.error(f"导入素材失败 [{entry}]: {str(e)}")
+                skipped.append({"file_name": entry, "reason": str(e)})
+
+        return {
+            "code": 200,
+            "msg": f"导入完成：成功 {len(imported)} 个，跳过 {len(skipped)} 个",
+            "data": {
+                "imported": imported,
+                "skipped": skipped
+            }
+        }
+
     @app.delete("/api/materials")
     async def delete_materials(
         request: MaterialDeleteRequest,

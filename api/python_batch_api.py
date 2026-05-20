@@ -93,7 +93,8 @@ class ScanRequest(BaseModel):
 class BatchProcessRequest(BaseModel):
     material_folder_paths: List[str] = Field(..., description="素材文件夹路径列表，支持Windows格式（如 E:\\shipin\\sucai），系统会自动转换")
     articles_path: str = Field(..., description="文案文件夹路径，支持Windows格式（如 E:\\wenan），系统会自动转换")
-    group_uuid: str = Field(..., description="目标数字人分组UUID")
+    group_uuid: Optional[str] = Field(None, description="目标数字人分组UUID（选择分组模式）")
+    digital_human_folder_path: Optional[str] = Field(None, description="本地数字人文件夹路径（选择本地文件夹模式）")
     digital_human_count: int = Field(1, description="数字人数量")
     digital_human_order: str = Field("random", description="出镜顺序")
     voice_model_uuid: Optional[str] = Field(None, description="声音模型UUID")
@@ -345,10 +346,11 @@ def process_batch_async(
     user_id: int,
     material_folder_paths: List[str],
     articles_path: str,
-    group_uuid: str,
+    group_uuid: Optional[str],
     digital_human_count: int,
     digital_human_order: str,
     voice_model_uuid: Optional[str],
+    digital_human_folder_path: Optional[str],
     material_ratio: str,
     material_order: str,
     material_assignment: str,
@@ -475,7 +477,8 @@ def process_batch_async(
                     content,
                     digital_human_count,
                     digital_human_order,
-                    None  # custom_order
+                    None,  # custom_order
+                    digital_human_folder_path=digital_human_folder_path
                 )
 
                 # 封面标题使用文案文件名（不含扩展名）
@@ -655,14 +658,24 @@ async def start_batch_processing(
 ):
     """开始批量处理"""
     try:
-        # 验证分组存在
-        group = get_group_by_uuid(db, request.group_uuid)
-        if not group:
-            raise HTTPException(status_code=404, detail="分组不存在")
+        # 规范化空字符串
+        if request.group_uuid and isinstance(request.group_uuid, str) and not request.group_uuid.strip():
+            request.group_uuid = None
+        if request.digital_human_folder_path and isinstance(request.digital_human_folder_path, str) and not request.digital_human_folder_path.strip():
+            request.digital_human_folder_path = None
 
-        # 权限检查
-        if not current_user.is_admin() and group.user_id != current_user.id:
-            raise HTTPException(status_code=403, detail="无权限使用此分组")
+        # 验证数字人来源
+        if not request.group_uuid and not request.digital_human_folder_path:
+            raise HTTPException(status_code=400, detail="请选择数字人分组或指定本地数字人文件夹路径")
+
+        # 验证分组存在（如果使用分组模式）
+        if request.group_uuid:
+            group = get_group_by_uuid(db, request.group_uuid)
+            if not group:
+                raise HTTPException(status_code=404, detail="分组不存在")
+            # 权限检查
+            if not current_user.is_admin() and group.user_id != current_user.id:
+                raise HTTPException(status_code=403, detail="无权限使用此分组")
 
         # 创建批次ID
         batch_id = str(uuid.uuid4())
@@ -674,6 +687,7 @@ async def start_batch_processing(
             'status': 'pending',
             'material_folder_paths': request.material_folder_paths,
             'articles_path': request.articles_path,
+            'digital_human_folder_path': request.digital_human_folder_path,
             'material_assignment': request.material_assignment,
             'progress': 0,
             'material_groups_created': 0,
@@ -709,6 +723,11 @@ async def start_batch_processing(
         if request.bgm_path:
             bgm_local_path = normalize_path(request.bgm_path)
 
+        # 标准化数字人文件夹路径
+        dh_folder_path = None
+        if request.digital_human_folder_path:
+            dh_folder_path = normalize_path(request.digital_human_folder_path)
+
         thread = threading.Thread(
             target=process_batch_async,
             args=(
@@ -720,6 +739,7 @@ async def start_batch_processing(
                 request.digital_human_count,
                 request.digital_human_order,
                 request.voice_model_uuid,
+                dh_folder_path,
                 request.material_ratio,
                 request.material_order,
                 request.material_assignment,

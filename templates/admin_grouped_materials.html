@@ -12,6 +12,9 @@
     <button type="button" class="btn btn-success" onclick="refreshGroupedMaterials()">
         <i class="bi bi-arrow-clockwise"></i> 刷新
     </button>
+    <button type="button" class="btn btn-warning" data-bs-toggle="modal" data-bs-target="#importFolderModal">
+        <i class="bi bi-folder2-open"></i> 文件夹导入
+    </button>
     <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#createGroupedMaterialModal">
         <i class="bi bi-plus"></i> 添加素材
     </button>
@@ -139,6 +142,45 @@
         </div>
     </div>
 </div>
+
+<!-- Import from Folder Modal -->
+<div class="modal fade" id="importFolderModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">从文件夹批量导入素材到分组</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-3">
+                    <label for="importGroupSelect" class="form-label">目标分组</label>
+                    <select class="form-select" id="importGroupSelect" required>
+                        <option value="">请选择分组</option>
+                    </select>
+                </div>
+                <div class="mb-3">
+                    <label for="importFolderPath" class="form-label">文件夹路径</label>
+                    <div class="input-group">
+                        <input type="text" class="form-control" id="importFolderPath" placeholder="例如: E:\视频素材\我的素材">
+                        <button class="btn btn-outline-secondary" type="button" onclick="openFolderBrowser(function(p){document.getElementById('importFolderPath').value=p})">
+                            <i class="bi bi-folder2-open"></i> 浏览
+                        </button>
+                    </div>
+                    <div class="form-text">将扫描文件夹中的所有视频文件（MP4, AVI, MOV, MKV, WEBM），自动创建素材记录并添加到分组</div>
+                </div>
+                <div id="importResult" style="display: none;">
+                    <div class="alert" id="importResultAlert"></div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">关闭</button>
+                <button type="button" class="btn btn-warning" onclick="importFromFolder()">
+                    <i class="bi bi-folder2-open"></i> 开始导入
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
 {% endblock %}
 
 {% block extra_js %}
@@ -167,15 +209,17 @@ async function loadGroups() {
     try {
         const response = await axios.get('/api/groups?category=material&limit=1000');
         groups = response.data.data;
-        
+
         const groupSelect = document.getElementById('groupSelect');
         const groupFilter = document.getElementById('groupFilter');
-        
-        const options = '<option value="">请选择分组</option>' + 
+        const importGroupSelect = document.getElementById('importGroupSelect');
+
+        const options = '<option value="">请选择分组</option>' +
             groups.map(g => `<option value="${g.group_uuid}">${g.name}</option>`).join('');
         groupSelect.innerHTML = options;
-        
-        const filterOptions = '<option value="">所有分组</option>' + 
+        importGroupSelect.innerHTML = options;
+
+        const filterOptions = '<option value="">所有分组</option>' +
             groups.map(g => `<option value="${g.group_uuid}">${g.name}</option>`).join('');
         groupFilter.innerHTML = filterOptions;
     } catch (error) {
@@ -451,6 +495,56 @@ function refreshGroupedMaterials() {
 function formatDateTime(dateString) {
     const date = new Date(dateString);
     return date.toLocaleString('zh-CN');
+}
+
+async function importFromFolder() {
+    const groupUuid = document.getElementById('importGroupSelect').value;
+    const folderPath = document.getElementById('importFolderPath').value.trim();
+
+    if (!groupUuid) {
+        showAlert('请选择目标分组', 'warning');
+        return;
+    }
+    if (!folderPath) {
+        showAlert('请输入文件夹路径', 'warning');
+        return;
+    }
+
+    const btn = document.querySelector('#importFolderModal .btn-warning');
+    btn.disabled = true;
+    btn.innerHTML = '<i class="bi bi-hourglass-split"></i> 导入中...';
+
+    try {
+        const response = await axios.post('/api/grouped_materials/import_folder', {
+            folder_path: folderPath,
+            group_uuid: groupUuid
+        });
+
+        const resultDiv = document.getElementById('importResult');
+        const alertDiv = document.getElementById('importResultAlert');
+        resultDiv.style.display = 'block';
+
+        const data = response.data;
+        let html = `<strong>${data.msg}</strong>`;
+        if (data.data.imported.length > 0) {
+            html += `<br>导入: ${data.data.imported.map(i => i.file_name).join(', ')}`;
+        }
+        if (data.data.skipped.length > 0) {
+            html += `<br>跳过: ${data.data.skipped.map(s => `${s.file_name}(${s.reason})`).join(', ')}`;
+        }
+        alertDiv.className = 'alert alert-success';
+        alertDiv.innerHTML = html;
+        loadGroupedMaterials();
+    } catch (error) {
+        const resultDiv = document.getElementById('importResult');
+        const alertDiv = document.getElementById('importResultAlert');
+        resultDiv.style.display = 'block';
+        alertDiv.className = 'alert alert-danger';
+        alertDiv.textContent = error.response?.data?.detail || '导入失败';
+    } finally {
+        btn.disabled = false;
+        btn.innerHTML = '<i class="bi bi-folder2-open"></i> 开始导入';
+    }
 }
 </script>
 {% endblock %}

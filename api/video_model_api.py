@@ -432,6 +432,130 @@ async def video_train_api(
             db, model_uuid, "failed", error_reason=str(e))
         raise HTTPException(status_code=500, detail=f"训练失败: {str(e)}")
 
+class VideoModelImportFolderRequest(BaseModel):
+    folder_path: str = Field(..., description="本地文件夹路径，包含数字人子目录（每个子目录含 source.mp4）")
+
+def normalize_path_for_import(path: str) -> str:
+    """标准化路径格式（支持Windows/WSL双向转换）"""
+    import re
+    if not path:
+        return path
+    is_wsl = os.path.exists('/proc/version')
+    if is_wsl:
+        win_match = re.match(r'^([A-Za-z]):[/\\](.*)$', path)
+        if win_match:
+            drive = win_match.group(1).lower()
+            rest = win_match.group(2).replace('\\', '/')
+            return f'/mnt/{drive}/{rest}'
+        return path.replace('\\', '/')
+    else:
+        wsl_match = re.match(r'^/mnt/([a-z])/(.*)$', path)
+        if wsl_match:
+            drive = wsl_match.group(1).upper()
+            rest = wsl_match.group(2).replace('/', '\\')
+            return f'{drive}:\\{rest}'
+        return path
+
+@router.post("/video_models/import_folder")
+async def import_video_models_from_folder(
+    request: VideoModelImportFolderRequest,
+    current_user: User = Depends(require_login),
+    db: Session = Depends(get_db_with_pool)
+):
+    """从本地文件夹批量导入视频形象"""
+    folder_path = normalize_path_for_import(request.folder_path.strip())
+
+    if not os.path.isdir(folder_path):
+        raise HTTPException(status_code=400, detail=f"文件夹不存在: {folder_path}")
+
+    imported = []
+    skipped = []
+
+    # 获取当前用户已有的视频形象名称
+    existing_models = get_video_models_by_user(db, current_user.id)
+    existing_names = {vm.model_name for vm in existing_models}
+
+    for entry in sorted(os.listdir(folder_path)):
+        subdir = os.path.join(folder_path, entry)
+        if not os.path.isdir(subdir):
+            continue
+
+        source_video = os.path.join(subdir, "source.mp4")
+        if not os.path.isfile(source_video):
+            # 也检查目录下是否有其他视频文件
+            video_files = [f for f in os.listdir(subdir) if f.lower().endswith(('.mp4', '.avi', '.mov', '.mkv', '.webm'))]
+            if not video_files:
+                skipped.append({"name": entry, "reason": "未找到视频文件"})
+                continue
+            source_video = os.path.join(subdir, video_files[0])
+
+        model_name = entry
+        if model_name in existing_names:
+            skipped.append({"name": model_name, "reason": "名称已存在"})
+            continue
+
+        try:
+            # 创建视频形象记录
+            video_model = create_video_model(db, current_user.id, model_name)
+            model_uuid = video_model.model_uuid
+
+            # 创建 videos/{model_uuid}/ 目录
+            video_dir = os.path.join("videos", model_uuid)
+            os.makedirs(video_dir, exist_ok=True)
+
+            # 创建符号链接或复制 source.mp4
+            target_source = os.path.join(video_dir, "source.mp4")
+            try:
+                os.symlink(os.path.abspath(source_video), target_source)
+            except (OSError, NotImplementedError):
+                shutil.copy2(source_video, target_source)
+
+            # 复制 view.png 如果存在
+            view_src = os.path.join(subdir, "view.png")
+            if os.path.isfile(view_src):
+                try:
+                    os.symlink(os.path.abspath(view_src), os.path.join(video_dir, "view.png"))
+                except (OSError, NotImplementedError):
+                    shutil.copy2(view_src, os.path.join(video_dir, "view.png"))
+            else:
+                # 尝试从视频提取第一帧
+                try:
+                    cap = cv2.VideoCapture(source_video)
+                    if cap.isOpened():
+                        ret, frame = cap.read()
+                        if ret:
+                            cv2.imwrite(os.path.join(video_dir, "view.png"), frame)
+                        cap.release()
+                except Exception:
+                    pass
+
+            # 复制 audio.mp3 如果存在
+            audio_src = os.path.join(subdir, "audio.mp3")
+            if os.path.isfile(audio_src):
+                try:
+                    os.symlink(os.path.abspath(audio_src), os.path.join(video_dir, "audio.mp3"))
+                except (OSError, NotImplementedError):
+                    shutil.copy2(audio_src, os.path.join(video_dir, "audio.mp3"))
+
+            # 更新状态为 completed
+            update_video_model_status(db, model_uuid, "completed", f"/video_models/{model_uuid}", " ")
+
+            existing_names.add(model_name)
+            imported.append({"name": model_name, "model_uuid": model_uuid})
+
+        except Exception as e:
+            logger.error(f"导入视频形象失败 [{model_name}]: {str(e)}")
+            skipped.append({"name": model_name, "reason": str(e)})
+
+    return {
+        "code": 200,
+        "msg": f"导入完成：成功 {len(imported)} 个，跳过 {len(skipped)} 个",
+        "data": {
+            "imported": imported,
+            "skipped": skipped
+        }
+    }
+
 @router.get("/video_models/completed")
 async def get_completed_video_models(
     current_user: User = Depends(require_login),
