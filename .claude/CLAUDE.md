@@ -77,7 +77,7 @@ auto 模式下 `target_resolution=None`，不触发缩放，零影响。
 | 4K Phase1（双线性） | 2160×3840 | 43,770 kbps | 32.9 MB |
 | 4K Phase1.5（LANCZOS4） | 2160×3840 | 42,328 kbps | 31.8 MB |
 
-### Phase 2：素材视频智能缩放 ✅ (commit: 669e138 + fix, tag: phase2-smart-material-scaling-v2)
+### Phase 2：素材视频智能缩放 ✅ (commit: 669e138 + fix, tag: phase2-smart-material-scaling-v2.1)
 
 改动文件：`process_video.py`（+37 行）、`config_manager.py`（+4 行）、`grouped_mix_management.py`（+3 行）、`config/config.ini`（+2 行）
 
@@ -85,22 +85,22 @@ auto 模式下 `target_resolution=None`，不触发缩放，零影响。
 - 放大（素材 < 目标）：`cv2.INTER_LANCZOS4`
 - 缩小（素材 > 目标）：`cv2.INTER_AREA`
 - 尺寸匹配：跳过缩放
-- 放大倍率上限保护：`material_max_upscale_ratio=2.0`（线性），超过则 clamp 并居中黑底
+- 放大倍率上限保护：`material_max_upscale_ratio=1.5`（线性），超过则 clamp 并居中黑底
 - `material_scale_quality=legacy` 可回退到旧双线性行为
 
 配置项：
 ```ini
 material_scale_quality = high          # high=LANCZOS4/AREA, legacy=双线性
-material_max_upscale_ratio = 2.0       # 线性放大上限，超过则clamp
+material_max_upscale_ratio = 1.5       # 线性放大上限，超过则clamp
 ```
 
 端到端验证：
 
 | 模式 | 输出尺寸 | fps | 码率 | 素材缩放日志 |
 |------|---------|-----|------|------------|
-| auto | 720×1280 | 25 | 9,333 kbps | 素材尺寸匹配，跳过缩放: 720x1024 |
-| 4k (1080p素材) | 2160×3840 | 25 | 42,531 kbps | 素材智能缩放: 1080x1536 -> 2160x3072 (LANCZOS4, 放大 300%) ratio=2.0x 不触发clamp |
-| 4k (360p素材, 单元测试) | — | — | — | clamp: 640x360 -> 1280x720 (原计划2160x1213, ratio=3.38x > 2.0x) |
+| auto (v2.1) | 720×1280 | 25 | 9,489 kbps | 素材智能缩放: 1080x1536 -> 720x1024 (AREA, 缩小 56%) |
+| 4k (1080p素材, 1.5x clamp) | 2160×3840 | 25 | 42,529 kbps | 素材放大倍率 2.0x 超过上限 1.5x，限制缩放: 1080x1536 -> 1620x2304 |
+| 4k (360p素材, 单元测试) | — | — | — | clamp: 640x360 -> 960x540 (原计划2160x1213, ratio=3.38x > 1.5x) |
 
 已知非阻塞问题（记录为 Phase 2.1）：
 - 部分素材片段无音轨导致 fallback 到无音频输出

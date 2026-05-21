@@ -236,7 +236,7 @@ def get_video_quality_config():
         'output_bitrate': '8000k',
         'output_preset': 'medium',
         'material_scale_quality': 'high',
-        'material_max_upscale_ratio': 2.0,
+        'material_max_upscale_ratio': 1.5,
     }
 
     try:
