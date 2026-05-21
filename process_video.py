@@ -2,6 +2,7 @@ import os
 import random
 import tempfile
 import shutil
+import cv2
 from moviepy.editor import *
 from moviepy.config import change_settings
 import re
@@ -172,6 +173,17 @@ class VideoMerger:
                 self.font_size = 98
                 self.highlight_font_size_increase = 0
                 self.logger.info("已强制设置字幕字体大小为 98px，禁用高亮效果")
+            else:
+                # 目标分辨率已指定且与原始不同 → 用 LANCZOS4 高质量缩放
+                native_w, native_h = clip.size
+                target_w, target_h = self.target_resolution
+                if (native_w, native_h) != (target_w, target_h):
+                    self.logger.info(
+                        f"数字人视频高质量缩放: {native_w}x{native_h} -> {target_w}x{target_h} (LANCZOS4)")
+                    def lanczos_resize(frame):
+                        return cv2.resize(frame, (target_w, target_h),
+                                          interpolation=cv2.INTER_LANCZOS4)
+                    clip = clip.fl_image(lanczos_resize)
 
             return clip
         except Exception as e:
