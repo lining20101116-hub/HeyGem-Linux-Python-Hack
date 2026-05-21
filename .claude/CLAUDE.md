@@ -77,9 +77,30 @@ auto 模式下 `target_resolution=None`，不触发缩放，零影响。
 | 4K Phase1（双线性） | 2160×3840 | 43,770 kbps | 32.9 MB |
 | 4K Phase1.5（LANCZOS4） | 2160×3840 | 42,328 kbps | 31.8 MB |
 
+### Phase 2：素材视频智能缩放 ✅ (commit: 669e138, tag: phase2-smart-material-scaling)
+
+改动文件：`process_video.py`（+27 行）、`config_manager.py`（+2 行）、`grouped_mix_management.py`（+2 行）、`config/config.ini`（+1 行）
+
+逻辑：`preprocess_material_video()` 中替换 MoviePy 默认 `clip.resize()`：
+- 放大（素材 < 目标）：`cv2.INTER_LANCZOS4`
+- 缩小（素材 > 目标）：`cv2.INTER_AREA`
+- 尺寸匹配：跳过缩放
+- `material_scale_quality=legacy` 可回退到旧双线性行为
+
+端到端验证：
+
+| 模式 | 输出尺寸 | fps | 码率 | 素材缩放日志 |
+|------|---------|-----|------|------------|
+| auto | 720×1280 | 25 | 9,333 kbps | 素材尺寸匹配，跳过缩放: 720x1024 |
+| 4k | 2160×3840 | 25 | 42,528 kbps | 素材智能缩放: 1080x1536 -> 2160x3072 (LANCZOS4, 放大 300%) |
+
+已知非阻塞问题（记录为 Phase 2.1）：
+- 部分素材片段无音轨导致 fallback 到无音频输出
+- MoviePy 最后帧读取偶发 warning
+- 字体 wqy-zenhei.ttc 需要手动软链接
+
 ## 待执行的 Phase
 
-### Phase 2：中间文件与分段优化（待定）
 ### Phase 3：字体/排版自适应（待定）
 ### Phase 4：编码器选择 + API 校验（待定）
 
@@ -157,6 +178,12 @@ git checkout 02b730e
 
 # 回到 Phase 1.5 完成点
 git checkout phase1.5-lanczos
+
+# 回到 Phase 2 完成点
+git checkout phase2-smart-material-scaling
+
+# 仅通过配置回退素材缩放到旧行为（不改代码）
+# config.ini: material_scale_quality = legacy
 
 # 查看所有 tag
 git tag -l
