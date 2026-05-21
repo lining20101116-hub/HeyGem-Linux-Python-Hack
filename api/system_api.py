@@ -404,6 +404,8 @@ class VideoQualityConfigRequest(BaseModel):
     intermediate_preset: str = Field(default="medium", description="中间文件编码预设")
     output_bitrate: str = Field(default="8000k", description="输出码率")
     output_preset: str = Field(default="medium", description="输出编码预设")
+    material_scale_quality: str = Field(default="high", description="素材缩放质量: high/legacy")
+    material_max_upscale_ratio: float = Field(default=1.5, description="素材最大放大倍率(线性)")
 
 
 class VideoSynthesisConfigRequest(BaseModel):
@@ -547,6 +549,8 @@ def get_video_quality_config_dict() -> dict:
             "intermediate_preset": vq.get('intermediate_preset', 'medium'),
             "output_bitrate": vq.get('output_bitrate', '8000k'),
             "output_preset": vq.get('output_preset', 'medium'),
+            "material_scale_quality": vq.get('material_scale_quality', 'high'),
+            "material_max_upscale_ratio": vq.get('material_max_upscale_ratio', 1.5),
             "available_presets": list(RESOLUTION_PRESETS.keys()),
         }
     except Exception as e:
@@ -633,6 +637,8 @@ async def update_video_quality_config_api(
         update_config_ini("VIDEO_QUALITY", "intermediate_preset", request.intermediate_preset)
         update_config_ini("VIDEO_QUALITY", "output_bitrate", request.output_bitrate)
         update_config_ini("VIDEO_QUALITY", "output_preset", request.output_preset)
+        update_config_ini("VIDEO_QUALITY", "material_scale_quality", request.material_scale_quality)
+        update_config_ini("VIDEO_QUALITY", "material_max_upscale_ratio", str(request.material_max_upscale_ratio))
 
         # 重置 config_manager 缓存使新配置生效
         try:

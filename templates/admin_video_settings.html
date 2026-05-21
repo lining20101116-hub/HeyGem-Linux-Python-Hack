@@ -297,6 +297,23 @@ docs/VIDEO_OUTPUT_SETTINGS.md
                             </select>
                         </div>
                     </div>
+                    <hr class="my-3">
+                    <h6 class="text-muted mb-3"><i class="bi bi-arrows-fullscreen"></i> 素材缩放</h6>
+                    <div class="row">
+                        <div class="col-md-3 mb-3">
+                            <label for="materialScaleQuality" class="form-label">素材缩放算法</label>
+                            <select class="form-select" id="materialScaleQuality" name="material_scale_quality">
+                                <option value="high">high (LANCZOS4/AREA)</option>
+                                <option value="legacy">legacy (双线性)</option>
+                            </select>
+                            <div class="form-text">high=放大LANCZOS4/缩小AREA</div>
+                        </div>
+                        <div class="col-md-3 mb-3">
+                            <label for="materialMaxUpscaleRatio" class="form-label">最大放大倍率</label>
+                            <input type="number" class="form-control" id="materialMaxUpscaleRatio" name="material_max_upscale_ratio" value="1.5" min="1.0" max="4.0" step="0.1">
+                            <div class="form-text">超过此倍率将 clamp 并黑底填充</div>
+                        </div>
+                    </div>
                 </div>
             </div>
 
@@ -411,6 +428,8 @@ async function loadConfig() {
             if (quality.intermediate_preset) document.getElementById('intermediatePreset').value = quality.intermediate_preset;
             if (quality.output_bitrate) document.getElementById('outputBitrate').value = quality.output_bitrate;
             if (quality.output_preset) document.getElementById('outputPreset').value = quality.output_preset;
+            if (quality.material_scale_quality) document.getElementById('materialScaleQuality').value = quality.material_scale_quality;
+            if (quality.material_max_upscale_ratio) document.getElementById('materialMaxUpscaleRatio').value = quality.material_max_upscale_ratio;
             onResolutionModeChange();
             onFpsModeChange();
 
@@ -497,7 +516,9 @@ async function saveConfig() {
         intermediate_bitrate: document.getElementById('intermediateBitrate').value,
         intermediate_preset: document.getElementById('intermediatePreset').value,
         output_bitrate: document.getElementById('outputBitrate').value,
-        output_preset: document.getElementById('outputPreset').value
+        output_preset: document.getElementById('outputPreset').value,
+        material_scale_quality: document.getElementById('materialScaleQuality').value,
+        material_max_upscale_ratio: parseFloat(document.getElementById('materialMaxUpscaleRatio').value)
     };
 
     try {
