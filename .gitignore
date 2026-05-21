@@ -37,6 +37,9 @@ log/
 face_attr_detect/
 *.onnx
 
+# Font symlinks (WSL symlink, Windows git cannot hash)
+font/wqy-zenhei.ttc
+
 # Temporary files
 *.tmp
 .DS_Store
