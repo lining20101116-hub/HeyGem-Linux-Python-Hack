@@ -549,51 +549,18 @@ def process_grouped_mix_video(grouped_mix_uuid: str):
                     
                     # 提取片段
                     segment_clip = clip.subclip(start_time, end_time)
-                    
-                    # 尝试写入视频文件，处理音频可能出错的情况
-                    try:
-                        # ✅ 检查片段是否有音频，没有音频就直接无音频输出
-                        has_audio = segment_clip.audio is not None
 
-                        if has_audio:
-                            segment_clip.write_videofile(
-                                segment_path,
-                                codec='libx264',
-                                audio_codec='aac',
-                                fps=target_fps,
-                                preset=vq_config['intermediate_preset'],
-                                bitrate=vq_config['intermediate_bitrate'],
-                                logger=None,
-                                temp_audiofile=os.path.join(task_work_dir, f"temp_audio_{mat_idx}_{seg_idx}.m4a")
-                            )
-                        else:
-                            logger.info(f"片段 {mat_idx}_{seg_idx} 无音频轨道，使用无音频输出")
-                            segment_clip.write_videofile(
-                                segment_path,
-                                codec='libx264',
-                                audio=False,
-                                fps=target_fps,
-                                preset=vq_config['intermediate_preset'],
-                                bitrate=vq_config['intermediate_bitrate'],
-                                logger=None
-                            )
-                    except (AttributeError, OSError, TypeError) as audio_error:
-                        logger.warning(f"音频处理失败(片段 {mat_idx}_{seg_idx})，尝试无音频输出: {audio_error}")
-                        try:
-                            segment_clip.write_videofile(
-                                segment_path,
-                                codec='libx264',
-                                audio=False,
-                                fps=target_fps,
-                                preset=vq_config['intermediate_preset'],
-                                bitrate=vq_config['intermediate_bitrate'],
-                                logger=None
-                            )
-                            logger.info(f"✓ 片段 {mat_idx}_{seg_idx} 已使用无音频输出成功生成")
-                        except Exception as e:
-                            logger.error(f"✗ 无音频输出也失败(片段 {mat_idx}_{seg_idx}): {e}")
-                            segment_clip.close()
-                            continue
+                    # 素材片段始终 audio=False：素材音频最终不参与合成（line 708），
+                    # 且 MoviePy 多 subclip 共享 audio reader 会导致 stdout 错误
+                    segment_clip.write_videofile(
+                        segment_path,
+                        codec='libx264',
+                        audio=False,
+                        fps=target_fps,
+                        preset=vq_config['intermediate_preset'],
+                        bitrate=vq_config['intermediate_bitrate'],
+                        logger=None
+                    )
                     
                     segment_clip.close()
                     
