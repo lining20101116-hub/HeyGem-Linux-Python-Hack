@@ -61,6 +61,22 @@
 
 验证结果：4K 输出从 31,636kbps 提升到 43,770kbps，auto/720p 行为不变。
 
+### Phase 1.5：数字人高质量缩放 ✅ (commit: 280be08, tag: phase1.5-lanczos)
+
+改动文件：`process_video.py`（+12 行）
+
+逻辑：`preprocess_digital_video()` 中，当 `target_resolution` 与数字人原尺寸不同时，
+用 `cv2.INTER_LANCZOS4`（8×8 邻域）替代 MoviePy 默认的 `cv2.INTER_LINEAR`（双线性）逐帧缩放。
+auto 模式下 `target_resolution=None`，不触发缩放，零影响。
+
+验证结果：
+
+| 测试 | 分辨率 | 码率 | 文件大小 |
+|------|--------|------|---------|
+| auto/720p | 720×1280 | 19,163 kbps | 14.4 MB（不变）|
+| 4K Phase1（双线性） | 2160×3840 | 43,770 kbps | 32.9 MB |
+| 4K Phase1.5（LANCZOS4） | 2160×3840 | 42,328 kbps | 31.8 MB |
+
 ## 待执行的 Phase
 
 ### Phase 2：中间文件与分段优化（待定）
@@ -111,12 +127,18 @@ wsl -e bash -c "ffprobe -v quiet -print_format json -show_streams -show_format <
 ```
 
 ### 重启主服务（代码改动后）
+推荐用 `service.sh restart` 全量重启（单独 kill main.py 可能因 GPU 残留进程导致新进程启动失败）：
+```bash
+wsl -e bash -c "cd /mnt/d/HeyGem-Linux-Python-Hack && bash service.sh restart"
+# service.sh 内部等约 30 秒，之后再等 10-20 秒让 8880 端口就绪
+wsl -e bash -c "ss -tlnp | grep 8880"
+```
+如需仅重启主服务（其他服务不动）：
 ```bash
 wsl -e bash -c "pkill -f 'python.*main.py'"
-# 等 3 秒
+sleep 3
 wsl -e bash -c "cd /mnt/d/HeyGem-Linux-Python-Hack && nohup /root/miniconda3/envs/heygem/bin/python main.py >> log/dh.log 2>&1 &"
-# 等 45 秒让服务启动完成（加载 GPU 模型慢）
-wsl -e bash -c "ss -tlnp | grep 8880"
+# 等 60-90 秒（GPU 模型加载），轮询端口确认
 ```
 
 ### 可复用的已完成分组任务
@@ -127,11 +149,14 @@ wsl -e bash -c "ss -tlnp | grep 8880"
 ## 回滚
 
 ```bash
-# 回到 Phase 1 之前
+# 回到第三轮优化之前
 git checkout pre-4k-optimization
 
 # 回到 Phase 1 完成点
 git checkout 02b730e
+
+# 回到 Phase 1.5 完成点
+git checkout phase1.5-lanczos
 
 # 查看所有 tag
 git tag -l
