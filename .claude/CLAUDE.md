@@ -124,6 +124,18 @@ material_max_upscale_ratio = 1.5       # 线性放大上限，超过则clamp
 | 输出规格 | 720×1280 @ 25fps | 720×1280 @ 25fps（不变） |
 | 最终音频 | aac（数字人 TTS） | aac（数字人 TTS，不变） |
 
+### Phase 2.2：前端视频质量配置面板 ✅ (commit: 52aa527, tag: phase2.2-frontend-video-quality-settings)
+
+改动文件：`api/system_api.py`（+6 行）、`templates/admin_video_settings.html`（+22 行）
+
+逻辑：将 `material_scale_quality` 和 `material_max_upscale_ratio` 暴露到管理后台：
+- `VideoQualityConfigRequest` Pydantic 模型新增 2 字段
+- `get_video_quality_config_dict()` GET 响应新增 2 字段
+- `POST /api/video_quality_config` 写入 config.ini 新增 2 字段
+- HTML 模板"混剪视频质量配置"卡片新增"素材缩放"分组（下拉框 + 数字输入框）
+
+未修改视频处理逻辑（process_video.py、config_manager.py、grouped_mix_management.py 不变）。
+
 ## 待执行的 Phase
 
 ### Phase 3：字体/排版自适应（待定）
