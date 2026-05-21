@@ -108,7 +108,7 @@ output_preset = medium
 ### 待办事项
 - [x] 4K 码率自动适配（Phase 1, commit 02b730e）— config_manager.py 自适应码率下限保护，4K 输出 45000kbps
 - [x] 数字人高质量缩放（Phase 1.5, commit 280be08）— process_video.py LANCZOS4 替代双线性插值
-- [x] 素材视频智能缩放策略（Phase 2, commit 669e138）— process_video.py LANCZOS4放大/AREA缩小，config可回退legacy
+- [x] 素材视频智能缩放策略（Phase 2, commit 669e138 + fix）— LANCZOS4放大/AREA缩小 + 放大倍率上限2.0x保护
 - [ ] 超分辨率增强（可选，集成 Real-ESRGAN 对数字人做超分）
 - [ ] 编码器自动选择（4K 场景自动切换到 HEVC/H.265）— 当前约束：暂不引入
 - [ ] 渲染性能优化（4K 视频内存占用大，需要分段处理）— 当前约束：暂不做

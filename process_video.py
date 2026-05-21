@@ -48,7 +48,8 @@ class VideoMerger:
                  mm_transition: bool = True,
                  output_bitrate: str = '8000k',
                  output_preset: str = 'medium',
-                 material_scale_quality: str = 'high'):
+                 material_scale_quality: str = 'high',
+                 material_max_upscale_ratio: float = 2.0):
         """
         初始化视频融合器
         
@@ -119,6 +120,7 @@ class VideoMerger:
         self.output_bitrate = output_bitrate
         self.output_preset = output_preset
         self.material_scale_quality = material_scale_quality
+        self.material_max_upscale_ratio = material_max_upscale_ratio
 
         if transition_enabled and not TRANSITION_ENGINE_AVAILABLE:
             self.logger.warning("转场引擎不可用，将使用硬切模式")
@@ -234,8 +236,24 @@ class VideoMerger:
                 new_h = target_h
                 new_w = int(target_h * clip_ratio)
 
-            # 智能缩放：根据缩放方向选择最优插值算法
+            # 放大倍率上限保护
             src_w, src_h = clip.w, clip.h
+            linear_ratio = max(new_w / src_w, new_h / src_h) if src_w > 0 and src_h > 0 else 1.0
+            max_ratio = self.material_max_upscale_ratio
+            if linear_ratio > max_ratio:
+                clamped_w = int(src_w * max_ratio)
+                clamped_h = int(src_h * max_ratio)
+                # 保持宽高比，取较小值
+                if clamped_w / clip_ratio > clamped_h:
+                    clamped_w = int(clamped_h * clip_ratio)
+                else:
+                    clamped_h = int(clamped_w / clip_ratio)
+                self.logger.warning(
+                    f"素材放大倍率 {linear_ratio:.1f}x 超过上限 {max_ratio:.1f}x，"
+                    f"限制缩放: {src_w}x{src_h} -> {clamped_w}x{clamped_h}（原计划 {new_w}x{new_h}）")
+                new_w, new_h = clamped_w, clamped_h
+
+            # 智能缩放：根据缩放方向选择最优插值算法
             if (src_w, src_h) == (new_w, new_h):
                 self.logger.info(f"素材尺寸匹配，跳过缩放: {src_w}x{src_h}")
                 resized_clip = clip

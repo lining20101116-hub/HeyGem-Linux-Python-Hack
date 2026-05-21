@@ -236,6 +236,7 @@ def get_video_quality_config():
         'output_bitrate': '8000k',
         'output_preset': 'medium',
         'material_scale_quality': 'high',
+        'material_max_upscale_ratio': 2.0,
     }
 
     try:
@@ -251,6 +252,7 @@ def get_video_quality_config():
                 'output_bitrate': config.get('VIDEO_QUALITY', 'output_bitrate', fallback=defaults['output_bitrate']),
                 'output_preset': config.get('VIDEO_QUALITY', 'output_preset', fallback=defaults['output_preset']),
                 'material_scale_quality': config.get('VIDEO_QUALITY', 'material_scale_quality', fallback=defaults['material_scale_quality']),
+                'material_max_upscale_ratio': config.getfloat('VIDEO_QUALITY', 'material_max_upscale_ratio', fallback=defaults['material_max_upscale_ratio']),
             }
             mode = result['resolution_mode'].lower().strip()
             if mode == 'auto':
