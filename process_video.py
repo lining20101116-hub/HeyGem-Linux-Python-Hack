@@ -47,7 +47,8 @@ class VideoMerger:
                  dm_transition: bool = True,
                  mm_transition: bool = True,
                  output_bitrate: str = '8000k',
-                 output_preset: str = 'medium'):
+                 output_preset: str = 'medium',
+                 material_scale_quality: str = 'high'):
         """
         初始化视频融合器
         
@@ -117,6 +118,7 @@ class VideoMerger:
         # 编码质量参数
         self.output_bitrate = output_bitrate
         self.output_preset = output_preset
+        self.material_scale_quality = material_scale_quality
 
         if transition_enabled and not TRANSITION_ENGINE_AVAILABLE:
             self.logger.warning("转场引擎不可用，将使用硬切模式")
@@ -232,7 +234,31 @@ class VideoMerger:
                 new_h = target_h
                 new_w = int(target_h * clip_ratio)
 
-            resized_clip = clip.resize(width=new_w, height=new_h)
+            # 智能缩放：根据缩放方向选择最优插值算法
+            src_w, src_h = clip.w, clip.h
+            if (src_w, src_h) == (new_w, new_h):
+                self.logger.info(f"素材尺寸匹配，跳过缩放: {src_w}x{src_h}")
+                resized_clip = clip
+            elif self.material_scale_quality == 'high':
+                is_upscale = (new_w * new_h) > (src_w * src_h)
+                if is_upscale:
+                    interp = cv2.INTER_LANCZOS4
+                    method = 'LANCZOS4'
+                else:
+                    interp = cv2.INTER_AREA
+                    method = 'AREA'
+                self.logger.info(
+                    f"素材智能缩放: {src_w}x{src_h} -> {new_w}x{new_h} ({method}, "
+                    f"{'放大' if is_upscale else '缩小'} {abs(new_w*new_h - src_w*src_h)/(src_w*src_h)*100:.0f}%)")
+                _new_w, _new_h = new_w, new_h
+                _interp = interp
+                def material_smart_resize(frame):
+                    return cv2.resize(frame, (_new_w, _new_h), interpolation=_interp)
+                resized_clip = clip.fl_image(material_smart_resize)
+            else:
+                self.logger.info(f"素材缩放(legacy): {src_w}x{src_h} -> {new_w}x{new_h}")
+                resized_clip = clip.resize(width=new_w, height=new_h)
+
             background = ColorClip(size=self.target_resolution, color=(0, 0, 0), duration=clip.duration)
 
             x_pos = (target_w - new_w) // 2

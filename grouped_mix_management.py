@@ -747,7 +747,8 @@ def process_grouped_mix_video(grouped_mix_uuid: str):
                 dm_transition=dm_transition,
                 mm_transition=mm_transition,
                 output_bitrate=vq_config['output_bitrate'],
-                output_preset=vq_config['output_preset']
+                output_preset=vq_config['output_preset'],
+                material_scale_quality=vq_config.get('material_scale_quality', 'high')
             )
             
             dh_clip.close()
