@@ -179,6 +179,47 @@ RESOLUTION_PRESETS = {
     '4k': (2160, 3840),
 }
 
+# Minimum recommended bitrates per resolution (kbps)
+# Used to auto-scale when user-configured bitrate is too low for the target resolution
+_RESOLUTION_MIN_BITRATES = {
+    '720p':  {'intermediate': 8000,  'output': 8000},
+    '1080p': {'intermediate': 15000, 'output': 20000},
+    '2k':    {'intermediate': 25000, 'output': 35000},
+    '4k':    {'intermediate': 35000, 'output': 45000},
+}
+
+def _parse_bitrate_kbps(bitrate_str: str) -> int:
+    """Parse bitrate string like '8000k' or '20M' to integer kbps."""
+    s = bitrate_str.strip().lower()
+    if s.endswith('m'):
+        return int(float(s[:-1]) * 1000)
+    if s.endswith('k'):
+        return int(float(s[:-1]))
+    return int(s)
+
+def _format_bitrate(kbps: int) -> str:
+    """Format integer kbps back to string like '45000k'."""
+    return f'{kbps}k'
+
+def _apply_adaptive_bitrate(config_dict: dict) -> dict:
+    """If target resolution has higher minimum bitrate than configured, upgrade it."""
+    mode = config_dict.get('resolution_mode', 'auto').lower().strip()
+    if mode not in _RESOLUTION_MIN_BITRATES:
+        return config_dict
+
+    mins = _RESOLUTION_MIN_BITRATES[mode]
+    cur_intermediate = _parse_bitrate_kbps(config_dict['intermediate_bitrate'])
+    cur_output = _parse_bitrate_kbps(config_dict['output_bitrate'])
+
+    if cur_intermediate < mins['intermediate']:
+        logger.info(f"自适应码率: intermediate {config_dict['intermediate_bitrate']} -> {_format_bitrate(mins['intermediate'])} (分辨率 {mode})")
+        config_dict['intermediate_bitrate'] = _format_bitrate(mins['intermediate'])
+    if cur_output < mins['output']:
+        logger.info(f"自适应码率: output {config_dict['output_bitrate']} -> {_format_bitrate(mins['output'])} (分辨率 {mode})")
+        config_dict['output_bitrate'] = _format_bitrate(mins['output'])
+
+    return config_dict
+
 def get_video_quality_config():
     """获取视频编码质量配置"""
     config = load_config()
@@ -219,6 +260,7 @@ def get_video_quality_config():
             else:
                 logger.warning(f"未知 resolution_mode: {mode}，回退到 auto")
                 result['target_resolution'] = None
+            result = _apply_adaptive_bitrate(result)
             return result
     except Exception as e:
         logger.error(f"读取视频质量配置失败: {e}，使用默认配置")
