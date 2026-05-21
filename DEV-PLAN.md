@@ -19,7 +19,8 @@ HeyGem 分组混剪输出视频存在画质模糊问题，原因：中间文件�
 | `pre-4k-optimization` | `bcd20be` | 第三轮优化前基线 |
 | `phase1.5-lanczos` | `280be08` | 第三轮：Phase 1 + 1.5 完成 |
 | `phase2-smart-material-scaling` | `669e138` | 第三轮：Phase 2 素材智能缩放 |
-| `phase2-smart-material-scaling-v2.1` | `be9e23e` | 第三轮：Phase 2 v2.1 收紧默认放大上限至1.5x |
+| `phase2-smart-material-scaling-v2.1` | `0394019` | 第三轮：Phase 2 v2.1 收紧默认放大上限至1.5x |
+| `phase2.1-audio-warning-fix` | `82251dc` | 第三轮：Phase 2.1-A 素材音频 warning 修复 |
 
 ---
 
@@ -110,6 +111,8 @@ output_preset = medium
 - [x] 4K 码率自动适配（Phase 1, commit 02b730e）— config_manager.py 自适应码率下限保护，4K 输出 45000kbps
 - [x] 数字人高质量缩放（Phase 1.5, commit 280be08）— process_video.py LANCZOS4 替代双线性插值
 - [x] 素材视频智能缩放策略（Phase 2, commit 669e138 + fix）— LANCZOS4放大/AREA缩小 + 放大倍率上限1.5x保护（v2.1收紧默认值）
+- [x] 素材音频 warning 修复（Phase 2.1-A, commit 82251dc）— 素材片段始终 audio=False，消除 MoviePy reader stdout 错误
+- [ ] MoviePy 最后一帧 warning（Phase 2.1-B, 待观察）— 本轮未复现，若再次稳定复现再修复 end_time 安全边界
 - [ ] 超分辨率增强（可选，集成 Real-ESRGAN 对数字人做超分）
 - [ ] 编码器自动选择（4K 场景自动切换到 HEVC/H.265）— 当前约束：暂不引入
 - [ ] 渲染性能优化（4K 视频内存占用大，需要分段处理）— 当前约束：暂不做

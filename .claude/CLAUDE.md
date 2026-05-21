@@ -102,9 +102,27 @@ material_max_upscale_ratio = 1.5       # 线性放大上限，超过则clamp
 | 4k (1080p素材, 1.5x clamp) | 2160×3840 | 25 | 42,529 kbps | 素材放大倍率 2.0x 超过上限 1.5x，限制缩放: 1080x1536 -> 1620x2304 |
 | 4k (360p素材, 单元测试) | — | — | — | clamp: 640x360 -> 960x540 (原计划2160x1213, ratio=3.38x > 1.5x) |
 
-已知非阻塞问题（记录为 Phase 2.1）：
-- 部分素材片段无音轨导致 fallback 到无音频输出
-- MoviePy 最后帧读取偶发 warning
+已知非阻塞问题：
+- ~~部分素材片段无音轨导致 fallback 到无音频输出~~ → Phase 2.1-A 已修复
+- MoviePy 最后帧读取偶发 warning → 本轮测试未复现，继续观察
+
+### Phase 2.1-A：素材片段音频 warning 修复 ✅ (commit: 82251dc, tag: phase2.1-audio-warning-fix)
+
+改动文件：`grouped_mix_management.py`（-45 行, +12 行）
+
+根因：MoviePy 多 subclip 共享同一 audio reader，`write_videofile` 后 reader.proc 被关闭，后续 subclip 写入触发 `'NoneType' object has no attribute 'stdout'`。
+
+修复：素材片段拆分始终 `audio=False`（素材音频最终不参与合成，数字人 TTS 提供音频），删除整个 audio try/except/fallback 逻辑。
+
+验证结果：
+
+| 项目 | 修复前 | 修复后 |
+|------|--------|--------|
+| `音频处理失败` warning | ~50 条/次 | **0** |
+| `stdout` 错误 | ~50 条/次 | **0** |
+| 素材片段数 | 45 | 45（不变） |
+| 输出规格 | 720×1280 @ 25fps | 720×1280 @ 25fps（不变） |
+| 最终音频 | aac（数字人 TTS） | aac（数字人 TTS，不变） |
 
 ## 待执行的 Phase
 
