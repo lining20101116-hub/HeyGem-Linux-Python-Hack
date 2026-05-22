@@ -41,19 +41,25 @@ class SubtitleConfig:
 class FontManager:
     """字体管理器"""
 
-    # 字体搜索路径
+    # 字体搜索路径（含 WSL 和项目本地目录）
     FONT_PATHS = [
         "C:/Windows/Fonts/",
+        "/mnt/c/Windows/Fonts/",
         "/usr/share/fonts/",
+        "/usr/share/fonts/truetype/wqy/",
+        "/usr/share/fonts/truetype/droid/",
         "/System/Library/Fonts/",
+        os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "font"),
         os.path.dirname(__file__),
     ]
 
-    # 常用中文字体
+    # 常用中文字体（按优先级排列）
     CHINESE_FONTS = [
-        "msyh.ttc",       # 微软雅黑
-        "simhei.ttf",     # 黑体
-        "simsun.ttc",     # 宋体
+        "wqy-zenhei.ttc",          # 文泉驿正黑（WSL/Linux 常见）
+        "msyh.ttc",                 # 微软雅黑
+        "simhei.ttf",               # 黑体
+        "simsun.ttc",               # 宋体
+        "DroidSansFallbackFull.ttf",# Droid Sans CJK
         "NotoSansCJK-Regular.ttc",
         "PingFang.ttc",
         "STHeiti-Light.ttc",
