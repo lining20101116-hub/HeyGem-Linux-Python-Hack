@@ -244,14 +244,48 @@ def process_video_with_effects_and_transitions(
             else:
                 logger.warning(f"[滤镜] 氛围滤镜应用失败，继续使用原视频")
 
-        # 【新增】应用字幕特效
+        # 【新增】应用字幕特效（Phase 3.1.1: 使用 CaptionTemplate 自适应渲染）
         if subtitle_effect_enabled:
             logger.info(f"[字幕] 开始应用字幕特效: {subtitle_effect_type}")
             try:
                 from .subtitle import (
-                    SubtitleRenderer,
-                    transcribe_video_to_subtitles
+                    SubtitleRenderer, SubtitleConfig,
+                    transcribe_video_to_subtitles,
+                    get_caption_template
                 )
+
+                # 读取字幕样式配置
+                try:
+                    from config_manager import get_caption_style_config
+                    caption_cfg = get_caption_style_config()
+                except ImportError:
+                    caption_cfg = {
+                        'template': 'default',
+                        'highlight_keywords': [],
+                        'highlight_color': (255, 230, 0),
+                        'max_chars_per_line': 16,
+                        'margin_bottom_ratio': 0.08,
+                    }
+
+                # 获取视频尺寸
+                vid_w, vid_h = _get_video_dimensions(current_video)
+                logger.info(f"[字幕] 视频尺寸: {vid_w}x{vid_h}")
+
+                # 加载模板并应用配置覆盖
+                template = get_caption_template(caption_cfg['template'])
+                if caption_cfg['highlight_keywords']:
+                    template.highlight_keywords = caption_cfg['highlight_keywords']
+                if caption_cfg.get('highlight_color'):
+                    template.highlight_color = caption_cfg['highlight_color']
+                if caption_cfg.get('max_chars_per_line'):
+                    template.max_chars_per_line = caption_cfg['max_chars_per_line']
+                if caption_cfg.get('margin_bottom_ratio'):
+                    template.margin_bottom_ratio = caption_cfg['margin_bottom_ratio']
+
+                resolved = template.resolve(vid_w, vid_h)
+                logger.info(f"[字幕] 模板: {template.name}, 字号: {resolved['font_size']}px, "
+                            f"底部边距: {resolved['margin_bottom']}px, "
+                            f"高亮词: {len(template.highlight_keywords)}个")
 
                 # 1. 从视频中提取字幕（调用 srt_server 进行语音识别）
                 logger.info("[字幕] 正在进行语音识别...")
@@ -263,14 +297,19 @@ def process_video_with_effects_and_transitions(
                 if success and segments:
                     logger.info(f"[字幕] 识别到 {len(segments)} 个字幕段")
 
-                    # 2. 渲染字幕到视频（segments已包含特效类型）
+                    # 2. 使用自适应模板渲染字幕到视频
                     subtitle_output = os.path.join(temp_dir, "with_subtitle.mp4")
-                    renderer = SubtitleRenderer(temp_dir=temp_dir)
+                    sub_config = SubtitleConfig(
+                        width=vid_w, height=vid_h,
+                        margin_bottom=resolved['margin_bottom']
+                    )
+                    renderer = SubtitleRenderer(sub_config)
 
-                    render_success, msg = renderer.render_subtitle_overlay(
+                    render_success, msg = renderer.render_adaptive_subtitle_overlay(
                         current_video,
                         segments,
-                        subtitle_output
+                        subtitle_output,
+                        template=template
                     )
 
                     if render_success and os.path.exists(subtitle_output):
@@ -371,6 +410,23 @@ def _get_video_duration(video_path: str) -> float:
         return float(result.stdout.strip())
     except:
         return 0.0
+
+
+def _get_video_dimensions(video_path: str) -> Tuple[int, int]:
+    """获取视频宽高，失败时返回 (1080, 1920)"""
+    try:
+        cmd = [
+            'ffprobe', '-v', 'quiet',
+            '-select_streams', 'v:0',
+            '-show_entries', 'stream=width,height',
+            '-of', 'csv=p=0:s=x',
+            video_path
+        ]
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
+        parts = result.stdout.strip().split('x')
+        return int(parts[0]), int(parts[1])
+    except Exception:
+        return 1080, 1920
 
 
 # 导出主要接口

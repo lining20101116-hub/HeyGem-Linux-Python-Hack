@@ -184,11 +184,19 @@ class VideoMerger:
                                           interpolation=cv2.INTER_LANCZOS4)
                     clip = clip.fl_image(lanczos_resize)
 
-            # ✅ 自适应字体大小（基于视频高度 7.6% 比例）
+            # ✅ 自适应字体大小（读取字幕模板配置）
             adaptive_h = self.target_resolution[1]
-            self.font_size = max(36, int(adaptive_h * 0.076))
+            try:
+                from config_manager import get_caption_style_config
+                from video_effects_system.subtitle.subtitle_effects import get_caption_template
+                _cap_cfg = get_caption_style_config()
+                _template = get_caption_template(_cap_cfg.get('template', 'default'))
+                _ratio = _template.font_size_ratio
+            except Exception:
+                _ratio = 0.040  # default 模板比例
+            self.font_size = max(36, int(adaptive_h * _ratio))
             self.highlight_font_size_increase = 0
-            self.logger.info(f"自适应字幕字号: {self.font_size}px (高度{adaptive_h}px)")
+            self.logger.info(f"自适应字幕字号: {self.font_size}px (高度{adaptive_h}px, 比例{_ratio})")
 
             return clip
         except Exception as e:

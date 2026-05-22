@@ -185,7 +185,7 @@ class CaptionTemplate:
 CAPTION_TEMPLATES: Dict[str, CaptionTemplate] = {
     "default": CaptionTemplate(
         name="default",
-        font_size_ratio=0.036,
+        font_size_ratio=0.040,
         font_color=(255, 255, 255),
         stroke_color=(0, 0, 0),
         stroke_width_ratio=0.002,
@@ -195,7 +195,7 @@ CAPTION_TEMPLATES: Dict[str, CaptionTemplate] = {
 
     "factory_hardcore": CaptionTemplate(
         name="factory_hardcore",
-        font_size_ratio=0.038,
+        font_size_ratio=0.050,
         font_color=(255, 255, 255),
         stroke_color=(0, 0, 0),
         stroke_width_ratio=0.003,
@@ -212,7 +212,7 @@ CAPTION_TEMPLATES: Dict[str, CaptionTemplate] = {
 
     "minimal": CaptionTemplate(
         name="minimal",
-        font_size_ratio=0.030,
+        font_size_ratio=0.034,
         font_color=(255, 255, 255),
         stroke_color=(0, 0, 0),
         stroke_width_ratio=0.001,
@@ -223,12 +223,23 @@ CAPTION_TEMPLATES: Dict[str, CaptionTemplate] = {
 
     "bold_yellow": CaptionTemplate(
         name="bold_yellow",
-        font_size_ratio=0.040,
+        font_size_ratio=0.060,
         font_color=(255, 230, 0),
         stroke_color=(0, 0, 0),
         stroke_width_ratio=0.003,
         bold=True,
         max_chars_per_line=14,
+        margin_bottom_ratio=0.10,
+    ),
+
+    "hook_title": CaptionTemplate(
+        name="hook_title",
+        font_size_ratio=0.076,
+        font_color=(255, 255, 255),
+        stroke_color=(0, 0, 0),
+        stroke_width_ratio=0.004,
+        bold=True,
+        max_chars_per_line=12,
         margin_bottom_ratio=0.10,
     ),
 }
