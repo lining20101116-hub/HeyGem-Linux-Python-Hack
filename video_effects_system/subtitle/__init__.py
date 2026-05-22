@@ -45,7 +45,10 @@ from .subtitle_effects import (
     SubtitleStyle,
     SubtitleSegment,
     PRESET_STYLES,
-    get_preset_style
+    get_preset_style,
+    CaptionTemplate,
+    CAPTION_TEMPLATES,
+    get_caption_template
 )
 
 from .subtitle_renderer import (
@@ -83,6 +86,9 @@ __all__ = [
     'SubtitleSegment',
     'PRESET_STYLES',
     'get_preset_style',
+    'CaptionTemplate',
+    'CAPTION_TEMPLATES',
+    'get_caption_template',
 
     # 渲染器
     'SubtitleRenderer',

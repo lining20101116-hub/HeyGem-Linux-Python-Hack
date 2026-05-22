@@ -136,3 +136,104 @@ PRESET_STYLES = {
 def get_preset_style(name: str) -> SubtitleStyle:
     """获取预设样式"""
     return PRESET_STYLES.get(name, PRESET_STYLES["default"])
+
+
+@dataclass
+class CaptionTemplate:
+    """
+    自适应字幕样式模板
+
+    所有尺寸参数均为相对于视频高度的比例，渲染时自动换算为像素值。
+    支持关键词高亮和自动换行。
+    """
+    name: str = "default"
+    # 字号 = video_height * font_size_ratio
+    font_size_ratio: float = 0.036
+    font_name: str = "msyh.ttc"
+    font_color: Tuple[int, int, int] = (255, 255, 255)
+    stroke_color: Tuple[int, int, int] = (0, 0, 0)
+    # 描边宽度 = video_height * stroke_width_ratio
+    stroke_width_ratio: float = 0.002
+    bold: bool = True
+    # 关键词高亮
+    highlight_keywords: List[str] = field(default_factory=list)
+    highlight_color: Tuple[int, int, int] = (255, 230, 0)
+    # 换行控制
+    max_chars_per_line: int = 16
+    line_spacing: float = 1.4
+    # 安全边距（相对于视频尺寸）
+    margin_bottom_ratio: float = 0.08
+    margin_side_ratio: float = 0.05
+
+    def resolve(self, width: int, height: int) -> Dict[str, Any]:
+        """根据视频尺寸计算绝对像素值"""
+        font_size = max(24, int(height * self.font_size_ratio))
+        stroke_width = max(1, int(height * self.stroke_width_ratio))
+        margin_bottom = int(height * self.margin_bottom_ratio)
+        margin_side = int(width * self.margin_side_ratio)
+        max_text_width = width - 2 * margin_side
+        return {
+            'font_size': font_size,
+            'stroke_width': stroke_width,
+            'margin_bottom': margin_bottom,
+            'margin_side': margin_side,
+            'max_text_width': max_text_width,
+        }
+
+
+# 预设字幕模板
+CAPTION_TEMPLATES: Dict[str, CaptionTemplate] = {
+    "default": CaptionTemplate(
+        name="default",
+        font_size_ratio=0.036,
+        font_color=(255, 255, 255),
+        stroke_color=(0, 0, 0),
+        stroke_width_ratio=0.002,
+        max_chars_per_line=16,
+        margin_bottom_ratio=0.08,
+    ),
+
+    "factory_hardcore": CaptionTemplate(
+        name="factory_hardcore",
+        font_size_ratio=0.038,
+        font_color=(255, 255, 255),
+        stroke_color=(0, 0, 0),
+        stroke_width_ratio=0.003,
+        bold=True,
+        highlight_keywords=[
+            "工厂", "订单", "设备", "模具", "交付",
+            "生产", "品质", "质检", "发货", "出货",
+            "车间", "产线", "良率", "库存", "排产",
+        ],
+        highlight_color=(255, 230, 0),
+        max_chars_per_line=14,
+        margin_bottom_ratio=0.09,
+    ),
+
+    "minimal": CaptionTemplate(
+        name="minimal",
+        font_size_ratio=0.030,
+        font_color=(255, 255, 255),
+        stroke_color=(0, 0, 0),
+        stroke_width_ratio=0.001,
+        bold=False,
+        max_chars_per_line=20,
+        margin_bottom_ratio=0.06,
+    ),
+
+    "bold_yellow": CaptionTemplate(
+        name="bold_yellow",
+        font_size_ratio=0.040,
+        font_color=(255, 230, 0),
+        stroke_color=(0, 0, 0),
+        stroke_width_ratio=0.003,
+        bold=True,
+        max_chars_per_line=14,
+        margin_bottom_ratio=0.10,
+    ),
+}
+
+
+def get_caption_template(name: str) -> CaptionTemplate:
+    """获取字幕模板"""
+    return CAPTION_TEMPLATES.get(name, CAPTION_TEMPLATES["default"])

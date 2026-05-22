@@ -172,11 +172,6 @@ class VideoMerger:
             if self.target_resolution is None:
                 self.target_resolution = clip.size
                 self.logger.info(f"使用数字人视频原始尺寸作为目标分辨率: {self.target_resolution}")
-
-                # ✅ 自适应字体大小（基于高度比例）
-                self.font_size = 98
-                self.highlight_font_size_increase = 0
-                self.logger.info("已强制设置字幕字体大小为 98px，禁用高亮效果")
             else:
                 # 目标分辨率已指定且与原始不同 → 用 LANCZOS4 高质量缩放
                 native_w, native_h = clip.size
@@ -188,6 +183,12 @@ class VideoMerger:
                         return cv2.resize(frame, (target_w, target_h),
                                           interpolation=cv2.INTER_LANCZOS4)
                     clip = clip.fl_image(lanczos_resize)
+
+            # ✅ 自适应字体大小（基于视频高度 7.6% 比例）
+            adaptive_h = self.target_resolution[1]
+            self.font_size = max(36, int(adaptive_h * 0.076))
+            self.highlight_font_size_increase = 0
+            self.logger.info(f"自适应字幕字号: {self.font_size}px (高度{adaptive_h}px)")
 
             return clip
         except Exception as e:
@@ -433,12 +434,12 @@ class VideoMerger:
         }]
     
     def create_subtitle_clips(self, subtitles: List[Dict]) -> List[VideoClip]:
-        """创建单行字幕，无高亮，超宽自动缩放"""
+        """创建字幕clip，分辨率自适应字号+自动换行+安全底部边距"""
         subtitle_clips = []
         if not subtitles:
             return subtitle_clips
 
-        # 去重叠处理（保持原有逻辑）
+        # 去重叠处理
         sorted_subtitles = sorted(subtitles, key=lambda x: x['start'])
         processed_subtitles = []
         for sub in sorted_subtitles:
@@ -458,13 +459,18 @@ class VideoMerger:
 
         self.logger.info(f"原始字幕 {len(subtitles)} 条，去重叠后保留 {len(processed_subtitles)} 条")
 
+        # 安全边距：左右各留 5%，底部留 8%
+        vid_w, vid_h = self.target_resolution
+        text_max_width = int(vid_w * 0.90)
+        bottom_margin = int(vid_h * 0.08)
+
         for sub_info in processed_subtitles:
             text = sub_info['text'].strip()
             if not text:
                 continue
 
             try:
-                # 直接创建单个 TextClip
+                # method='caption' 允许 ImageMagick 自动换行
                 clip = TextClip(
                     text,
                     font=self.font_path,
@@ -473,18 +479,13 @@ class VideoMerger:
                     stroke_color=self.stroke_color,
                     stroke_width=self.stroke_width,
                     method='caption',
-                    size=(self.target_resolution[0] * 0.95, None),  # 宽度限制，自动换行（但我们不希望换行）
+                    size=(text_max_width, None),
                     align='center'
                 )
 
-                # ⚠️ 强制不换行：如果宽度超限，就缩放
-                max_width = self.target_resolution[0] * 0.95
-                if clip.w > max_width:
-                    scale = max_width / clip.w
-                    clip = clip.resize(scale)
-
-                # 设置位置：底部居中
-                clip = clip.set_position(('center', 0.90), relative=True)
+                # 底部居中，不贴边
+                y_pos = vid_h - bottom_margin - clip.h
+                clip = clip.set_position(('center', y_pos))
                 clip = clip.set_start(sub_info['start']).set_duration(sub_info['end'] - sub_info['start'])
 
                 subtitle_clips.append(clip)

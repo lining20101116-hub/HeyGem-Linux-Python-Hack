@@ -15,7 +15,8 @@ from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
 from .subtitle_effects import (
     SubtitleEffectType, SubtitlePosition, SubtitleStyle,
-    SubtitleSegment, PRESET_STYLES
+    SubtitleSegment, PRESET_STYLES,
+    CaptionTemplate, CAPTION_TEMPLATES, get_caption_template
 )
 
 try:
@@ -1382,6 +1383,219 @@ class SubtitleRenderer:
                 shutil.rmtree(temp_dir)
         except Exception as e:
             logger.warning(f"[字幕] 清理临时文件失败: {e}")
+
+
+    # ========== 自适应字幕模板渲染 (Phase 3.1) ==========
+
+    def render_adaptive_subtitle_overlay(
+        self,
+        video_path: str,
+        segments: List[SubtitleSegment],
+        output_path: str,
+        template: CaptionTemplate = None,
+        ffmpeg_path: str = 'ffmpeg'
+    ) -> Tuple[bool, str]:
+        """
+        使用自适应模板渲染字幕到视频
+
+        Args:
+            video_path: 输入视频路径
+            segments: 字幕片段列表
+            output_path: 输出视频路径
+            template: 字幕模板（None 则使用 default）
+            ffmpeg_path: FFmpeg 路径
+        """
+        if not segments:
+            logger.info("[字幕] 无字幕片段，直接复制视频")
+            import shutil
+            shutil.copy(video_path, output_path)
+            return True, "无字幕需要渲染"
+
+        if template is None:
+            template = get_caption_template("default")
+
+        try:
+            temp_dir = os.path.join(os.path.dirname(output_path), "subtitle_frames_adaptive")
+            os.makedirs(temp_dir, exist_ok=True)
+
+            resolved = template.resolve(self.config.width, self.config.height)
+            frame_info = []
+
+            for seg_idx, segment in enumerate(segments):
+                logger.info(f"[自适应字幕] 渲染 {seg_idx+1}/{len(segments)}: {segment.text[:20]}...")
+                frame_path = os.path.join(temp_dir, f"adaptive_{seg_idx:04d}.png")
+                self._render_adaptive_frame(segment, frame_path, template, resolved)
+                frame_info.append({
+                    "path": frame_path,
+                    "start": segment.start_time,
+                    "end": segment.end_time,
+                    "type": "static"
+                })
+
+            if not frame_info:
+                import shutil
+                shutil.copy(video_path, output_path)
+                return True, "字幕帧为空"
+
+            success, msg = self._overlay_frames_to_video(
+                video_path, frame_info, output_path, ffmpeg_path
+            )
+            self._cleanup_temp_dir(temp_dir)
+            return success, msg
+
+        except Exception as e:
+            logger.error(f"[自适应字幕] 渲染失败: {e}")
+            return False, str(e)
+
+    def _render_adaptive_frame(
+        self,
+        segment: SubtitleSegment,
+        output_path: str,
+        template: CaptionTemplate,
+        resolved: dict
+    ):
+        """渲染单帧自适应字幕（支持换行+关键词高亮）"""
+        frame = self._create_transparent_frame()
+        draw = ImageDraw.Draw(frame)
+
+        font_size = resolved['font_size']
+        stroke_width = resolved['stroke_width']
+        max_text_width = resolved['max_text_width']
+        margin_bottom = resolved['margin_bottom']
+
+        font = self.font_manager.get_font(template.font_name, font_size, template.bold)
+
+        # 自动换行
+        lines = self._wrap_text(segment.text, font, max_text_width)
+        line_height = int(font_size * template.line_spacing)
+        total_text_height = line_height * len(lines)
+
+        # 垂直位置：底部安全区
+        if segment.position == SubtitlePosition.TOP:
+            base_y = int(self.config.height * 0.05)
+        elif segment.position == SubtitlePosition.CENTER:
+            base_y = (self.config.height - total_text_height) // 2
+        else:  # BOTTOM
+            base_y = self.config.height - margin_bottom - total_text_height
+
+        # 逐行渲染
+        for i, line in enumerate(lines):
+            y = base_y + i * line_height
+            self._draw_highlighted_line(
+                draw, line, y, font, template, resolved, stroke_width
+            )
+
+        frame.save(output_path, "PNG")
+
+    def _wrap_text(
+        self,
+        text: str,
+        font: ImageFont.FreeTypeFont,
+        max_width: int
+    ) -> List[str]:
+        """按像素宽度自动换行（中文逐字，英文按空格）"""
+        if not text:
+            return []
+
+        temp_img = Image.new('RGBA', (1, 1))
+        temp_draw = ImageDraw.Draw(temp_img)
+
+        # 先检查整行是否放得下
+        bbox = temp_draw.textbbox((0, 0), text, font=font)
+        if (bbox[2] - bbox[0]) <= max_width:
+            return [text]
+
+        lines = []
+        current_line = ""
+        for char in text:
+            test_line = current_line + char
+            bbox = temp_draw.textbbox((0, 0), test_line, font=font)
+            if (bbox[2] - bbox[0]) > max_width and current_line:
+                lines.append(current_line)
+                current_line = char
+            else:
+                current_line = test_line
+        if current_line:
+            lines.append(current_line)
+
+        return lines
+
+    def _draw_highlighted_line(
+        self,
+        draw: ImageDraw.Draw,
+        line: str,
+        y: int,
+        font: ImageFont.FreeTypeFont,
+        template: CaptionTemplate,
+        resolved: dict,
+        stroke_width: int
+    ):
+        """绘制一行字幕，支持关键词高亮"""
+        temp_img = Image.new('RGBA', (1, 1))
+        temp_draw = ImageDraw.Draw(temp_img)
+        bbox = temp_draw.textbbox((0, 0), line, font=font)
+        line_width = bbox[2] - bbox[0]
+        x = (self.config.width - line_width) // 2
+
+        if not template.highlight_keywords:
+            # 无高亮：整行绘制（描边 + 主文字）
+            stroke_color = (*template.stroke_color, 255)
+            for dx in range(-stroke_width, stroke_width + 1):
+                for dy in range(-stroke_width, stroke_width + 1):
+                    if dx != 0 or dy != 0:
+                        draw.text((x + dx, y + dy), line, font=font, fill=stroke_color)
+            draw.text((x, y), line, font=font, fill=(*template.font_color, 255))
+            return
+
+        # 有高亮：将文本分段为 (text, is_highlight) 列表
+        spans = self._split_by_keywords(line, template.highlight_keywords)
+        cursor_x = x
+        for span_text, is_highlight in spans:
+            color = template.highlight_color if is_highlight else template.font_color
+            # 描边
+            stroke_color = (*template.stroke_color, 255)
+            for dx in range(-stroke_width, stroke_width + 1):
+                for dy in range(-stroke_width, stroke_width + 1):
+                    if dx != 0 or dy != 0:
+                        draw.text((cursor_x + dx, y + dy), span_text, font=font, fill=stroke_color)
+            # 主文字
+            draw.text((cursor_x, y), span_text, font=font, fill=(*color, 255))
+            # 推进光标
+            span_bbox = temp_draw.textbbox((0, 0), span_text, font=font)
+            cursor_x += span_bbox[2] - span_bbox[0]
+
+    @staticmethod
+    def _split_by_keywords(text: str, keywords: List[str]) -> List[Tuple[str, bool]]:
+        """将文本按关键词切分为 [(片段, 是否高亮), ...]"""
+        if not keywords or not text:
+            return [(text, False)]
+
+        # 按长度降序排列，优先匹配长关键词
+        sorted_kw = sorted(keywords, key=len, reverse=True)
+        # 标记每个字符是否属于关键词
+        highlights = [False] * len(text)
+        for kw in sorted_kw:
+            start = 0
+            while True:
+                idx = text.find(kw, start)
+                if idx == -1:
+                    break
+                for j in range(idx, idx + len(kw)):
+                    highlights[j] = True
+                start = idx + len(kw)
+
+        # 合并连续相同状态的字符
+        spans = []
+        i = 0
+        while i < len(text):
+            is_hl = highlights[i]
+            j = i
+            while j < len(text) and highlights[j] == is_hl:
+                j += 1
+            spans.append((text[i:j], is_hl))
+            i = j
+
+        return spans
 
 
 # 便捷函数

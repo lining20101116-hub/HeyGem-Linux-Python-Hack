@@ -272,6 +272,45 @@ def get_video_quality_config():
     return defaults
 
 
+def get_caption_style_config():
+    """获取字幕样式配置"""
+    config = load_config()
+
+    defaults = {
+        'template': 'default',
+        'highlight_keywords': [],
+        'highlight_color': (255, 230, 0),
+        'max_chars_per_line': 16,
+        'margin_bottom_ratio': 0.08,
+    }
+
+    try:
+        if config.has_section('CAPTION_STYLE'):
+            template = config.get('CAPTION_STYLE', 'template', fallback='default')
+            # 解析关键词列表
+            kw_raw = config.get('CAPTION_STYLE', 'highlight_keywords', fallback='')
+            keywords = [k.strip() for k in kw_raw.split(',') if k.strip()] if kw_raw.strip() else []
+            # 解析高亮颜色
+            color_raw = config.get('CAPTION_STYLE', 'highlight_color', fallback='255,230,0')
+            try:
+                parts = [int(x.strip()) for x in color_raw.split(',')]
+                highlight_color = tuple(parts[:3]) if len(parts) >= 3 else defaults['highlight_color']
+            except ValueError:
+                highlight_color = defaults['highlight_color']
+
+            return {
+                'template': template,
+                'highlight_keywords': keywords,
+                'highlight_color': highlight_color,
+                'max_chars_per_line': config.getint('CAPTION_STYLE', 'max_chars_per_line', fallback=16),
+                'margin_bottom_ratio': config.getfloat('CAPTION_STYLE', 'margin_bottom_ratio', fallback=0.08),
+            }
+    except Exception as e:
+        logger.error(f"读取字幕样式配置失败: {e}，使用默认配置")
+
+    return defaults
+
+
 # 初始化配置
 def init_config():
     """初始化配置"""
